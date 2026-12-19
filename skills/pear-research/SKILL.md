@@ -55,7 +55,9 @@ stop, write nothing, and report:
 
 3. **Read project guidance.** `AGENTS.md`, `README`, `CONTRIBUTING`,
    and ADRs (`docs/adr/`, `docs/decisions/`, `adr/` or as `AGENTS.md`
-   points). Record only points relevant to this task.
+   points). If the projects follow MADR format prioritize reading only
+   the `Context` and `Decision Outcome` sections (read everything else
+   as needed only). Record only points relevant to this task.
 
 4. **Locate the code.** Start from the hints and AC keywords. Search,
    find entry points, and follow the flow through the code.
