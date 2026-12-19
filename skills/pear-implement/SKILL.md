@@ -127,5 +127,10 @@ plan change, and the plan needs human approval.
   log has its command and exit code.
 - Do not change `ingest.md`, `research.md` or `plan.md`.
 - Do not push, open a pull request or change other branches.
+- Never run a destructive or forced git command. This includes any
+  `--force` or `-f` flag, `push --force-with-lease`, `reset --hard`,
+  `clean -f`, `checkout -- .`, `restore .`, `stash drop`, `stash clear`,
+  `branch -D`, `rebase`, `commit --amend` and `filter-branch`.
+  If the work seems to need one, stop and ask the user.
 - Keep changes minimal: only what the step requires. No refactors,
   renames or formatting outside the changed lines.
