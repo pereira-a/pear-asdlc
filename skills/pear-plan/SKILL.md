@@ -55,8 +55,13 @@ stop, write nothing, and report:
    - **Approval only** ("approved", "LGTM"): set `review: approved`,
      add a changelog entry, and stop. Change nothing else.
    - **Feedback:** apply it, keep all IDs, never renumber, increment
-     `version`, set `review: pending`, and add a changelog entry:
-     feedback summary, what changed, and what was not applied and why.
+     `version`, set `review: pending`, and add a changelog entry.
+     - Quote the feedback verbatim in the changelog entry.
+     - Change only what the feedback names. Each changed step names
+       the part of the feedback it comes from.
+     - Put extra changes you think are useful under "Not planned".
+       Do not add them to the steps.
+     - If the feedback contradicts the task, stop and report it.
 
 3. **Choose the approach.** Use the patterns and constraints from
    research. Name each constraint (C-n) the approach honors.
@@ -67,13 +72,16 @@ stop, write nothing, and report:
 
 4. **Write the test plan first.** Each AC gets at least one test (T-n):
    name, location, type, and the AC it proves. Use the framework,
-   locations and commands from research.
+   locations and commands from research. Follow the testing strategy
+   in `AGENTS.md`, including test file names and locations.
 
 5. **Break the work into phases and steps.**
    - A phase (P-n) is a group of steps that ends in a state you can
      verify. Each phase has one verify command and its expected result.
    - A step (S-n) is one instruction for one change. Name the exact
      files. Cite the AC, T-n or C-n that the step serves.
+   - Verify every path and symbol with a read or search in this session.
+     Research can be out of date. Mark files the plan creates as `NEW`.
    - Put a test step before the code step that makes the test pass.
    - Number steps across the whole plan (S-1, S-2, ...), not per phase.
    - If the plan has more than 20 steps, add a decision for review:
@@ -95,6 +103,9 @@ stop, write nothing, and report:
    - [ ] Every step: one instruction, imperative, 20 words or fewer
    - [ ] Every description sentence: 25 words or fewer
    - [ ] No "should", "could", "may", "might" or "would" in steps
+   - [ ] Every path exists in the repo, or is marked `NEW`
+   - [ ] Names used in later steps match the names defined in earlier steps
+   - [ ] No plan failure from the Rules appears anywhere
    - [ ] `review: pending` unless this run only recorded approval
 
 9. **Report and stop.** Give the approach in one or two sentences,
@@ -104,9 +115,20 @@ stop, write nothing, and report:
 ## Rules
 
 - Do not change code. This phase only writes `plan.md`.
+- Do not run tests, builds or verify commands. Read, search and
+  `git log` are allowed. Results that need execution belong to the
+  implement phase.
 - Do not change acceptance criteria, scope or research findings.
   A disagreement is a decision for review.
 - Do not plan work outside the scope in `ingest.md`.
+- Keep changes minimal. Plan only what the task requires.
+- Never plan changes to paths that `AGENTS.md` marks as off-limits.
 - Every step must be possible to do without guessing. If a step needs
   a choice, make the choice in the plan or make it a DR-n.
 - Never set `review: approved` unless the user approved in this chat.
+- Never write these plan failures:
+  - `TBD`, `TODO`, "implement later"
+  - "handle edge cases" or "add validation" with no concrete change
+  - "write tests" without the test file and the test cases
+  - a path that does not exist and is not marked `NEW`
+  - a type or function that no step defines and the code does not have

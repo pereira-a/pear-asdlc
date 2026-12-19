@@ -7,7 +7,7 @@ based_on_research_version: 1
 status: complete             # draft | complete
 review: pending              # pending | approved
 phases: 2
-steps: 6
+steps: 4
 decisions_for_review: 1
 created_at: 2026-12-19T10:00:00Z
 model: claude-opus-5-5
@@ -54,7 +54,8 @@ Constraints honored: C-1, C-2.
 | Step | Instruction | Files | Serves |
 |------|-------------|-------|--------|
 | S-1 | Add the test `retriesFailedOrder` to `OrderConsumerTest`. | `src/test/kotlin/.../OrderConsumerTest.kt` | T-1 |
-| S-2 | Add the property `maxRetries` to `OrderConsumerConfig`. Set the default value to 3. | `src/main/kotlin/.../OrderConsumerConfig.kt` | AC-1, C-1 |
+| S-2 | Create the class `RetryPolicy`. | `src/main/kotlin/.../RetryPolicy.kt` (NEW) | AC-1 |
+| S-3 | Add the property `maxRetries` with the default value 3 to `OrderConsumerConfig`. | `src/main/kotlin/.../OrderConsumerConfig.kt` | AC-1, C-1 |
 
 **Verify:** Run `./gradlew test --tests "*OrderConsumerTest"`.
 **Expected result:** All tests pass.
@@ -65,7 +66,7 @@ Constraints honored: C-1, C-2.
 
 | Step | Instruction | Files | Serves |
 |------|-------------|-------|--------|
-| S-3 | ... | ... | ... |
+| S-4 | ... | ... | ... |
 
 **Verify:** ...
 **Expected result:** ...
@@ -74,13 +75,22 @@ Constraints honored: C-1, C-2.
 
 | AC   | Steps | Tests |
 |------|-------|-------|
-| AC-1 | S-1, S-2 | T-1 |
+| AC-1 | S-1, S-2, S-3 | T-1 |
 
 ## Do not change
 
 | Item | Reason |
 |------|--------|
 | `OrderEvent` schema | C-1: the schema must stay backward compatible. |
+
+## Not planned
+
+<Changes that look useful but that the task or feedback did not ask for.
+The user decides. Write "none" if empty.>
+
+| Item | Reason |
+|------|--------|
+| none | |
 
 ## Changelog
 
