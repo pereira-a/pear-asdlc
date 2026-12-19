@@ -1,7 +1,6 @@
 ---
 task_id: PROJ-123
 phase: ingest
-contract_version: 1
 source: jira:PROJ-123        # or file:path/to/task.md
 status: complete             # draft | complete
 gate: pass                   # pass | block

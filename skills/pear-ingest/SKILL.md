@@ -3,7 +3,6 @@ name: pear-ingest
 description: First phase of the agentic SDLC pipeline. Resolves a task ID, reads the task (tracker issue or spec document), extracts acceptance criteria, scope, dependencies and gaps, and writes .agents/work/{task-id}/ingest.md with a pass/block gate. Use when starting work on a new task, or when re-running ingest after open questions were answered.
 metadata:
   pear_asdlc_phase: "ingest"
-  contract_version: "1"
   next_phase: "pear-research"
 ---
 
