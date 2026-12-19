@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/pereira-a/pear-asdlc/compare/v1.0.0...v1.0.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* add guardrail to MADR reading to avoid context poisoning with alternative decisions ([6a2b60a](https://github.com/pereira-a/pear-asdlc/commit/6a2b60a89903e83d585ea74c19a8537bbf2e859c))
+
 ## 1.0.0 (2026-12-19)
 
 
