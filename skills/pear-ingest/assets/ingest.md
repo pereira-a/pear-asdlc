@@ -1,6 +1,7 @@
 ---
 task_id: PROJ-123
 phase: ingest
+version: 1
 source: jira:PROJ-123        # or file:path/to/task.md
 status: complete             # draft | complete
 gate: pass                   # pass | block
@@ -66,3 +67,9 @@ If you can't write this, the task is not ready.>
 <Components, services, keywords or docs worth looking at.
 Pointers only, no design decisions.>
 - ...
+
+## Changelog
+
+| Version | Change |
+|---------|--------|
+| 1 | Initial ingest |

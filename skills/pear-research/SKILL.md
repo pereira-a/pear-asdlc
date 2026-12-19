@@ -46,7 +46,8 @@ stop, write nothing, and report:
    dependencies and hints for research. Record the ingest `version`
    in `based_on_ingest_version`.
 
-2. **Handle a re-run.** If `research.md` already exists, update it:
+2. **Set the version.** On a first run, set `version: 1`.
+   If `research.md` already exists, this is a re-run. Update it:
    - apply the user's chat feedback
    - keep all IDs, never renumber
    - increment `version` and add a changelog entry: feedback summary,

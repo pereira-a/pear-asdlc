@@ -67,7 +67,8 @@ stop, write nothing, and report:
    - Spec: the full document. Copy it verbatim to `spec.md`.
    - Both: docs, specs and pages the task links to or names.
 
-3. **Handle a re-run.** If `ingest.md` already exists, update it:
+3. **Set the version.** On a first run, set `version: 1`.
+   If `ingest.md` already exists, this is a re-run. Update it:
    - apply the user's chat feedback (answers, corrections)
    - keep all IDs, never renumber, mark answered questions resolved
    - increment `version` and add a changelog entry: feedback summary,
