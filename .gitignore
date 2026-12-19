@@ -1,0 +1,15 @@
+# Pipeline working files (local only, never committed)
+.agents/work/
+
+# Editors and IDEs
+.idea/
+.vscode/
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Backup copies
+*.bak
+*-bak.md

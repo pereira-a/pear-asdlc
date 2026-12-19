@@ -1,0 +1,204 @@
+# Pear (Agentic)SDLC 
+
+An agentic software development lifecycle (ASDLC), curated by André Pereira.
+
+This repo is a set of [Agent Skills](https://agentskills.io/specification) that take a task from
+its definition to an open pull request. Each phase is a skill with a clear input, a written
+output, fail-fast checks and gates. Humans stay in control of the decisions that matter: the
+plan and the pull request.
+
+> **Status: 1.0.** Skills and templates only. Each phase runs by hand, and feedback goes through
+> the chat with the agent. There is no orchestrator yet. See [Roadmap](#roadmap).
+
+## Why
+
+Coding agents write code fast. The hard part is trusting what they produce. This pipeline
+splits the work into small phases, makes each phase write its result to a file, and gates
+progress on evidence: commands that ran and their exit codes, tests that failed first and then
+passed, and human approval where judgment is needed.
+
+## The pipeline
+
+```
+Task (human) → ingest → research → plan → implement → verify → human review → pr
+                                    ▲                    (skippable)
+                              human approval
+```
+
+| Phase | Skill | Reads | Writes | Gate |
+|-------|-------|-------|--------|------|
+| Task definition | (human) | | A task in a tracker or a spec file | |
+| Ingest | `pear-ingest` | The task, linked docs | `ingest.md`: ACs (verbatim), scope, gaps, questions | Blocks on open blocking questions |
+| Research | `pear-research` | `ingest.md`, the codebase, ADRs | `research.md`: where the change lands, patterns, tests, constraints | Blocks on new blocking questions |
+| Plan | `pear-plan` | `ingest.md`, `research.md` | `plan.md`: test-first steps, in ASD-STE100 | **Human approval** |
+| Implement | `pear-implement` | Approved `plan.md` | Code on one branch, one commit per phase, `implement.md` | Formatter, linter, tests |
+| Verify | `pear-verify` | All artifacts, the diff | `verify.md`: GO or NO_GO with evidence | Independent agent, can be skipped by the user |
+| Human review | (human) | The branch, `verify.md` | Go-ahead in chat | **Human** |
+| PR | `pear-pr` | All artifacts, AGENTS.md | The pull request, `pr.md` | **Human approval** of title and description |
+
+All artifacts for a task live in `.agents/work/<task-id>/` in your project. They are local
+working files and are not committed.
+
+## Repository layout
+
+```
+pear-asdlc/
+├── skills/
+│   ├── pear-ingest/      SKILL.md, assets/ingest.md
+│   ├── pear-research/    SKILL.md, assets/research.md
+│   ├── pear-plan/        SKILL.md, assets/plan.md, references/ste100.md
+│   ├── pear-implement/   SKILL.md, assets/implement.md
+│   ├── pear-verify/      SKILL.md, assets/verify.md
+│   └── pear-pr/          SKILL.md, assets/pr.md, assets/pr-body.md
+└── templates/
+    └── AGENTS.template.md
+```
+
+Every skill follows the [Agent Skills](https://agentskills.io/specification) format:
+
+- `SKILL.md`: the instructions, in the same order for every skill: Input, Output, Pre Flight
+  (fail-fast checks), Steps, Fail Loud (where the skill changes things), Rules.
+- `assets/`: the template of the artifact the skill writes. The agent fills the template.
+  It never writes the artifact from memory.
+- `references/`: extra material loaded only when needed.
+
+## Install
+
+### Use the skills
+
+With the [`skills` CLI](https://github.com/vercel-labs/skills), install them globally for
+your agent:
+
+```bash
+npx skills add pereira-a/pear-asdlc -g -a <agent>
+```
+
+`<agent>` is your coding agent, for example `claude-code` or `opencode`. Run
+`npx skills add --help` for the full list.
+
+This installs the latest state of `main`.
+
+### Install a specific version
+
+Each version is a git tag (see [Versions](#versions)). Pin the tag to get exactly that version.
+Both forms work:
+
+```bash
+# shorthand with the tag after "#" (quote it: some shells treat "#" as a comment)
+npx skills add "pereira-a/pear-asdlc#v1.0.0" -g -a <agent>
+
+# GitHub URL with the tag in the path
+npx skills add https://github.com/pereira-a/pear-asdlc/tree/v1.0.0 -g -a <agent>
+```
+
+### Work on the skills
+
+To change the skills and use your edits at once, clone the repo and link each skill into your
+agent's skills folder instead of installing a copy:
+
+```bash
+git clone https://github.com/pereira-a/pear-asdlc.git
+# optional: check out a version instead of main
+# git -C pear-asdlc checkout v1.0.0
+ln -s "$PWD/pear-asdlc/skills/pear-ingest" ~/.claude/skills/pear-ingest
+# repeat for each skill, and use your agent's skills folder
+```
+
+### Prepare a project
+
+The skills describe the process. Your project's `AGENTS.md` gives them everything specific to
+the project: commands, testing strategy, conventions, off-limits paths, git and PR rules,
+tracker and git host.
+
+1. Copy `templates/AGENTS.template.md` to `AGENTS.md` at the root of your project.
+2. Fill in every section. A field left as a `<placeholder>` makes the skills stop and ask.
+3. Add `.agents/work/` to your `.gitignore`.
+
+## Use
+
+In 1.0 you are the orchestrator. Run each phase yourself, read its artifact, and give feedback
+in the chat.
+
+1. **Ingest.** Ask your agent to run `pear-ingest` with a task ID (`PROJ-123`, `#42`) or a
+   spec file. If it blocks, answer the questions in the chat and run it again.
+2. **Research.** Run `pear-research` for the task.
+3. **Plan.** Run `pear-plan`. Read `plan.md`. Give feedback in the chat until you are happy,
+   then say "approved".
+4. **Implement.** Run `pear-implement`. It works test-first, commits after each phase and runs
+   the gate. If it stops, it says why and what it needs.
+5. **Verify.** Start a **new session** and run `pear-verify`. The verifier must not see the
+   conversation that produced the code. To skip verification, ask for it: the skip is recorded.
+6. **Review** the branch yourself.
+7. **PR.** Run `pear-pr` and confirm that you reviewed the change. It shows you the title and
+   description before it pushes anything.
+
+Some habits that help:
+
+- Start a new session for each phase. If a phase only works with the previous chat in context,
+  the artifacts are missing something.
+- Re-running a phase updates its artifact: the version goes up and the changelog records your
+  feedback.
+- If you change an earlier artifact, run the later phases again. The skills check artifact
+  versions and stop when they are out of sync.
+
+## Core principles
+
+These are the principles I try to follow in this framework.
+
+1. **Gate progress with facts, not vibes.** The model never defines its own success. "Done"
+   is something you can check mechanically, like a test in TDD: a command with an expected
+   exit code, an artifact that must exist, an acceptance criterion with a test that proves it.
+2. **Context needs precision, not volume.** Give an agent only the guides, files and paths the
+   current task needs. Every phase reads the artifacts of the phases before it, not the whole
+   history.
+3. **Any model.** The skills work with any model: proprietary or open-weight, remote or local.
+   The model is the non-deterministic part. Everything around it should be deterministic.
+4. **Rules and contracts are different things.** Rules describe intent and constraints. They
+   go through the model, and the human reviews how the model reads them. Contracts describe
+   completion: tests, schemas, exit codes. They go through the runtime, not the model.
+
+The skills apply them in a few concrete ways:
+
+- **Fail fast:** every skill checks its inputs before doing any work, and stops with a clear
+  message when something is missing.
+- **Fail loud:** when something goes wrong mid-way, the skill stops and says so. It never
+  improvises around a failure.
+- **Evidence over claims:** every result has a command and an exit code. The verifier re-runs
+  the gate itself.
+- **Humans decide:** the plan and the pull request need a human yes. The agent never approves
+  its own work.
+- **Unambiguous plans:** plans follow the ASD-STE100 Simplified Technical English writing rules,
+  so each step has one meaning.
+
+## Versions
+
+This table tracks the major versions, and the minor versions worth noting.
+
+| Version | Milestone | What it is |
+|---------|-----------|------------|
+| 1.0.0 | Artifacts only | The six `pear-*` skills, their artifact templates and the AGENTS.md template. Each phase runs by hand. Feedback and approvals go through the chat with the agent. |
+
+## Roadmap
+
+1.0 is the base. These are the ideas I plan to work on next.
+
+- **Test the skills.** A small set of test tasks with known outcomes, run after every change to
+  a skill.
+- **Feedback format.** One format for review feedback, anchored to the pipeline IDs (AC-1, S-3,
+  DR-1), so any review tool can feed the skills.
+- **Review tools.** Use existing tools for review: [Plannotator](https://github.com/backnotprop/plannotator)
+  for plans and [Hunk](https://github.com/modem-dev/hunk) for implementation diffs.
+- **Orchestrator.** Runs the phases in order, enforces the gates, launches the review tools at
+  the human gates and routes feedback to the right phase.
+- **Ledger.** An append-only `events.jsonl` per task, written by the orchestrator and not by the
+  model: phases, gate results with exit codes, approvals, retries, cost.
+- **React to the PR.** A separate skill that triages review comments and failing CI checks and
+  routes each one to the right phase. Replies stay drafts until I approve them.
+- **Harness glue.** Thin extensions, for example for [pi](https://pi.dev), to launch reviews and
+  block risky commands. The logic stays in the skills.
+- **Dashboard.** A read-only view over the ledgers, once there are enough tasks to compare.
+
+## Contributing
+
+This is a personal, curated pipeline. Issues and ideas are welcome. I may not accept changes
+that do not fit how I work.
