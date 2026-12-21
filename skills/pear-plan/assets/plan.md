@@ -29,6 +29,15 @@ Code names, paths and commands stay exactly as in the code.>
 
 Constraints honored: C-1, C-2.
 
+## External sources
+
+<Sources used to confirm APIs, versions, documentation or best practices.
+Write "none" if the plan only uses patterns that exist in the repo.>
+
+| ID  | Source | Version | Confirms |
+|-----|--------|---------|----------|
+| E-1 | <https://docs.example.com/retry> | 2.3 | `maxAttempts` default is 3. |
+
 ## Alternatives considered
 
 | Alternative | Reason not chosen |

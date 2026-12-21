@@ -63,38 +63,72 @@ stop, write nothing, and report:
        Do not add them to the steps.
      - If the feedback contradicts the task, stop and report it.
 
-3. **Choose the approach.** Use the patterns and constraints from
+3. **Check external sources.** Search the web when the plan depends on
+   facts that the repo and research do not prove. Search when:
+   - the plan uses a library, framework, tool or API that the code
+     does not use yet, or uses it in a new way;
+   - you are not sure of a signature, option, default, limit or
+     behavior, or it can change between versions;
+   - the task is a known problem type (retries, pagination, migrations,
+     auth, caching, concurrency) with established patterns or recipes;
+   - a security, performance or compatibility risk is in research.
+
+   How to search:
+   - Use the web search and fetch tools in this session. If none are
+     available, list the open questions as assumptions in the report.
+   - Get the versions from the lockfile or build file first. Read the
+     documentation for those versions.
+   - Prefer primary sources: official docs, specs, changelogs,
+     migration guides, source code. Use blogs, recipe books and Q&A
+     sites only for patterns, and confirm them in a primary source.
+   - Fetch the page and read it. Do not rely on search snippets.
+   - Record each source you use as E-n in "External sources": URL,
+     version, and the fact it confirms. Cite E-n in the steps it
+     affects.
+
+   Limits:
+   - Repo conventions, `AGENTS.md` and research constraints win over
+     external advice. If a source says the project approach is wrong,
+     record it as a DR-n. Do not change the approach on your own.
+   - Do not use external advice to add work outside the scope. Put it
+     under "Not planned".
+   - Skip the search when the plan only repeats patterns that already
+     exist in the repo. Write "none" in "External sources".
+
+4. **Choose the approach.** Use the patterns and constraints from
    research. Name each constraint (C-n) the approach honors.
    - If two approaches are reasonable, record both under
      "Alternatives considered" and state why you chose one.
    - If the choice needs a human (cost, product behavior, risk),
      record it as a decision for review (DR-n). Give your proposal.
 
-4. **Write the test plan first.** Each AC gets at least one test (T-n):
+5. **Write the test plan first.** Each AC gets at least one test (T-n):
    name, location, type, and the AC it proves. Use the framework,
    locations and commands from research. Follow the testing strategy
    in `AGENTS.md`, including test file names and locations.
 
-5. **Break the work into phases and steps.**
+6. **Break the work into phases and steps.**
    - A phase (P-n) is a group of steps that ends in a state you can
      verify. Each phase has one verify command and its expected result.
    - A step (S-n) is one instruction for one change. Name the exact
      files. Cite the AC, T-n or C-n that the step serves.
    - Verify every path and symbol with a read or search in this session.
      Research can be out of date. Mark files the plan creates as `NEW`.
+   - Verify every external API, option and config key that a step uses
+     against the code or an E-n source. Do not plan from memory.
    - Put a test step before the code step that makes the test pass.
    - Number steps across the whole plan (S-1, S-2, ...), not per phase.
    - If the plan has more than 20 steps, add a decision for review:
      split the task or continue.
 
-6. **List what must not change.** Files, APIs, schemas or behavior
+7. **List what must not change.** Files, APIs, schemas or behavior
    that the implementation must leave as they are, with the reason.
 
-7. **Write in ASD-STE100.** Read `references/ste100.md` and apply it
+8. **Write in ASD-STE100.** Read `references/ste100.md` and apply it
    to all text in the plan. Code names, paths, commands and IDs stay
    exactly as they are in the code.
 
-8. **Self-check.** Fix and re-check if any item fails:
+9. **Self-check.** Fix and re-check if any item fails:
    - [ ] Every AC has at least one step and at least one test
    - [ ] Every step names its files and cites an AC, T-n or C-n
    - [ ] Every phase has a verify command and an expected result
@@ -105,18 +139,21 @@ stop, write nothing, and report:
    - [ ] No "should", "could", "may", "might" or "would" in steps
    - [ ] Every path exists in the repo, or is marked `NEW`
    - [ ] Names used in later steps match the names defined in earlier steps
+   - [ ] Every external API, option or version fact is in the code or
+         has an E-n source that matches the project version
    - [ ] No plan failure from the Rules appears anywhere
    - [ ] `review: pending` unless this run only recorded approval
 
-9. **Report and stop.** Give the approach in one or two sentences,
-   the phase and step counts, and each DR-n with your proposal.
+10. **Report and stop.** Give the approach in one or two sentences,
+   the phase and step counts, each DR-n with your proposal, and the
+   external sources that changed the plan.
    Ask the user to review. Do not start the implementation.
 
 ## Rules
 
 - Do not change code. This phase only writes `plan.md`.
-- Do not run tests, builds or verify commands. Read, search and
-  `git log` are allowed. Results that need execution belong to the
+- Do not run tests, builds or verify commands. Read, search,
+  `git log`, web search and web fetch are allowed. Results that need execution belong to the
   implement phase.
 - Do not change acceptance criteria, scope or research findings.
   A disagreement is a decision for review.
