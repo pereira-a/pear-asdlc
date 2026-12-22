@@ -80,8 +80,10 @@ stop, change nothing, and report:
    the expected result. Record the test that went from red to green.
    - On failure: fix inside the files of this phase and run again.
      Stop after 3 failed attempts.
-   - On success: commit with the message `<task-id>: P-n <phase goal>`.
-
+   - On success: commit. Follow the commit format and limits in
+     `AGENTS.md`. Choose the type and scope from what the phase changed,
+     not from the task. If `AGENTS.md` defines no format, use
+     `<task-id>: P-n <phase goal>`. 
 5. **Run the gate.** After the last phase, run in this order:
    formatter, linter, full test command. Record each command, its
    exit code and a one-line result. On failure: fix and run the full
@@ -94,6 +96,8 @@ stop, change nothing, and report:
    - [ ] Every step is `done` or has a deviation
    - [ ] Every test from the plan failed first, then passed
    - [ ] Every phase verify passed, and has a commit
+   - [ ] Every subject in `git log --format=%s <base_commit>..HEAD`
+         follows the commit format and limits in `AGENTS.md`
    - [ ] The gate passed, with commands and exit codes recorded
    - [ ] Only planned files changed
    - [ ] No `TODO`, `FIXME` or commented-out code was added
