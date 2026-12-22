@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/pereira-a/pear-asdlc/compare/v1.0.1...v1.1.0) (2026-12-22)
+
+
+### Features
+
+* **implement:** force the follow of commit conventions from AGENTS.md ([cf332b7](https://github.com/pereira-a/pear-asdlc/commit/cf332b77ebbfd806db9011350acf117abb637ed5))
+* **plan:** add web search capabilities ([c2a1e3d](https://github.com/pereira-a/pear-asdlc/commit/c2a1e3d79a65dec39947c12924bd825d2b8d0712))
+
 ## [1.0.1](https://github.com/pereira-a/pear-asdlc/compare/v1.0.0...v1.0.1) (2026-12-19)
 
 
