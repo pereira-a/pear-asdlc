@@ -140,6 +140,8 @@ Some habits that help:
   feedback.
 - If you change an earlier artifact, run the later phases again. The skills check artifact
   versions and stop when they are out of sync.
+- You can change the spec or the plan after the code exists. Run the phases again from the one
+  that changed: the work continues on the same branch, and only the new steps run.
 
 ## Core principles
 
