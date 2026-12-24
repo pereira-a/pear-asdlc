@@ -1,6 +1,9 @@
 # Pipeline working files (local only, never committed), in any folder
 **/.agents/work/
 
+# Go build output
+/cli/bin/
+
 # Editors and IDEs
 .idea/
 .vscode/

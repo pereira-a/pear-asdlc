@@ -145,6 +145,39 @@ Some habits that help:
 - You can change the spec or the plan after the code exists. Run the phases again from the one
   that changed: the work continues on the same branch, and only the new steps run.
 
+## The pear CLI
+
+`pear` is the command-line tool that will run the phases in order and stop when a gate needs
+you. It is in development: for now it only prints its usage. The code is in [`cli/`](cli/).
+
+You need:
+
+- [Go](https://go.dev/doc/install), the version in [`cli/go.mod`](cli/go.mod) or later
+- [golangci-lint](https://golangci-lint.run/) v2, only to change the code
+
+There are no released binaries yet, so build it from source:
+
+```bash
+git clone -b main-cli https://github.com/pereira-a/pear-asdlc.git
+cd pear-asdlc/cli
+```
+
+Run these commands in `cli/`:
+
+| Purpose | Command |
+|---------|---------|
+| Run without a build | `go run ./cmd/pear` |
+| Build a binary in `cli/bin/` | `go build -o bin/ ./cmd/pear` |
+| Install to your Go bin folder | `go install ./cmd/pear` |
+| Test | `go test ./...` |
+| Format | `golangci-lint fmt ./...` |
+| Lint | `golangci-lint run ./...` |
+
+After a build, run `./bin/pear --help`. After an install, run `pear --help`. For that, the Go
+bin folder must be in your `PATH`: it is `$(go env GOPATH)/bin`, unless you set `GOBIN`.
+
+The rules for the code are in [`cli/AGENTS.md`](cli/AGENTS.md).
+
 ## Core principles
 
 These are the principles I try to follow in this framework.
