@@ -1,5 +1,5 @@
-# Pipeline working files (local only, never committed)
-.agents/work/
+# Pipeline working files (local only, never committed), in any folder
+**/.agents/work/
 
 # Editors and IDEs
 .idea/

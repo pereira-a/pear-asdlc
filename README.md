@@ -8,7 +8,8 @@ output, fail-fast checks and gates. Humans stay in control of the decisions that
 plan and the pull request.
 
 > **Status: 1.0.** Skills and templates only. Each phase runs by hand, and feedback goes through
-> the chat with the agent. There is no orchestrator yet. See [Roadmap](#roadmap).
+> the chat with the agent. `pear`, the command-line tool that will run the phases, is in
+> development in [`cli/`](cli/) and does nothing useful yet. See [Roadmap](#roadmap).
 
 ## Why
 
@@ -50,8 +51,9 @@ pear-asdlc/
 │   ├── pear-implement/   SKILL.md, assets/implement.md
 │   ├── pear-verify/      SKILL.md, assets/verify.md
 │   └── pear-pr/          SKILL.md, assets/pr.md, assets/pr-body.md
-└── templates/
-    └── AGENTS.template.md
+├── templates/
+│   └── AGENTS.template.md
+└── cli/                  pear, the orchestrator, in Go (in development)
 ```
 
 Every skill follows the [Agent Skills](https://agentskills.io/specification) format:
@@ -190,7 +192,7 @@ This table tracks the major versions, and the minor versions worth noting.
   DR-1), so any review tool can feed the skills.
 - **Review tools.** Use existing tools for review: [Plannotator](https://github.com/backnotprop/plannotator)
   for plans and [Hunk](https://github.com/modem-dev/hunk) for implementation diffs.
-- **Orchestrator.** Runs the phases in order, enforces the gates, launches the review tools at
+- **Orchestrator.** `pear`, in development in `cli/`. Runs the phases in order, enforces the gates, launches the review tools at
   the human gates and routes feedback to the right phase.
 - **Ledger.** An append-only `events.jsonl` per task, written by the orchestrator and not by the
   model: phases, gate results with exit codes, approvals, retries, cost.
