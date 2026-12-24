@@ -61,8 +61,8 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
 ## Steps
 
 1. **Load the inputs.** Read:
-   - `ingest.md`: acceptance criteria (verbatim) and scope
-   - `research.md`: constraints (C-n) and "Do not change" items
+   - `ingest.md`: acceptance criteria (verbatim), their status, and scope
+   - `research.md`: constraints (C-n)
    - `plan.md`: steps, test plan and "Do not change" items
    - `implement.md`: branch, `base_commit`, step log, deviations
    - `AGENTS.md`: conventions and off-limits paths
@@ -81,10 +81,12 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
    exit code and result. Compare with the gate in `implement.md`.
    A difference is a blocker.
 
-5. **Check each acceptance criterion.** For each AC: `met`, `partial`
+5. **Check each acceptance criterion.** For each `active` AC: `met`, `partial`
    or `not met`, with evidence. Evidence is a test that proves the AC
    and passes, plus the code at `path:line`. Read the test: it must
    check the AC behavior, not only run the code.
+   For each `removed` AC: `gone` or `not gone`. Search for the code and
+   tests that implemented it. Code that an `active` AC needs can stay.
 
 6. **Check the plan.** Every step is done or has a recorded deviation.
    Every changed file is in the plan, or is marked "by feedback" or as
@@ -95,7 +97,8 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
 
 8. **Check for weakened checks.** Search the diff for removed or
    loosened assertions, skipped or disabled tests, lint suppressions,
-   and changes to CI or build configuration.
+   and changes to CI or build configuration. A test that a plan step
+   removes or changes for a `removed` AC is not a weakened check.
 
 9. **Check the conventions.** Code style, naming, test file names and
    locations, and commit messages, as `AGENTS.md` defines them.
@@ -105,7 +108,8 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
 10. **Classify the findings.** Each finding (V-n) is a `blocker` or a
     `note`, with evidence and the phase it returns to.
     A **blocker** is any of these:
-    - an AC is `partial` or `not met`
+    - an `active` AC is `partial` or `not met`
+    - a `removed` AC is `not gone`
     - a constraint is violated
     - the gate fails, or differs from `implement.md`
     - a check was weakened
@@ -115,14 +119,16 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
     Anything else is a `note`.
 
 11. **Set the verdict.** `NO_GO` if there is at least one blocker.
-    Otherwise `GO`.
+    Otherwise `GO`. For `NO_GO`, set `returns_to` to the earliest phase
+    that a blocker returns to: `ingest`, then `plan`, then `implement`.
+    Leave it empty for `GO` and `SKIPPED`.
 
 12. **Self-check.** Fix and re-check if any item fails:
     - [ ] Every AC has a verdict and evidence
     - [ ] Every constraint has a verdict and evidence
     - [ ] Every finding has a `path:line` or a command
     - [ ] The gate was re-run, not copied from `implement.md`
-    - [ ] Verdict and counts match the findings
+    - [ ] Verdict, `returns_to` and counts match the findings
 
 13. **Report and stop.**
     - `GO`: the verdict, the notes, and the next step: human review.

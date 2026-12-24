@@ -58,6 +58,9 @@ Write "none" if the plan only uses patterns that exist in the repo.>
 
 ## Phases and steps
 
+<Steps that are done stay as they are. A later plan version adds new
+phases at the end, marked with the version: "P-3 (v2)".>
+
 ### P-1: <phase goal, short>
 
 | Step | Instruction | Files | Serves |
@@ -85,6 +88,7 @@ Write "none" if the plan only uses patterns that exist in the repo.>
 | AC   | Steps | Tests |
 |------|-------|-------|
 | AC-1 | S-1, S-2, S-3 | T-1 |
+| AC-3 (removed) | S-7, S-8 (removal) | none |
 
 ## Do not change
 

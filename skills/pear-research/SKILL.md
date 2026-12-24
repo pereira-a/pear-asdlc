@@ -39,6 +39,14 @@ stop, write nothing, and report:
 4. **Ingest exists.** `.agents/work/<task-id>/ingest.md` exists.
 5. **Ingest passed.** Its frontmatter has `status: complete` and
    `gate: pass`. If it is `block`, name the open blocking questions.
+6. **Something to do.** Only if `research.md` exists and is complete:
+   the ingest `version` is newer than `based_on_ingest_version`, or the
+   user gave feedback. If not, say that `research.md` is current and ask
+   for feedback.
+7. **Task branch checked out.** Only if `implement.md` exists: the
+   research must describe the code that this task already changed.
+   If another branch is checked out, check out the `branch` in
+   `implement.md`. If uncommitted changes prevent it, fail.
 
 ## Steps
 
@@ -64,6 +72,11 @@ stop, write nothing, and report:
    - For each AC: which components and files are involved, and how
      they behave today. A new feature with no existing code is fine:
      record where similar things live instead.
+   - If the task already changed the code, that code is part of the
+     behavior today. Name the ACs that are already implemented.
+   - For each `removed` AC: the code and tests that implement it, and
+     which of them an `active` AC also needs. Write "not implemented"
+     if there are none.
    - If a sub-agent tool is available, use it for broad searches and
      keep only its conclusions.
 
@@ -110,7 +123,7 @@ stop, write nothing, and report:
 
 ## Rules
 
-- Read only. Never change code, config or the ingest artifact.
+- Read only, except for the checkout in Pre Flight. Never change code, config or the ingest artifact.
 - Describe what is, not what should be. No improvements, no solutions,
   no "we could". Planning is the next phase.
 - Every claim about the code points to a `path:line`. Do not describe

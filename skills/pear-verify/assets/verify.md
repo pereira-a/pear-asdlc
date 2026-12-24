@@ -8,6 +8,7 @@ status: complete             # draft | complete
 verdict: GO                  # GO | NO_GO | SKIPPED
 skipped_by:                  # user, only when verdict is SKIPPED
 skip_reason:                 # reason or "not given", only when SKIPPED
+returns_to:                  # ingest | plan | implement, only when verdict is NO_GO
 blockers: 0
 notes: 1
 verified_commit: f7a8b9c
@@ -37,7 +38,7 @@ except the changelog.>
 |------|---------|------|------|-------|
 | AC-1 | met | `OrderConsumerTest.retriesFailedOrder` (passes) | `src/main/kotlin/.../OrderConsumer.kt:57` | |
 
-<Verdict: met | partial | not met>
+<Verdict: met | partial | not met. For a removed AC: gone | not gone>
 
 ## Plan adherence
 
