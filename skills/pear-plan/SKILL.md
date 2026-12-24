@@ -43,15 +43,26 @@ stop, write nothing, and report:
 6. **Inputs in sync.** The `version` in `ingest.md` equals
    `based_on_ingest_version` in `research.md`. If not, research must
    re-run first.
+7. **Something to do.** Only if `plan.md` exists and is complete: the
+   ingest or research `version` is newer than the plan is based on, or
+   the user gave feedback or an approval. If not, say that `plan.md` is
+   current and ask for feedback or approval.
 
 ## Steps
 
 1. **Load the inputs.** Read all of `ingest.md` and `research.md`.
    Record their versions in `based_on_ingest_version` and
-   `based_on_research_version`.
+   `based_on_research_version`. If `implement.md` exists, read its step
+   log and deviations.
 
 2. **Set the version.** On a first run, set `version: 1`.
    If `plan.md` already exists, this is a re-run:
+   - **Inputs changed** (`based_on_ingest_version` is older than
+     `ingest.md` `version`, or `based_on_research_version` is older than
+     `research.md` `version`): update the plan for what changed, keep
+     all IDs, never renumber, increment `version`, set
+     `review: pending`, and add a changelog entry that names the changed
+     ACs and the new steps.
    - **Approval only** ("approved", "LGTM"): set `review: approved`,
      add a changelog entry, and stop. Change nothing else.
    - **Feedback:** apply it, keep all IDs, never renumber, increment
@@ -62,6 +73,15 @@ stop, write nothing, and report:
      - Put extra changes you think are useful under "Not planned".
        Do not add them to the steps.
      - If the feedback contradicts the task, stop and report it.
+
+   **If code exists** (`implement.md` has steps that are `done`), the
+   plan stays cumulative. It always describes the whole task:
+   - Never edit, move or delete a step that is `done`. To change or undo
+     its result, add a new step.
+   - Put new steps in new phases after the last phase. Mark the phase
+     with the plan version, for example `P-3 (v2)`.
+   - You can change or delete a step that is not `done`. Never use its
+     ID again.
 
 3. **Check external sources.** Search the web when the plan depends on
    facts that the repo and research do not prove. Search when:
@@ -102,8 +122,9 @@ stop, write nothing, and report:
    - If the choice needs a human (cost, product behavior, risk),
      record it as a decision for review (DR-n). Give your proposal.
 
-5. **Write the test plan first.** Each AC gets at least one test (T-n):
-   name, location, type, and the AC it proves. Use the framework,
+5. **Write the test plan first.** Each `active` AC gets at least one test (T-n):
+   name, location, type, and the AC it proves. Keep the IDs of tests
+   for a `removed` AC and mark them `removed`. Use the framework,
    locations and commands from research. Follow the testing strategy
    in `AGENTS.md`, including test file names and locations.
 
@@ -117,8 +138,11 @@ stop, write nothing, and report:
    - Verify every external API, option and config key that a step uses
      against the code or an E-n source. Do not plan from memory.
    - Put a test step before the code step that makes the test pass.
+   - For a `removed` AC that is implemented, add steps that remove its
+     code and its tests. Keep what an `active` AC also needs.
+     If it is not implemented, it needs no steps.
    - Number steps across the whole plan (S-1, S-2, ...), not per phase.
-   - If the plan has more than 20 steps, add a decision for review:
+   - If the plan has more than 20 steps that are not `done`, add a decision for review:
      split the task or continue.
 
 7. **List what must not change.** Files, APIs, schemas or behavior
@@ -129,7 +153,9 @@ stop, write nothing, and report:
    exactly as they are in the code.
 
 9. **Self-check.** Fix and re-check if any item fails:
-   - [ ] Every AC has at least one step and at least one test
+   - [ ] Every `active` AC has at least one step and at least one test
+   - [ ] Every `removed` AC that is implemented has removal steps
+   - [ ] Every step that is `done` in `implement.md` is unchanged
    - [ ] Every step names its files and cites an AC, T-n or C-n
    - [ ] Every phase has a verify command and an expected result
    - [ ] Every high-risk assumption and risk from research is

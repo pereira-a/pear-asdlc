@@ -21,12 +21,13 @@ If you can't write this, the task is not ready.>
 
 ## Acceptance criteria
 
-<Copied verbatim from the task. Do not rephrase.>
+<Copied verbatim from the task. Do not rephrase.
+Status: active | removed. A changed AC is a new ID, and the old one is removed.>
 
-| ID   | Criterion (verbatim) | Testable | Note |
-|------|----------------------|----------|------|
-| AC-1 | ...                  | yes      |      |
-| AC-2 | ...                  | no       | "fast enough" has no threshold, see Q-1 |
+| ID   | Criterion (verbatim) | Status | Testable | Note |
+|------|----------------------|--------|----------|------|
+| AC-1 | ...                  | active | yes      |      |
+| AC-2 | ...                  | active | no       | "fast enough" has no threshold, see Q-1 |
 
 ## Scope
 

@@ -27,12 +27,14 @@ important constraint. No solution.>
 
 ## Acceptance criteria map
 
-<One row per AC from ingest. Describe today's behavior, not the change.>
+<One row per AC from ingest, also the removed ones. Describe today's
+behavior, not the change.>
 
 | AC   | Components and files | Behavior today | Notes |
 |------|----------------------|----------------|-------|
 | AC-1 | `order-service`: `src/main/kotlin/.../OrderConsumer.kt:42` | ... | |
 | AC-2 | none yet, similar code in `...` | not implemented | new feature |
+| AC-3 (removed) | `src/main/kotlin/.../OrderExport.kt`, `OrderExportTest.kt` | implemented by this task | no active AC needs this code |
 
 ## Relevant code
 

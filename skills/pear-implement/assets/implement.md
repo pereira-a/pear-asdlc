@@ -36,6 +36,7 @@ deviation.>
 | Test | Failed first (red) | Passes (green) |
 |------|--------------------|----------------|
 | T-1 `retriesFailedOrder` | `expected 3 attempts but was 1` | P-1 verify |
+| T-3 `exportsOrders` | removed (AC-3) | not applicable |
 
 ## Phase verification
 
@@ -58,6 +59,8 @@ deviation.>
 | File | In plan |
 |------|---------|
 | `src/main/kotlin/.../RetryPolicy.kt` | yes (S-2, NEW) |
+
+<In plan: yes (step) | by feedback (v2) | no, see DV-n>
 
 ## Deviations
 

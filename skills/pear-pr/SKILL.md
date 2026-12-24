@@ -78,7 +78,7 @@ stop, push nothing, and report:
 5. **Write the description.** Use the convention from step 2, or the
    default `assets/pr-body.md`. Fill it from the artifacts:
    - what changed and why, in the reviewer's terms
-   - each AC with the test that proves it
+   - each `active` AC with the test that proves it
    - how to verify, as exact steps and commands
    - deviations, verify notes and "Not planned" items, if any
 

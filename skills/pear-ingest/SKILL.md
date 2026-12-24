@@ -47,6 +47,9 @@ stop, write nothing, and report:
    - That tool is available in this session. Do not fall back to another.
    - Fetching the task succeeds and returns content. Keep the result
      for step 2.
+6. **Something to do.** Only if `ingest.md` exists and is complete: the
+   task changed since the last run, or the user gave feedback. If not,
+   say that `ingest.md` is current and ask for feedback.
 
 ## Steps
 
@@ -64,12 +67,23 @@ stop, write nothing, and report:
 2. **Read the task.**
    - Tracker: the fetched task, all its comments, and its linked or
      related tasks.
-   - Spec: the full document. Copy it verbatim to `spec.md`.
+   - Spec: the full document. If `spec.md` exists, compare the two with
+     `diff` first. If they differ, or `spec.md` does not exist, copy the
+     document to `spec.md` with `cp`. Write `spec.md` yourself only for
+     pasted text.
    - Both: docs, specs and pages the task links to or names.
 
 3. **Set the version.** On a first run, set `version: 1`.
    If `ingest.md` already exists, this is a re-run. Update it:
    - apply the user's chat feedback (answers, corrections)
+   - compare the acceptance criteria with the task. An AC with no
+     status (older artifact) is `active`.
+     - same text: keep the ID
+     - changed text: set the old AC to `removed`, and add the new
+       text as a new AC with a new ID
+     - not in the task any more: set it to `removed`
+     - new in the task: add it with a new ID
+   - never delete a `removed` AC and never use its ID again
    - keep all IDs, never renumber, mark answered questions resolved
    - increment `version` and add a changelog entry: feedback summary,
      what changed, and what was not applied and why.
@@ -94,14 +108,15 @@ stop, write nothing, and report:
    Otherwise it may be an **assumption**, with reason and risk.
    When unsure, make it a question.
 
-6. **Set the gate.** `gate: block` if any question is blocking, any AC is
-   not testable, or any blocking dependency is unresolved. Otherwise
+6. **Set the gate.** `gate: block` if any question is blocking, any `active`
+   AC is not testable, or any blocking dependency is unresolved. Otherwise
    `pass`. Frontmatter counts must match the tables.
 
 7. **Self-check.** Fix and re-check if any item fails:
    - [ ] Folder name matches the task ID from step 1
    - [ ] `source` is filled in
-   - [ ] Every AC is verbatim and has an ID
+   - [ ] Every AC is verbatim and has an ID and a status
+   - [ ] The `active` ACs are exactly the ACs in the task
    - [ ] No empty sections
    - [ ] No solution, design or code anywhere
    - [ ] Counts and gate match the tables and step 6
