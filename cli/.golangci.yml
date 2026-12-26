@@ -1,0 +1,9 @@
+version: "2"
+
+# The default linters. Add a rule only when it catches a real problem.
+linters:
+  default: standard
+
+formatters:
+  enable:
+    - gofmt

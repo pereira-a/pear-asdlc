@@ -8,7 +8,8 @@ output, fail-fast checks and gates. Humans stay in control of the decisions that
 plan and the pull request.
 
 > **Status: 1.0.** Skills and templates only. Each phase runs by hand, and feedback goes through
-> the chat with the agent. There is no orchestrator yet. See [Roadmap](#roadmap).
+> the chat with the agent. `pear`, the command-line tool that will run the phases, is in
+> development in [`cli/`](cli/) and does nothing useful yet. See [Roadmap](#roadmap).
 
 ## Why
 
@@ -50,8 +51,9 @@ pear-asdlc/
 │   ├── pear-implement/   SKILL.md, assets/implement.md
 │   ├── pear-verify/      SKILL.md, assets/verify.md
 │   └── pear-pr/          SKILL.md, assets/pr.md, assets/pr-body.md
-└── templates/
-    └── AGENTS.template.md
+├── templates/
+│   └── AGENTS.template.md
+└── cli/                  pear, the orchestrator, in Go (in development)
 ```
 
 Every skill follows the [Agent Skills](https://agentskills.io/specification) format:
@@ -143,6 +145,39 @@ Some habits that help:
 - You can change the spec or the plan after the code exists. Run the phases again from the one
   that changed: the work continues on the same branch, and only the new steps run.
 
+## The pear CLI
+
+`pear` is the command-line tool that will run the phases in order and stop when a gate needs
+you. It is in development: for now it only prints its usage. The code is in [`cli/`](cli/).
+
+You need:
+
+- [Go](https://go.dev/doc/install), the version in [`cli/go.mod`](cli/go.mod) or later
+- [golangci-lint](https://golangci-lint.run/) v2, only to change the code
+
+There are no released binaries yet, so build it from source:
+
+```bash
+git clone -b main-cli https://github.com/pereira-a/pear-asdlc.git
+cd pear-asdlc/cli
+```
+
+Run these commands in `cli/`:
+
+| Purpose | Command |
+|---------|---------|
+| Run without a build | `go run ./cmd/pear` |
+| Build a binary in `cli/bin/` | `go build -o bin/ ./cmd/pear` |
+| Install to your Go bin folder | `go install ./cmd/pear` |
+| Test | `go test ./...` |
+| Format | `golangci-lint fmt ./...` |
+| Lint | `golangci-lint run ./...` |
+
+After a build, run `./bin/pear --help`. After an install, run `pear --help`. For that, the Go
+bin folder must be in your `PATH`: it is `$(go env GOPATH)/bin`, unless you set `GOBIN`.
+
+The rules for the code are in [`cli/AGENTS.md`](cli/AGENTS.md).
+
 ## Core principles
 
 These are the principles I try to follow in this framework.
@@ -190,7 +225,7 @@ This table tracks the major versions, and the minor versions worth noting.
   DR-1), so any review tool can feed the skills.
 - **Review tools.** Use existing tools for review: [Plannotator](https://github.com/backnotprop/plannotator)
   for plans and [Hunk](https://github.com/modem-dev/hunk) for implementation diffs.
-- **Orchestrator.** Runs the phases in order, enforces the gates, launches the review tools at
+- **Orchestrator.** `pear`, in development in `cli/`. Runs the phases in order, enforces the gates, launches the review tools at
   the human gates and routes feedback to the right phase.
 - **Ledger.** An append-only `events.jsonl` per task, written by the orchestrator and not by the
   model: phases, gate results with exit codes, approvals, retries, cost.
