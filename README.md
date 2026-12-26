@@ -9,7 +9,8 @@ plan and the pull request.
 
 > **Status: 1.0.** Skills and templates only. Each phase runs by hand, and feedback goes through
 > the chat with the agent. `pear`, the command-line tool that will run the phases, is in
-> development in [`cli/`](cli/) and does nothing useful yet. See [Roadmap](#roadmap).
+> development in [`cli/`](cli/). For now it can only show the status of a task with
+> `pear status <task-id>`. See [Roadmap](#roadmap).
 
 ## Why
 
@@ -148,7 +149,14 @@ Some habits that help:
 ## The pear CLI
 
 `pear` is the command-line tool that will run the phases in order and stop when a gate needs
-you. It is in development: for now it only prints its usage. The code is in [`cli/`](cli/).
+you. It is in development: for now it can only show the status of a task. The code is in
+[`cli/`](cli/).
+
+Show the state of a task, the next action and the reason:
+
+```bash
+pear status <task-id>
+```
 
 You need:
 
