@@ -1,0 +1,125 @@
+package artifact
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// fields reads the fields of one artifact file and collects its problems.
+type fields struct {
+	file   string
+	taskID string
+	phase  string
+	values map[string]yaml.Node
+	errs   []error
+}
+
+// newFields reads the frontmatter of one artifact file.
+func newFields(file, taskID, phase string, data []byte) (*fields, error) {
+	block, err := frontmatter(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	var values map[string]yaml.Node
+	if err := yaml.Unmarshal(block, &values); err != nil {
+		return nil, fmt.Errorf("%s: read frontmatter: %w", file, err)
+	}
+	if values == nil {
+		values = map[string]yaml.Node{}
+	}
+	return &fields{file: file, taskID: taskID, phase: phase, values: values}, nil
+}
+
+// frontmatter returns the text between the first line "---" and a later line "---".
+func frontmatter(data []byte) ([]byte, error) {
+	lines := strings.Split(string(data), "\n")
+	if strings.TrimSuffix(lines[0], "\r") != "---" {
+		return nil, errors.New(`no frontmatter between two "---" lines`)
+	}
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSuffix(lines[i], "\r") == "---" {
+			return []byte(strings.Join(lines[1:i], "\n")), nil
+		}
+	}
+	return nil, errors.New(`no frontmatter between two "---" lines`)
+}
+
+// errf records one problem with the file and the field.
+func (f *fields) errf(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	f.errs = append(f.errs, fmt.Errorf("%s: %s", f.file, msg))
+}
+
+// value returns the text of a field and whether it has a value.
+func (f *fields) value(name string) (string, bool) {
+	n, ok := f.values[name]
+	if !ok || n.Value == "" {
+		return "", false
+	}
+	return n.Value, true
+}
+
+// text returns the value of a field. A missing or empty value records a problem when required.
+func (f *fields) text(name string, required bool) (string, bool) {
+	v, ok := f.value(name)
+	if !ok {
+		if required {
+			f.errf("field %q: missing value", name)
+		}
+		return "", false
+	}
+	return v, true
+}
+
+// enum returns the value of a field when it is one of the allowed values.
+func (f *fields) enum(name string, allowed []string, required bool) (string, bool) {
+	v, ok := f.text(name, required)
+	if !ok {
+		return "", false
+	}
+	for _, a := range allowed {
+		if v == a {
+			return v, true
+		}
+	}
+	f.errf("field %q: unknown value %q, want %s", name, v, joinOptions(allowed))
+	return "", false
+}
+
+// integer returns the value of a numeric field that is at least min.
+func (f *fields) integer(name string, min int, required bool) (int, bool) {
+	v, ok := f.text(name, required)
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < min {
+		f.errf("field %q: invalid value %q, want an integer of %d or more", name, v, min)
+		return 0, false
+	}
+	return n, true
+}
+
+// identity checks that task_id and phase match the folder and the file name.
+func (f *fields) identity() {
+	id, ok := f.text("task_id", true)
+	if ok && id != f.taskID {
+		f.errf("field %q: value %q, want %q", "task_id", id, f.taskID)
+	}
+	phase, ok := f.text("phase", true)
+	if ok && phase != f.phase {
+		f.errf("field %q: value %q, want %q", "phase", phase, f.phase)
+	}
+}
+
+// joinOptions gives the list of allowed values for an error text.
+func joinOptions(allowed []string) string {
+	if len(allowed) == 1 {
+		return allowed[0]
+	}
+	return strings.Join(allowed[:len(allowed)-1], ", ") + " or " + allowed[len(allowed)-1]
+}
