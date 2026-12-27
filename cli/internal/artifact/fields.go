@@ -3,6 +3,7 @@ package artifact
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -81,10 +82,8 @@ func (f *fields) enum(name string, allowed []string, required bool) (string, boo
 	if !ok {
 		return "", false
 	}
-	for _, a := range allowed {
-		if v == a {
-			return v, true
-		}
+	if slices.Contains(allowed, v) {
+		return v, true
 	}
 	f.errf("field %q: unknown value %q, want %s", name, v, joinOptions(allowed))
 	return "", false
