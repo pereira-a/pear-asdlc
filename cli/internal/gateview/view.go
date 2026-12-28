@@ -19,8 +19,8 @@ type View struct {
 // Group is one titled group of a view.
 type Group struct {
 	Title   string
-	Agent   bool    // the text comes from an artifact and is Markdown
-	Text    string  // prose
+	Agent   bool   // the text comes from an artifact and is Markdown
+	Text    string // prose
 	Entries []Entry
 	Note    string // pear text at the end of the group
 	Problem string // why pear cannot read the section, or ""

@@ -171,9 +171,9 @@ func TestBuildNoGo(t *testing.T) {
 	task, docs := loadFixture(t, dir)
 
 	for _, tc := range []struct {
-		name   string
-		gate   pipeline.GateKind
-		phase  artifact.Phase
+		name  string
+		gate  pipeline.GateKind
+		phase artifact.Phase
 	}{
 		{name: "no go", gate: pipeline.GateNoGo, phase: artifact.PhasePlan},
 		{name: "repeated no go", gate: pipeline.GateRepeatedNoGo, phase: artifact.PhaseVerify},
