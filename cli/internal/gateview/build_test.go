@@ -166,6 +166,174 @@ func TestBuildFailed(t *testing.T) {
 	assert.Equal(t, filepath.Join(dir, "implement.md"), view.Artifact)
 }
 
+func TestBuildFailedKeepsReadableRows(t *testing.T) {
+	const header = "---\ntask_id: task\nphase: implement\ndeviations: 0\n---\n\n" +
+		"## Summary\n\nThe summary.\n\n## Deviations\n\nNone.\n\n"
+	const phaseFail = "## Phase verification\n\n" +
+		"| Phase | Command | Result |\n|-------|---------|--------|\n" +
+		"| P-1 | `go test ./internal/artifact` | fail |\n\n"
+	const gateFail = "## Gate\n\n" +
+		"| Check | Command | Exit code | Result |\n|-------|---------|-----------|--------|\n" +
+		"| Tests | `go test ./...` | 1 | failing test |\n"
+
+	cases := []struct {
+		name         string
+		body         string
+		problemTitle string
+		problemText  string
+		raw          string
+		wantID       string
+		wantText     string
+		wantFields   []gateview.Field
+	}{
+		{
+			name:         "gate without a table",
+			body:         header + phaseFail + "## Gate\n\nNot run.\n",
+			problemTitle: "Gate",
+			problemText:  `implement.md: section "Gate": no table with the columns Check, Command, Exit code, Result`,
+			raw:          "Not run.",
+			wantID:       "P-1",
+			wantText:     "`go test ./internal/artifact`",
+			wantFields:   []gateview.Field{{Label: "Result", Text: "fail"}},
+		},
+		{
+			name:         "gate section missing",
+			body:         header + phaseFail,
+			problemTitle: "Gate",
+			problemText:  `implement.md has no section "Gate"`,
+			wantID:       "P-1",
+			wantText:     "`go test ./internal/artifact`",
+			wantFields:   []gateview.Field{{Label: "Result", Text: "fail"}},
+		},
+		{
+			name:         "phase verification without a table",
+			body:         header + "## Phase verification\n\nNot run.\n\n" + gateFail,
+			problemTitle: "Phase verification",
+			problemText:  `implement.md: section "Phase verification": no table with the columns Phase, Command, Result`,
+			raw:          "Not run.",
+			wantID:       "Tests",
+			wantText:     "`go test ./...`",
+			wantFields: []gateview.Field{
+				{Label: "Exit code", Text: "1"},
+				{Label: "Result", Text: "failing test"},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, "implement.md", tc.body)
+			docs, err := artifact.ReadDocuments(dir)
+			require.NoError(t, err)
+			view := gateview.Build(gateview.Input{
+				Dir: dir, Documents: docs,
+				Action: pipeline.Action{
+					Kind: pipeline.ActionAsk, Phase: artifact.PhaseImplement, Gate: pipeline.GateFailed,
+					Summary: "read implement.md", Reason: "implement has status failed",
+				},
+			})
+
+			assert.Equal(t, []string{tc.problemTitle, "Commands that did not pass"}, titles(view.Needs))
+			problem := group(t, view.Needs, tc.problemTitle)
+			assert.Equal(t, tc.problemText, problem.Problem)
+			assert.Equal(t, tc.raw, problem.Raw)
+			commands := group(t, view.Needs, "Commands that did not pass")
+			require.Len(t, commands.Entries, 1)
+			assert.Equal(t, tc.wantID, commands.Entries[0].ID)
+			assert.Equal(t, tc.wantText, commands.Entries[0].Text)
+			assert.Equal(t, tc.wantFields, commands.Entries[0].Fields)
+		})
+	}
+}
+
+func TestBuildQuestionsKeepsReadableSections(t *testing.T) {
+	t.Run("open questions unreadable", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "ingest.md", "---\ntask_id: task\nphase: ingest\n"+
+			"open_questions: 0\nblocking_questions: 0\nassumptions: 1\n---\n\n"+
+			"## Summary\n\nThe ingest summary.\n\n"+
+			"## Dependencies and blockers\n\n"+
+			"| ID | Depends on | Status | Blocking |\n|----|------------|--------|----------|\n"+
+			"| D-1 | Core task | done | yes |\n\n"+
+			"## Assumptions\n\n"+
+			"| ID | Assumption | Risk if wrong |\n|----|------------|---------------|\n"+
+			"| A-1 | The schema does not change. | high |\n")
+		writeFile(t, dir, "research.md", "---\ntask_id: task\nphase: research\n"+
+			"blocking_questions: 0\ncontradicted_assumptions: 1\n---\n\n"+
+			"## Summary\n\nThe research summary.\n\n"+
+			"## Open questions\n\n"+
+			"| ID | Question | Blocking | Who can answer |\n|----|----------|----------|----------------|\n"+
+			"| RQ-1 | Which schema? | maybe | user |\n\n"+
+			"## Assumptions check\n\n"+
+			"| Ingest ID | Status | Evidence |\n|-----------|--------|----------|\n"+
+			"| A-1 | contradicted | The schema changes in the current code. |\n")
+		docs, err := artifact.ReadDocuments(dir)
+		require.NoError(t, err)
+		view := gateview.Build(gateview.Input{
+			Dir: dir, Documents: docs,
+			Action: pipeline.Action{
+				Kind: pipeline.ActionAsk, Phase: artifact.PhaseResearch, Gate: pipeline.GateQuestions,
+				Summary: "answer the questions", Reason: "1 blocking questions",
+			},
+		})
+
+		assert.Equal(t, []string{"Open questions", "Blocking dependencies", "Contradicted assumptions"}, titles(view.Needs))
+		open := group(t, view.Needs, "Open questions")
+		assert.Contains(t, open.Problem, `unknown value "maybe", want yes or no`)
+		dependencies := group(t, view.Needs, "Blocking dependencies")
+		require.Len(t, dependencies.Entries, 1)
+		assert.Equal(t, "D-1", dependencies.Entries[0].ID)
+		assert.Equal(t, "Core task", dependencies.Entries[0].Text)
+		contradicted := group(t, view.Needs, "Contradicted assumptions")
+		require.Len(t, contradicted.Entries, 1)
+		assert.Equal(t, "A-1", contradicted.Entries[0].ID)
+		assert.Equal(t, "The schema does not change.", contradicted.Entries[0].Text)
+		assert.Equal(t, []gateview.Field{{Label: "Evidence", Text: "The schema changes in the current code."}}, contradicted.Entries[0].Fields)
+		assert.Empty(t, view.Warnings)
+	})
+
+	t.Run("ingest assumptions unreadable", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "ingest.md", "---\ntask_id: task\nphase: ingest\n"+
+			"open_questions: 0\nblocking_questions: 0\nassumptions: 0\n---\n\n"+
+			"## Summary\n\nThe ingest summary.\n\n"+
+			"## Dependencies and blockers\n\n"+
+			"| ID | Depends on | Status | Blocking |\n|----|------------|--------|----------|\n"+
+			"| D-1 | Core task | done | no |\n\n"+
+			"## Assumptions\n\n"+
+			"| ID | Assumption |\n|----|------------|\n"+
+			"| A-1 | The schema does not change. |\n")
+		writeFile(t, dir, "research.md", "---\ntask_id: task\nphase: research\n"+
+			"blocking_questions: 0\ncontradicted_assumptions: 1\n---\n\n"+
+			"## Summary\n\nThe research summary.\n\n"+
+			"## Open questions\n\nNone.\n\n"+
+			"## Assumptions check\n\n"+
+			"| Ingest ID | Status | Evidence |\n|-----------|--------|----------|\n"+
+			"| A-1 | contradicted | code |\n")
+		docs, err := artifact.ReadDocuments(dir)
+		require.NoError(t, err)
+		view := gateview.Build(gateview.Input{
+			Dir: dir, Documents: docs,
+			Action: pipeline.Action{
+				Kind: pipeline.ActionAsk, Phase: artifact.PhaseResearch, Gate: pipeline.GateQuestions,
+				Summary: "answer the questions", Reason: "1 contradicted assumptions",
+			},
+		})
+
+		assert.Equal(t, []string{"Assumptions", "Contradicted assumptions"}, titles(view.Needs))
+		assumptions := group(t, view.Needs, "Assumptions")
+		assert.Equal(t, `ingest.md: section "Assumptions": no table with the columns ID, Assumption, Risk if wrong`, assumptions.Problem)
+		assert.Equal(t, "| ID | Assumption |\n|----|------------|\n| A-1 | The schema does not change. |", assumptions.Raw)
+		contradicted := group(t, view.Needs, "Contradicted assumptions")
+		require.Len(t, contradicted.Entries, 1)
+		assert.Equal(t, "A-1", contradicted.Entries[0].ID)
+		assert.Empty(t, contradicted.Entries[0].Text)
+		assert.Equal(t, []gateview.Field{{Label: "Evidence", Text: "code"}}, contradicted.Entries[0].Fields)
+		assert.Empty(t, view.Warnings)
+	})
+}
+
 func TestBuildNoGo(t *testing.T) {
 	dir := filepath.Join("..", "artifact", "testdata", "failed-task")
 	task, docs := loadFixture(t, dir)
@@ -368,6 +536,11 @@ func TestBuildKeepsUnreadableSection(t *testing.T) {
 		}
 		assert.Empty(t, view.Warnings)
 	})
+}
+
+func writeFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
 }
 
 func Input(t *testing.T, dir string, task artifact.Task, docs artifact.Documents, action pipeline.Action) gateview.Input {

@@ -289,6 +289,26 @@ func TestItemsReportsProblem(t *testing.T) {
 			problem: `plan.md: section "Phases and steps": P-1 has no table with the columns Step, Instruction`,
 			raw:     "### P-1: Do it\n\nText.",
 		},
+		{
+			name: "phases without a heading", file: "plan.md", phase: artifact.PhasePlan,
+			body: "## Phases and steps\n\nSome text.\n", heading: "Phases and steps",
+			problem: `plan.md: section "Phases and steps": no heading, want "### P-<number>: <goal>"`,
+			raw:     "Some text.",
+		},
+		{
+			name: "phase heading of level 4", file: "plan.md", phase: artifact.PhasePlan,
+			body:    "## Phases and steps\n\n#### P-1: goal\n\n| Step | Instruction |\n|------|-------------|\n| S-1 | Do it. |\n",
+			heading: "Phases and steps",
+			problem: `plan.md: section "Phases and steps": no heading, want "### P-<number>: <goal>"`,
+			raw:     "#### P-1: goal\n\n| Step | Instruction |\n|------|-------------|\n| S-1 | Do it. |",
+		},
+		{
+			name: "steps without a phase heading", file: "plan.md", phase: artifact.PhasePlan,
+			body:    "## Phases and steps\n\n| Step | Instruction |\n|------|-------------|\n| S-1 | Do it. |\n",
+			heading: "Phases and steps",
+			problem: `plan.md: section "Phases and steps": no heading, want "### P-<number>: <goal>"`,
+			raw:     "| Step | Instruction |\n|------|-------------|\n| S-1 | Do it. |",
+		},
 	}
 
 	for _, tc := range cases {

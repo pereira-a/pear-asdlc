@@ -185,6 +185,12 @@ func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
 			hasTable[current] = true
 		}
 	}
+	if len(phases) == 0 {
+		section.Problem = fmt.Sprintf(`%s: section %q: no heading, want "### P-<number>: <goal>"`,
+			section.File, section.Heading)
+		section.Raw = text
+		return section
+	}
 	for i, phase := range phases {
 		if !hasTable[i] {
 			section.Problem = fmt.Sprintf(`%s: section %q: %s has no table with the columns %s`,

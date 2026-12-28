@@ -318,15 +318,10 @@ func findingGroups(items []artifact.Item) (blockers, notes []Entry) {
 func (b *builder) buildFailed() {
 	phaseVerification := b.items(artifact.PhaseImplement, "Phase verification")
 	gate := b.items(artifact.PhaseImplement, "Gate")
-	if phaseVerification.Problem != "" || gate.Problem != "" {
-		if phaseVerification.Problem != "" {
-			b.view.Needs = append(b.view.Needs, problemGroup(phaseVerification))
-		}
-		if gate.Problem != "" {
-			b.view.Needs = append(b.view.Needs, problemGroup(gate))
-		}
+	var entries []Entry
+	if phaseVerification.Problem != "" {
+		b.view.Needs = append(b.view.Needs, problemGroup(phaseVerification))
 	} else {
-		var entries []Entry
 		for _, item := range phaseVerification.Items {
 			value, _ := item.Value("Result")
 			if value == "pass" {
@@ -337,6 +332,10 @@ func (b *builder) buildFailed() {
 				Fields: itemFields(item, "Result"),
 			})
 		}
+	}
+	if gate.Problem != "" {
+		b.view.Needs = append(b.view.Needs, problemGroup(gate))
+	} else {
 		for _, item := range gate.Items {
 			if gateRowNotConfigured(item) {
 				continue
@@ -350,11 +349,11 @@ func (b *builder) buildFailed() {
 				Fields: itemFields(item, "Exit code", "Result"),
 			})
 		}
-		if len(entries) > 0 {
-			b.view.Needs = append(b.view.Needs, Group{
-				Title: "Commands that did not pass", Agent: true, Entries: entries,
-			})
-		}
+	}
+	if len(entries) > 0 {
+		b.view.Needs = append(b.view.Needs, Group{
+			Title: "Commands that did not pass", Agent: true, Entries: entries,
+		})
 	}
 
 	deviations := b.items(artifact.PhaseImplement, "Deviations")
@@ -404,10 +403,11 @@ func gateRowNotConfigured(item artifact.Item) bool {
 func (b *builder) buildQuestions() {
 	phase := b.in.Action.Phase
 	open := b.items(phase, "Open questions")
+	var nonBlocking, resolved []artifact.Item
 	if open.Problem != "" {
 		b.view.Needs = append(b.view.Needs, problemGroup(open))
 	} else {
-		var blocking, nonBlocking, resolved []artifact.Item
+		var blocking []artifact.Item
 		for _, item := range open.Items {
 			if item.Resolved() {
 				resolved = append(resolved, item)
@@ -423,41 +423,41 @@ func (b *builder) buildQuestions() {
 		if g, ok := questionGroup("Blocking questions", blocking); ok {
 			b.view.Needs = append(b.view.Needs, g)
 		}
-		dependencies := b.items(artifact.PhaseIngest, "Dependencies and blockers")
-		if dependencies.Problem != "" {
-			b.view.Needs = append(b.view.Needs, problemGroup(dependencies))
-		} else {
-			var entries []Entry
-			for _, item := range dependencies.Items {
-				value, _ := item.Value("Blocking")
-				if value != "yes" {
-					continue
-				}
-				entries = append(entries, Entry{
-					ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Depends on"]),
-					Fields: itemFields(item, "Status"),
-				})
+	}
+	dependencies := b.items(artifact.PhaseIngest, "Dependencies and blockers")
+	if dependencies.Problem != "" {
+		b.view.Needs = append(b.view.Needs, problemGroup(dependencies))
+	} else {
+		var entries []Entry
+		for _, item := range dependencies.Items {
+			value, _ := item.Value("Blocking")
+			if value != "yes" {
+				continue
 			}
-			if len(entries) > 0 {
-				b.view.Needs = append(b.view.Needs, Group{Title: "Blocking dependencies", Agent: true, Entries: entries})
-			}
-		}
-		if phase == artifact.PhaseResearch {
-			b.contradictedAssumptions()
-		}
-		if g, ok := questionGroup("Questions that do not block", nonBlocking); ok {
-			b.view.More = append(b.view.More, g)
-		}
-		if len(resolved) > 0 {
-			ids := make([]string, 0, len(resolved))
-			for _, item := range resolved {
-				ids = append(ids, entryID(item, true))
-			}
-			b.view.More = append(b.view.More, Group{
-				Title: "Resolved questions", Agent: true,
-				Entries: []Entry{{Text: strings.Join(ids, ", ")}},
+			entries = append(entries, Entry{
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Depends on"]),
+				Fields: itemFields(item, "Status"),
 			})
 		}
+		if len(entries) > 0 {
+			b.view.Needs = append(b.view.Needs, Group{Title: "Blocking dependencies", Agent: true, Entries: entries})
+		}
+	}
+	if phase == artifact.PhaseResearch {
+		b.contradictedAssumptions()
+	}
+	if g, ok := questionGroup("Questions that do not block", nonBlocking); ok {
+		b.view.More = append(b.view.More, g)
+	}
+	if len(resolved) > 0 {
+		ids := make([]string, 0, len(resolved))
+		for _, item := range resolved {
+			ids = append(ids, entryID(item, true))
+		}
+		b.view.More = append(b.view.More, Group{
+			Title: "Resolved questions", Agent: true,
+			Entries: []Entry{{Text: strings.Join(ids, ", ")}},
+		})
 	}
 	if g, ok := b.summaryGroup(phase); ok {
 		b.view.More = append([]Group{g}, b.view.More...)
@@ -488,8 +488,12 @@ func (b *builder) contradictedAssumptions() {
 	}
 	ingest := b.items(artifact.PhaseIngest, "Assumptions")
 	assumptions := map[string]string{}
-	for _, item := range ingest.Items {
-		assumptions[item.ID] = strings.TrimSpace(item.Fields["Assumption"])
+	if ingest.Problem != "" {
+		b.view.Needs = append(b.view.Needs, problemGroup(ingest))
+	} else {
+		for _, item := range ingest.Items {
+			assumptions[item.ID] = strings.TrimSpace(item.Fields["Assumption"])
+		}
 	}
 	var entries []Entry
 	for _, item := range check.Items {
