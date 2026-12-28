@@ -136,13 +136,17 @@ func (r *Runner) checkSkills(ctx context.Context) error {
 // runPhase runs one phase in a new headless pi session.
 func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeline.Action) error {
 	phase := action.Phase
-	fmt.Fprintf(r.Err, "%s: %s\n", phase, action.Summary)
+	if _, err := fmt.Fprintf(r.Err, "%s: %s\n", phase, action.Summary); err != nil {
+		return err
+	}
 	if action.Retry {
 		data, err := os.ReadFile(filepath.Join(r.Dir, "verify.md"))
 		if err != nil {
 			return fmt.Errorf("read verify.md: %w", err)
 		}
-		fmt.Fprintln(r.Out, artifact.Section(data, "Findings"))
+		if _, err := fmt.Fprintln(r.Out, artifact.Section(data, "Findings")); err != nil {
+			return err
+		}
 	}
 	in, err := r.promptInput(ctx, task, action)
 	if err != nil {
@@ -151,8 +155,8 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	if err := r.runHeadless(ctx, phase, prompt(in)); err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Err, "%s: done\n", phase)
-	return nil
+	_, err = fmt.Fprintf(r.Err, "%s: done\n", phase)
+	return err
 }
 
 // runHeadless runs one phase in a new headless pi session and checks its result.

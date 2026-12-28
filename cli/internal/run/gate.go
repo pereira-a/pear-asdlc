@@ -23,10 +23,14 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 	}
 	choices := action.Choices()
 	for {
+		lines := make([]string, 0, len(choices)+1)
 		for i, choice := range choices {
-			fmt.Fprintf(r.Out, "  %d) %s\n", i+1, choiceLabel(choice))
+			lines = append(lines, fmt.Sprintf("  %d) %s", i+1, choiceLabel(choice)))
 		}
-		fmt.Fprintln(r.Out, "  q) quit")
+		lines = append(lines, "  q) quit")
+		if _, err := fmt.Fprintln(r.Out, strings.Join(lines, "\n")); err != nil {
+			return err
+		}
 		line, err := readLine(in)
 		if err != nil {
 			return errors.New("stopped: the task waits for you")
@@ -115,16 +119,18 @@ func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
 
 // runVerifyChoice runs a headless verify for the choices verify again and skip.
 func (r *Runner) runVerifyChoice(ctx context.Context, in promptInput) error {
+	line := "verify: verify again"
 	if in.SkipVerify {
-		fmt.Fprintln(r.Err, "verify: skip verification")
-	} else {
-		fmt.Fprintln(r.Err, "verify: verify again")
+		line = "verify: skip verification"
+	}
+	if _, err := fmt.Fprintln(r.Err, line); err != nil {
+		return err
 	}
 	if err := r.runHeadless(ctx, artifact.PhaseVerify, prompt(in)); err != nil {
 		return err
 	}
-	fmt.Fprintln(r.Err, "verify: done")
-	return nil
+	_, err := fmt.Fprintln(r.Err, "verify: done")
+	return err
 }
 
 // approve writes the plan approval when the next action did not change.
@@ -147,22 +153,29 @@ type gateSection struct {
 
 // showGate writes the summary, the reason, the path and the sections of the gate.
 func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeline.Action) error {
-	fmt.Fprintf(r.Out, "%s\n", action.Summary)
-	fmt.Fprintf(r.Out, "Reason: %s\n", action.Reason)
-	fmt.Fprintf(r.Out, "Artifact: %s\n", filepath.Join(r.Dir, string(action.Phase)+".md"))
+	lines := []string{
+		action.Summary,
+		"Reason: " + action.Reason,
+		"Artifact: " + filepath.Join(r.Dir, string(action.Phase)+".md"),
+	}
 	for _, s := range gateSections(action.Gate, action.Phase) {
 		data, err := os.ReadFile(filepath.Join(r.Dir, s.file))
 		if err != nil {
 			continue
 		}
 		if section := artifact.Section(data, s.heading); section != "" {
-			fmt.Fprintf(r.Out, "\n## %s\n\n%s\n", s.heading, section)
+			lines = append(lines, "", "## "+s.heading, "", section)
 		}
 	}
 	if action.Gate == pipeline.GateFinalReview {
-		return r.showCommits(ctx, task)
+		more, err := r.commitLines(ctx, task)
+		if err != nil {
+			return err
+		}
+		lines = append(lines, more...)
 	}
-	return nil
+	_, err := fmt.Fprintln(r.Out, strings.Join(lines, "\n"))
+	return err
 }
 
 // gateSections returns the sections of artifacts that a gate shows.
@@ -197,25 +210,28 @@ func gateSections(gate pipeline.GateKind, phase artifact.Phase) []gateSection {
 	}
 }
 
-// showCommits writes the branch, the diff command and the task commits.
-func (r *Runner) showCommits(ctx context.Context, task artifact.Task) error {
+// commitLines returns the lines of the branch, the diff command and the task commits.
+func (r *Runner) commitLines(ctx context.Context, task artifact.Task) ([]string, error) {
 	if task.Implement == nil {
-		return nil
+		return nil, nil
 	}
 	commits, err := taskCommits(ctx, r.Root, task)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	fmt.Fprintf(r.Out, "\nBranch: %s\n", task.Implement.Branch)
-	fmt.Fprintf(r.Out, "Diff: git diff %s..%s\n", task.Implement.BaseCommit, task.Implement.Branch)
+	lines := []string{
+		"",
+		"Branch: " + task.Implement.Branch,
+		"Diff: git diff " + task.Implement.BaseCommit + ".." + task.Implement.Branch,
+	}
 	for _, c := range commits {
 		state := "not verified"
 		if c.Verified {
 			state = "verified"
 		}
-		fmt.Fprintf(r.Out, "  %s %-7s %s %s\n", shortHash(c.Hash), c.Author, state, c.Subject)
+		lines = append(lines, fmt.Sprintf("  %s %-7s %s %s", shortHash(c.Hash), c.Author, state, c.Subject))
 	}
-	return nil
+	return lines, nil
 }
 
 // shortHash returns the first 7 characters of a hash.
@@ -229,8 +245,11 @@ func shortHash(hash string) string {
 // readLine reads one line from in. It returns io.EOF at the end of the input.
 func readLine(in *bufio.Reader) (string, error) {
 	line, err := in.ReadString('\n')
-	if err != nil && !(errors.Is(err, io.EOF) && line != "") {
-		return "", err
+	if err == nil {
+		return line, nil
 	}
-	return line, nil
+	if errors.Is(err, io.EOF) && line != "" {
+		return line, nil
+	}
+	return "", err
 }
