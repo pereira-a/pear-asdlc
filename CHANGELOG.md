@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/pereira-a/pear-asdlc/compare/v1.1.0...v1.2.0) (2026-12-26)
+
+
+### Features
+
+* **skills:** support reruns ([9127da2](https://github.com/pereira-a/pear-asdlc/commit/9127da2b250a1be6a97c9b18d63e9149881800e5))
+
 ## [1.1.0](https://github.com/pereira-a/pear-asdlc/compare/v1.0.1...v1.1.0) (2026-12-22)
 
 
