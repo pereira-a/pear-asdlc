@@ -1,0 +1,67 @@
+package git_test
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
+)
+
+func TestBranchTip(t *testing.T) {
+	t.Run("branch that is not checked out", func(t *testing.T) {
+		dir := initRepo(t)
+		runGit(t, dir, "branch", "other")
+		want := runGit(t, dir, "rev-parse", "HEAD")
+
+		got, err := git.BranchTip(context.Background(), dir, "other")
+
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("missing branch", func(t *testing.T) {
+		dir := initRepo(t)
+
+		got, err := git.BranchTip(context.Background(), dir, "missing")
+
+		require.NoError(t, err)
+		assert.Equal(t, "", got)
+	})
+
+	t.Run("folder without a repo", func(t *testing.T) {
+		dir := t.TempDir()
+
+		_, err := git.BranchTip(context.Background(), dir, "main")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a git repository")
+	})
+}
+
+func initRepo(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "file.txt"), []byte("one\n"), 0o644))
+	runGit(t, dir, "add", "file.txt")
+	runGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", "initial")
+	return dir
+}
+
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v: %s", args, out)
+	return strings.TrimSpace(string(out))
+}

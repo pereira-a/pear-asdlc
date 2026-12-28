@@ -53,14 +53,15 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
 
 1. Run Pre Flight checks 1 to 5.
 2. Fill the frontmatter of `assets/verify.md` with `verdict: SKIPPED`,
-   `skipped_by: user` and the reason, or "not given".
+   `skipped_by: user`, `no_go_count: 0` and the reason, or "not given".
 3. Write "Verification skipped by the user." in the Summary.
    Leave the check sections out. Add the changelog entry.
 4. Report the skip and stop.
 
 ## Steps
 
-1. **Load the inputs.** Read:
+1. **Load the inputs.** If `verify.md` exists, first note its `no_go_count` and its
+   `based_on_plan_version`. Step 11 needs these old values. Read:
    - `ingest.md`: acceptance criteria (verbatim), their status, and scope
    - `research.md`: constraints (C-n)
    - `plan.md`: steps, test plan and "Do not change" items
@@ -122,6 +123,9 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
     Otherwise `GO`. For `NO_GO`, set `returns_to` to the earliest phase
     that a blocker returns to: `ingest`, then `plan`, then `implement`.
     Leave it empty for `GO` and `SKIPPED`.
+    Set `no_go_count`: 0 for `GO`. For `NO_GO`, the old `no_go_count` plus 1
+    if the old `based_on_plan_version` equals the plan `version`.
+    Otherwise 1. An old file without the field counts as 0.
 
 12. **Self-check.** Fix and re-check if any item fails:
     - [ ] Every AC has a verdict and evidence
@@ -129,6 +133,7 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
     - [ ] Every finding has a `path:line` or a command
     - [ ] The gate was re-run, not copied from `implement.md`
     - [ ] Verdict, `returns_to` and counts match the findings
+    - [ ] `no_go_count` follows step 11
 
 13. **Report and stop.**
     - `GO`: the verdict, the notes, and the next step: human review.
