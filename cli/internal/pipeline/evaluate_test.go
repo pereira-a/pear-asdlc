@@ -162,6 +162,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhaseIngest,
+				Gate:    pipeline.GateQuestions,
 				Summary: "answer the questions in ingest.md, then run pear-ingest",
 				Reason:  "2 blocking questions",
 			},
@@ -182,6 +183,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhaseResearch,
+				Gate:    pipeline.GateQuestions,
 				Summary: "answer the questions in research.md, then run pear-research",
 				Reason:  "2 blocking questions, 1 contradicted assumptions",
 			},
@@ -203,6 +205,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhasePlan,
+				Gate:    pipeline.GatePlanReview,
 				Summary: "review plan.md, then approve it or give feedback with pear-plan",
 				Reason:  "plan.md version 2 waits for approval, with 1 decisions for review",
 			},
@@ -225,6 +228,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhaseImplement,
+				Gate:    pipeline.GateFailed,
 				Summary: "read implement.md and decide how to continue",
 				Reason:  "implement has status failed and gate not_run, with 1 of 4 steps done",
 			},
@@ -247,6 +251,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhaseImplement,
+				Gate:    pipeline.GateFailed,
 				Summary: "read implement.md and decide how to continue",
 				Reason:  "implement has status complete and gate fail, with 4 of 4 steps done",
 			},
@@ -268,6 +273,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionRun, Phase: artifact.PhaseImplement,
+				Retry:   true,
 				Summary: "run pear-implement with the blockers in verify.md as feedback",
 				Reason:  "verify gave NO_GO with 2 blockers",
 			},
@@ -289,6 +295,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhaseVerify,
+				Gate:    pipeline.GateRepeatedNoGo,
 				Summary: repeatedNoGo,
 				Reason:  "verify gave NO_GO 2 times in a row for plan version 1, now with 3 blockers",
 			},
@@ -310,6 +317,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhasePlan,
+				Gate:    pipeline.GateNoGo,
 				Summary: "read the blockers in verify.md, then run pear-plan with your feedback",
 				Reason:  "verify gave NO_GO with 2 blockers that return to plan",
 			},
@@ -331,6 +339,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhaseIngest,
+				Gate:    pipeline.GateNoGo,
 				Summary: "read the blockers in verify.md, then run pear-ingest with your feedback",
 				Reason:  "verify gave NO_GO with 1 blockers that return to ingest",
 			},
@@ -349,6 +358,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhaseVerify,
+				Gate:    pipeline.GateBranchMissing,
 				Summary: "restore the branch feat/finished-task, or correct implement.md",
 				Reason:  "the branch feat/finished-task in implement.md does not exist",
 			},
@@ -367,6 +377,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhaseVerify,
+				Gate:    pipeline.GateFinalReview,
 				Summary: "review the new commits, then run pear-verify",
 				Reason:  "the branch feat/finished-task is at 1234567, but verify checked f7a8b9c",
 			},
@@ -385,6 +396,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GateFinalReview,
 				Summary: "review the change, then run pear-pr",
 				Reason:  "verify gave GO, and there is no pull request",
 			},
@@ -404,7 +416,7 @@ func TestEvaluateNextAction(t *testing.T) {
 				pipeline.StateDone, pipeline.StateSkipped, pipeline.StateNotStarted,
 			},
 			next: pipeline.Action{
-				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR, Gate: pipeline.GateFinalReview,
 				Summary: "review the change, then run pear-pr",
 				Reason:  "verify gave SKIPPED, and there is no pull request",
 			},
@@ -426,6 +438,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GateFinalReview,
 				Summary: "review the change, then update the pull request",
 				Reason:  "pr.md is based on verify version 1, but verify.md is at version 2",
 			},
@@ -445,6 +458,7 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 			next: pipeline.Action{
 				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GatePRFailed,
 				Summary: "read pr.md, correct the problem, then run pear-pr",
 				Reason:  "pr.md has status failed",
 			},
@@ -558,6 +572,68 @@ func TestEvaluateMarksLaterPhasesOutOfDate(t *testing.T) {
 			next: pipeline.Action{
 				Kind: pipeline.ActionRun, Phase: artifact.PhaseResearch,
 				Summary: "run pear-research", Reason: "research.md does not exist",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			status := pipeline.Evaluate(tc.task, tc.branchTip)
+
+			require.Len(t, status.Phases, 6)
+			for i, state := range tc.states {
+				assert.Equal(t, state, status.Phases[i].State, "phase index %d", i)
+			}
+			assert.Equal(t, tc.next, status.Next)
+		})
+	}
+}
+
+func TestEvaluateRunsIngestWhenSpecChanged(t *testing.T) {
+	cases := []struct {
+		name      string
+		task      artifact.Task
+		branchTip string
+		states    []pipeline.State
+		next      pipeline.Action
+	}{
+		{
+			name: "finished task with a changed spec",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = verifyGo()
+				task.PR = prDone()
+				task.SpecChanged = true
+				return task
+			}(),
+			branchTip: branchTipMatch,
+			states: []pipeline.State{
+				pipeline.StateOutOfDate, pipeline.StateOutOfDate, pipeline.StateOutOfDate,
+				pipeline.StateOutOfDate, pipeline.StateOutOfDate, pipeline.StateOutOfDate,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionRun, Phase: artifact.PhaseIngest,
+				Summary: "run pear-ingest",
+				Reason:  "the task spec differs from spec.md",
+			},
+		},
+		{
+			name: "blocked ingest with a changed spec",
+			task: artifact.Task{
+				ID: "finished-task",
+				Ingest: &artifact.Ingest{
+					Version: 1, Status: artifact.StatusComplete, Gate: artifact.GateBlock, BlockingQuestions: 2,
+				},
+				SpecChanged: true,
+			},
+			states: []pipeline.State{
+				pipeline.StateOutOfDate, pipeline.StateNotStarted, pipeline.StateNotStarted,
+				pipeline.StateNotStarted, pipeline.StateNotStarted, pipeline.StateNotStarted,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionRun, Phase: artifact.PhaseIngest,
+				Summary: "run pear-ingest",
+				Reason:  "the task spec differs from spec.md",
 			},
 		},
 	}

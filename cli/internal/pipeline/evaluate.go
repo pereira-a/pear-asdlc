@@ -57,11 +57,13 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 	// Ingest.
 	if task.Ingest == nil {
 		record(artifact.PhaseIngest, 0, StateNotStarted, runAction(artifact.PhaseIngest, "ingest.md does not exist"))
+	} else if task.SpecChanged {
+		record(artifact.PhaseIngest, ingestVersion, StateOutOfDate, runAction(artifact.PhaseIngest, "the task spec differs from spec.md"))
 	} else if isOpen(task.Ingest.Status) {
 		record(artifact.PhaseIngest, ingestVersion, StateInProgress, runAction(artifact.PhaseIngest, "ingest.md is not complete"))
 	} else if task.Ingest.Gate == artifact.GateBlock {
 		record(artifact.PhaseIngest, ingestVersion, StateBlocked, Action{
-			Kind: ActionAsk, Phase: artifact.PhaseIngest,
+			Kind: ActionAsk, Phase: artifact.PhaseIngest, Gate: GateQuestions,
 			Summary: "answer the questions in ingest.md, then run pear-ingest",
 			Reason:  fmt.Sprintf("%d blocking questions", task.Ingest.BlockingQuestions),
 		})
@@ -81,7 +83,7 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 		record(artifact.PhaseResearch, researchVersion, StateInProgress, runAction(artifact.PhaseResearch, "research.md is not complete"))
 	} else if task.Research.Gate == artifact.GateBlock {
 		record(artifact.PhaseResearch, researchVersion, StateBlocked, Action{
-			Kind: ActionAsk, Phase: artifact.PhaseResearch,
+			Kind: ActionAsk, Phase: artifact.PhaseResearch, Gate: GateQuestions,
 			Summary: "answer the questions in research.md, then run pear-research",
 			Reason: fmt.Sprintf("%d blocking questions, %d contradicted assumptions",
 				task.Research.BlockingQuestions, task.Research.ContradictedAssumptions),
@@ -108,7 +110,7 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 		record(artifact.PhasePlan, planVersion, StateInProgress, runAction(artifact.PhasePlan, "plan.md is not complete"))
 	} else if task.Plan.Review == artifact.ReviewPending {
 		record(artifact.PhasePlan, planVersion, StateNeedsReview, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePlan,
+			Kind: ActionAsk, Phase: artifact.PhasePlan, Gate: GatePlanReview,
 			Summary: "review plan.md, then approve it or give feedback with pear-plan",
 			Reason: fmt.Sprintf("plan.md version %d waits for approval, with %d decisions for review",
 				task.Plan.Version, task.Plan.DecisionsForReview),
@@ -129,7 +131,7 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 		record(artifact.PhaseImplement, implementVersion, StateInProgress, runAction(artifact.PhaseImplement, "implement.md is not complete"))
 	} else if task.Implement.Status == artifact.StatusFailed || task.Implement.Gate != artifact.GatePass {
 		record(artifact.PhaseImplement, implementVersion, StateFailed, Action{
-			Kind: ActionAsk, Phase: artifact.PhaseImplement,
+			Kind: ActionAsk, Phase: artifact.PhaseImplement, Gate: GateFailed,
 			Summary: "read implement.md and decide how to continue",
 			Reason: fmt.Sprintf("implement has status %s and gate %s, with %d of %d steps done",
 				task.Implement.Status, task.Implement.Gate, task.Implement.StepsDone, task.Implement.StepsTotal),
@@ -165,7 +167,7 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 			verdict = string(task.Verify.Verdict)
 		}
 		record(artifact.PhasePR, 0, StateNotStarted, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR,
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
 			Summary: "review the change, then run pear-pr",
 			Reason:  fmt.Sprintf("verify gave %s, and there is no pull request", verdict),
 		})
@@ -175,20 +177,20 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 			reason = "verify.md does not exist"
 		}
 		record(artifact.PhasePR, task.PR.Version, StateOutOfDate, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR,
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
 			Summary: "review the change, then update the pull request",
 			Reason:  reason,
 		})
 	} else if task.PR.BasedOnVerify < task.Verify.Version {
 		record(artifact.PhasePR, task.PR.Version, StateOutOfDate, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR,
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
 			Summary: "review the change, then update the pull request",
 			Reason: fmt.Sprintf("pr.md is based on verify version %d, but verify.md is at version %d",
 				task.PR.BasedOnVerify, task.Verify.Version),
 		})
 	} else if task.PR.Status == artifact.StatusFailed {
 		record(artifact.PhasePR, task.PR.Version, StateFailed, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR,
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GatePRFailed,
 			Summary: "read pr.md, correct the problem, then run pear-pr",
 			Reason:  "pr.md has status failed",
 		})
@@ -213,7 +215,7 @@ func recordVerify(task artifact.Task, branchTip string, record func(artifact.Pha
 	case artifact.VerdictNoGo:
 		if v.ReturnsTo != artifact.PhaseImplement {
 			record(artifact.PhaseVerify, v.Version, StateFailed, Action{
-				Kind: ActionAsk, Phase: v.ReturnsTo,
+				Kind: ActionAsk, Phase: v.ReturnsTo, Gate: GateNoGo,
 				Summary: fmt.Sprintf("read the blockers in verify.md, then run pear-%s with your feedback", v.ReturnsTo),
 				Reason:  fmt.Sprintf("verify gave NO_GO with %d blockers that return to %s", v.Blockers, v.ReturnsTo),
 			})
@@ -221,7 +223,7 @@ func recordVerify(task artifact.Task, branchTip string, record func(artifact.Pha
 		}
 		if v.NoGoCount >= 2 {
 			record(artifact.PhaseVerify, v.Version, StateFailed, Action{
-				Kind: ActionAsk, Phase: artifact.PhaseVerify,
+				Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateRepeatedNoGo,
 				Summary: repeatedNoGoSummary,
 				Reason: fmt.Sprintf("verify gave NO_GO %d times in a row for plan version %d, now with %d blockers",
 					v.NoGoCount, v.BasedOnPlan, v.Blockers),
@@ -229,7 +231,7 @@ func recordVerify(task artifact.Task, branchTip string, record func(artifact.Pha
 			return
 		}
 		record(artifact.PhaseVerify, v.Version, StateFailed, Action{
-			Kind: ActionRun, Phase: artifact.PhaseImplement,
+			Kind: ActionRun, Phase: artifact.PhaseImplement, Retry: true,
 			Summary: "run pear-implement with the blockers in verify.md as feedback",
 			Reason:  fmt.Sprintf("verify gave NO_GO with %d blockers", v.Blockers),
 		})
@@ -244,7 +246,7 @@ func recordVerify(task artifact.Task, branchTip string, record func(artifact.Pha
 		}
 		if branchTip == "" {
 			record(artifact.PhaseVerify, v.Version, StateOutOfDate, Action{
-				Kind: ActionAsk, Phase: artifact.PhaseVerify,
+				Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateBranchMissing,
 				Summary: fmt.Sprintf("restore the branch %s, or correct implement.md", branch),
 				Reason:  fmt.Sprintf("the branch %s in implement.md does not exist", branch),
 			})
@@ -252,7 +254,7 @@ func recordVerify(task artifact.Task, branchTip string, record func(artifact.Pha
 		}
 		if !strings.HasPrefix(branchTip, v.VerifiedCommit) {
 			record(artifact.PhaseVerify, v.Version, StateOutOfDate, Action{
-				Kind: ActionAsk, Phase: artifact.PhaseVerify,
+				Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateFinalReview,
 				Summary: "review the new commits, then run pear-verify",
 				Reason: fmt.Sprintf("the branch %s is at %s, but verify checked %s",
 					branch, firstSeven(branchTip), v.VerifiedCommit),
