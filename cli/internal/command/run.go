@@ -10,6 +10,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/config"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
+	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 // newRun returns the run command.
@@ -56,11 +57,11 @@ func newRun() *cobra.Command {
 				Spec:       spec,
 				Config:     cfg,
 				In:         cmd.InOrStdin(),
-				Out:        cmd.OutOrStdout(),
-				Err:        cmd.ErrOrStderr(),
+				UI:         ui.New(cmd.OutOrStdout(), cmd.ErrOrStderr()),
 				From:       artifact.Phase(from),
 				SkipVerify: skipVerify,
 			}
+			cmd.SilenceErrors = true
 			return runner.Run(cmd.Context())
 		},
 	}
