@@ -39,7 +39,7 @@ func TestRunTakesNewTaskToPlanReview(t *testing.T) {
 	research := settledEvents +
 		writeScript(filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
 	plan := settledEvents +
-		writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1))
+		writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
 	fake := newFakePi(t, ingest, research, plan)
 
 	stdout, stderr, err := runPear(t, "q\n", "run", runTaskID, specPath)
@@ -83,12 +83,12 @@ func TestRunContinuesAfterApprovalWithoutModel(t *testing.T) {
 	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
 	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
-	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
 
 	implement := settledEvents +
-		writeScript(filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1))
+		writeScript(filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
 	verify := settledEvents +
-		writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1))
+		writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 1, 1))
 	fake := newFakePi(t, implement, verify)
 
 	stdout, _, err := runPear(t, "1\n", "run", runTaskID, specPath)
@@ -180,12 +180,12 @@ func TestRunRetriesNoGoOnce(t *testing.T) {
 	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
 	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
-	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1))
-	writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+	writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
 	writeArtifact(t, filepath.Join(dir, "verify.md"), verifyNoGo(runTaskID, 1, 1, 2, "implement"))
 
 	retry := settledEvents +
-		writeScript(filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 2))
+		writeScript(filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 2, 1))
 	verify := settledEvents +
 		writeScript(filepath.Join(dir, "verify.md"), verifyNoGo(runTaskID, 2, 2, 3, "implement"))
 	fake := newFakePi(t, retry, verify)
@@ -210,13 +210,13 @@ func TestRunContinuesInterruptedTask(t *testing.T) {
 	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
 	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
-	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
 	writeArtifact(t, filepath.Join(dir, "implement.md"), implementInProgress(runTaskID))
 
 	implement := settledEvents +
-		writeScript(filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1))
+		writeScript(filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
 	verify := settledEvents +
-		writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1))
+		writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 1, 1))
 	fake := newFakePi(t, implement, verify)
 
 	_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
@@ -236,7 +236,7 @@ func TestRunRerunsChangedSpec(t *testing.T) {
 	writeArtifact(t, filepath.Join(dir, "spec.md"), "the old spec\n")
 	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
-	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
 
 	ingest := settledEvents +
 		copyScript(specPath, filepath.Join(dir, "spec.md")) +
@@ -244,7 +244,7 @@ func TestRunRerunsChangedSpec(t *testing.T) {
 	research := settledEvents +
 		writeScript(filepath.Join(dir, "research.md"), researchDone(runTaskID, 2))
 	plan := settledEvents +
-		writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2))
+		writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 2))
 	fake := newFakePi(t, ingest, research, plan)
 
 	stdout, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
@@ -275,7 +275,7 @@ func TestRunBlocksAtEveryGate(t *testing.T) {
 			files: map[string]string{
 				"ingest.md":   ingestDone(runTaskID, 1),
 				"research.md": researchDone(runTaskID, 1),
-				"plan.md":     planPending(runTaskID, 1),
+				"plan.md":     planPending(runTaskID, 1, 1),
 			},
 		},
 		{
@@ -283,7 +283,7 @@ func TestRunBlocksAtEveryGate(t *testing.T) {
 			files: map[string]string{
 				"ingest.md":    ingestDone(runTaskID, 1),
 				"research.md":  researchDone(runTaskID, 1),
-				"plan.md":      planApproved(runTaskID, 1),
+				"plan.md":      planApproved(runTaskID, 1, 1),
 				"implement.md": implementFailed(runTaskID),
 			},
 		},
@@ -292,8 +292,8 @@ func TestRunBlocksAtEveryGate(t *testing.T) {
 			files: map[string]string{
 				"ingest.md":    ingestDone(runTaskID, 1),
 				"research.md":  researchDone(runTaskID, 1),
-				"plan.md":      planApproved(runTaskID, 1),
-				"implement.md": implementComplete(runTaskID, 1),
+				"plan.md":      planApproved(runTaskID, 1, 1),
+				"implement.md": implementComplete(runTaskID, 1, 1),
 				"verify.md":    verifyNoGo(runTaskID, 1, 1, 2, "plan"),
 			},
 		},
@@ -302,8 +302,8 @@ func TestRunBlocksAtEveryGate(t *testing.T) {
 			files: map[string]string{
 				"ingest.md":    ingestDone(runTaskID, 1),
 				"research.md":  researchDone(runTaskID, 1),
-				"plan.md":      planApproved(runTaskID, 1),
-				"implement.md": implementComplete(runTaskID, 1),
+				"plan.md":      planApproved(runTaskID, 1, 1),
+				"implement.md": implementComplete(runTaskID, 1, 1),
 				"verify.md":    verifyNoGo(runTaskID, 1, 2, 3, "implement"),
 			},
 		},
@@ -312,8 +312,8 @@ func TestRunBlocksAtEveryGate(t *testing.T) {
 			files: map[string]string{
 				"ingest.md":    ingestDone(runTaskID, 1),
 				"research.md":  researchDone(runTaskID, 1),
-				"plan.md":      planApproved(runTaskID, 1),
-				"implement.md": implementComplete(runTaskID, 1),
+				"plan.md":      planApproved(runTaskID, 1, 1),
+				"implement.md": implementComplete(runTaskID, 1, 1),
 				"verify.md":    verifyGo(runTaskID, 1),
 			},
 		},
@@ -322,9 +322,9 @@ func TestRunBlocksAtEveryGate(t *testing.T) {
 			files: map[string]string{
 				"ingest.md":    ingestDone(runTaskID, 1),
 				"research.md":  researchDone(runTaskID, 1),
-				"plan.md":      planApproved(runTaskID, 1),
-				"implement.md": implementComplete(runTaskID, 1),
-				"verify.md":    verifySkipped(runTaskID, 1),
+				"plan.md":      planApproved(runTaskID, 1, 1),
+				"implement.md": implementComplete(runTaskID, 1, 1),
+				"verify.md":    verifySkipped(runTaskID, 1, 1, 1),
 			},
 		},
 		{
@@ -332,9 +332,9 @@ func TestRunBlocksAtEveryGate(t *testing.T) {
 			files: map[string]string{
 				"ingest.md":    ingestDone(runTaskID, 1),
 				"research.md":  researchDone(runTaskID, 1),
-				"plan.md":      planApproved(runTaskID, 1),
-				"implement.md": implementComplete(runTaskID, 1),
-				"verify.md":    verifySkipped(runTaskID, 1),
+				"plan.md":      planApproved(runTaskID, 1, 1),
+				"implement.md": implementComplete(runTaskID, 1, 1),
+				"verify.md":    verifySkipped(runTaskID, 1, 1, 1),
 				"pr.md":        prFailed(runTaskID),
 			},
 		},
@@ -508,19 +508,23 @@ func researchDone(taskID string, version int) string {
 		taskID, version, version)
 }
 
-func planPending(taskID string, version int) string {
+func planPending(taskID string, version, basedOn int) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: plan\nversion: %d\nbased_on_ingest_version: %d\nbased_on_research_version: %d\nstatus: complete\nreview: pending\ndecisions_for_review: 0\n---\n\n## Summary\n\nThe plan summary.\n\n## Approach\n\nThe plan approach.\n",
-		taskID, version, version, version)
+		taskID, version, basedOn, basedOn)
 }
 
-func planApproved(taskID string, version int) string {
+func planApproved(taskID string, version, basedOn int) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: plan\nversion: %d\nbased_on_ingest_version: %d\nbased_on_research_version: %d\nstatus: complete\nreview: approved\ndecisions_for_review: 0\n---\n\n## Summary\n\nThe plan summary.\n\n## Approach\n\nThe plan approach.\n",
-		taskID, version, version, version)
+		taskID, version, basedOn, basedOn)
 }
 
-func implementComplete(taskID string, version int) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: %d\nbased_on_plan_version: 1\nstatus: complete\ngate: pass\nbranch: feat/task-one\nbase_commit: a1b2c3d\ncommits: []\nsteps_total: 1\nsteps_done: 1\ndeviations: 0\n---\n",
-		taskID, version)
+func implementComplete(taskID string, version, basedOnPlan int) string {
+	return implementCompleteBase(taskID, version, basedOnPlan, "a1b2c3d")
+}
+
+func implementCompleteBase(taskID string, version, basedOnPlan int, base string) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: %d\nbased_on_plan_version: %d\nstatus: complete\ngate: pass\nbranch: feat/task-one\nbase_commit: %s\ncommits: []\nsteps_total: 1\nsteps_done: 1\ndeviations: 0\n---\n",
+		taskID, version, basedOnPlan, base)
 }
 
 func implementInProgress(taskID string) string {
@@ -538,9 +542,9 @@ func verifyGo(taskID string, version int) string {
 		taskID, version)
 }
 
-func verifySkipped(taskID string, version int) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: 1\nbased_on_implement_version: 1\nstatus: complete\nverdict: SKIPPED\nskipped_by: user\n---\n",
-		taskID, version)
+func verifySkipped(taskID string, version, basedOnPlan, basedOnImplement int) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: %d\nbased_on_implement_version: %d\nstatus: complete\nverdict: SKIPPED\nskipped_by: user\n---\n",
+		taskID, version, basedOnPlan, basedOnImplement)
 }
 
 func verifyNoGo(taskID string, version, noGoCount, blockers int, returnsTo string) string {
@@ -550,4 +554,320 @@ func verifyNoGo(taskID string, version, noGoCount, blockers int, returnsTo strin
 
 func prFailed(taskID string) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: pr\nversion: 1\nbased_on_verify_version: 1\nstatus: failed\n---\n", taskID)
+}
+
+func TestRunFinalReviewWithUserCommits(t *testing.T) {
+	t.Run("final review shows the commits", func(t *testing.T) {
+		_, base, agent, user := setupCommitTask(t, true)
+		specPath := writeSpec(t)
+		fake := newFakePi(t)
+
+		stdout, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Equal(t, 0, fake.sessionCount())
+		assert.Contains(t, stdout, "Branch: feat/task-one")
+		assert.Contains(t, stdout, "git diff "+base[:7]+"..feat/task-one")
+		assert.Contains(t, stdout, agent[:7]+" agent")
+		assert.Contains(t, stdout, "verified two")
+		assert.Contains(t, stdout, user[:7]+" you")
+		assert.Contains(t, stdout, "not verified three")
+	})
+
+	t.Run("pull request prompt without hashes", func(t *testing.T) {
+		root, _, agent, user := setupCommitTask(t, true)
+		specPath := writeSpec(t)
+		pr := writeScript(filepath.Join(runTaskDir(root), "pr.md"), prComplete(runTaskID))
+		fake := newFakePi(t, pr)
+
+		_, _, err := runPear(t, "1\n", "run", runTaskID, specPath)
+
+		require.NoError(t, err)
+		require.Equal(t, 1, fake.sessionCount())
+		args := fake.args(1)
+		assert.Equal(t, []string{"--model", "deepseek/deepseek-flash"}, args[:2])
+		assert.Equal(t, "/skill:pear-pr Task ID: task-one\n"+
+			"The user reviewed the change and wants the pull request.\n"+
+			"The user wants no new verification.\n", args[2])
+		assert.NotContains(t, args[2], agent[:7])
+		assert.NotContains(t, args[2], user[:7])
+	})
+
+	t.Run("verify again prompt without hashes", func(t *testing.T) {
+		root, _, agent, user := setupCommitTask(t, true)
+		specPath := writeSpec(t)
+		verify := settledEvents +
+			writeScript(filepath.Join(runTaskDir(root), "verify.md"), verifyGoWithCommit(runTaskID, 2, user[:7]))
+		fake := newFakePi(t, verify)
+
+		_, _, err := runPear(t, "2\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Equal(t, 1, fake.sessionCount())
+		args := fake.args(1)
+		assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6"}, args[:4])
+		assert.Equal(t, "/skill:pear-verify Task ID: task-one\n"+
+			"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n"+
+			"The user reviewed the branch. The commits that are not in the field commits of implement.md are from the user.\n",
+			args[4])
+		assert.NotContains(t, args[4], agent[:7])
+		assert.NotContains(t, args[4], user[:7])
+	})
+
+	t.Run("unknown author without commits", func(t *testing.T) {
+		_, _, agent, user := setupCommitTask(t, false)
+		specPath := writeSpec(t)
+		newFakePi(t)
+
+		stdout, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, stdout, agent[:7]+" unknown")
+		assert.Contains(t, stdout, user[:7]+" unknown")
+	})
+}
+
+func TestRunFeedbackShowsGateAgain(t *testing.T) {
+	root := setupRunRepo(t)
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+
+	feedback := writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+	fake := newFakePi(t, feedback)
+
+	stdout, _, err := runPear(t, "2\nq\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "stopped: the task waits for you")
+	require.Equal(t, 1, fake.sessionCount())
+	args := fake.args(1)
+	assert.Equal(t, []string{"--model", "anthropic/claude-opus-5-6"}, args[:2])
+	assert.Equal(t, "/skill:pear-plan Task ID: task-one\n"+
+		"The user approves the plan in pear, not in this session.\n"+
+		"The user gives feedback in this session. Wait for it before you change a file.\n", args[2])
+	assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+	assert.Contains(t, stdout, "plan.md version 2 waits for approval")
+}
+
+func TestRunFromPlanContinuesOnSameBranch(t *testing.T) {
+	root := setupRunRepo(t)
+	base := commitRunFile(t, root, "base.txt", "one")
+	runGit(t, root, "checkout", "-b", "feat/task-one")
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+
+	fromPlan := writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+	implement := settledEvents +
+		writeScript(filepath.Join(dir, "implement.md"), implementCompleteBase(runTaskID, 1, 2, base[:7]))
+	verify := settledEvents +
+		writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 2, 1))
+	fake := newFakePi(t, fromPlan, implement, verify)
+
+	_, _, err := runPear(t, "1\nq\n", "run", runTaskID, "--from", "plan")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "stopped: the task waits for you")
+	require.Equal(t, 3, fake.sessionCount())
+	assert.Equal(t, []string{"--model", "anthropic/claude-opus-5-6"}, fake.args(1)[:2])
+	assert.Equal(t, "/skill:pear-plan Task ID: task-one\n"+
+		"The user approves the plan in pear, not in this session.\n"+
+		"The user gives feedback in this session. Wait for it before you change a file.\n", fake.args(1)[2])
+	assert.Equal(t, []string{"--mode", "json", "--model", "deepseek/deepseek-flash"}, fake.args(2)[:4])
+	assert.Equal(t, "/skill:pear-implement Task ID: task-one\n"+
+		"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n",
+		fake.args(2)[4])
+	assert.Equal(t, "feat/task-one", runGit(t, root, "rev-parse", "--abbrev-ref", "HEAD"))
+	data, readErr := os.ReadFile(filepath.Join(dir, "implement.md"))
+	require.NoError(t, readErr)
+	assert.Contains(t, string(data), "branch: feat/task-one")
+}
+
+func TestRunRejectsInvalidArguments(t *testing.T) {
+	t.Run("one argument without --from", func(t *testing.T) {
+		setupRunRepo(t)
+
+		_, _, err := runPear(t, "q\n", "run", runTaskID)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "accepts 2 arg(s)")
+	})
+
+	t.Run("--from verify", func(t *testing.T) {
+		setupRunRepo(t)
+		fake := newFakePi(t)
+
+		_, _, err := runPear(t, "q\n", "run", runTaskID, "--from", "verify")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "verify")
+		assert.Equal(t, 0, fake.sessionCount())
+	})
+
+	t.Run("missing artifact", func(t *testing.T) {
+		setupRunRepo(t)
+		fake := newFakePi(t)
+
+		_, _, err := runPear(t, "q\n", "run", runTaskID, "--from", "plan")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "plan.md")
+		assert.Equal(t, 0, fake.sessionCount())
+	})
+
+	t.Run("session without a change", func(t *testing.T) {
+		root := setupRunRepo(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		fake := newFakePi(t, settledEvents)
+
+		_, _, err := runPear(t, "q\n", "run", runTaskID, "--from", "plan")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "did not change")
+		assert.Equal(t, 1, fake.sessionCount())
+	})
+}
+
+func TestRunSkipsVerification(t *testing.T) {
+	t.Run("--skip-verify", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
+
+		verify := settledEvents +
+			writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 1, 1))
+		fake := newFakePi(t, verify)
+
+		_, _, err := runPear(t, "q\n", "run", runTaskID, specPath, "--skip-verify")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Equal(t, 1, fake.sessionCount())
+		assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6"}, fake.args(1)[:4])
+		assert.Equal(t, "/skill:pear-verify Task ID: task-one\n"+
+			"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n"+
+			"The user asks to skip verification. Reason: not given.\n", fake.args(1)[4])
+	})
+
+	t.Run("skip choice after the second NO_GO", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
+		writeArtifact(t, filepath.Join(dir, "verify.md"), verifyNoGo(runTaskID, 1, 2, 3, "implement"))
+
+		verify := settledEvents +
+			writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 2, 1, 1))
+		fake := newFakePi(t, verify)
+
+		_, _, err := runPear(t, "4\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Equal(t, 1, fake.sessionCount())
+		assert.Contains(t, fake.args(1)[4], "The user asks to skip verification. Reason: not given.")
+	})
+}
+
+func TestRunTakesTaskFromSpecToPullRequest(t *testing.T) {
+	root := setupRunRepo(t)
+	base := commitRunFile(t, root, "base.txt", "one")
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+
+	ingest := settledEvents +
+		copyScript(specPath, filepath.Join(dir, "spec.md")) +
+		writeScript(filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	research := settledEvents +
+		writeScript(filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	plan := settledEvents +
+		writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	implement := settledEvents +
+		"git checkout -b feat/task-one\n" +
+		"echo change > change.txt\n" +
+		"git add change.txt\n" +
+		"git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -m \"agent work\"\n" +
+		"sha=$(git rev-parse HEAD | cut -c1-7)\n" +
+		fmt.Sprintf("cat > %q <<EOF\n---\ntask_id: %s\nphase: implement\nversion: 1\nbased_on_plan_version: 1\nstatus: complete\ngate: pass\nbranch: feat/task-one\nbase_commit: %s\ncommits: [$sha]\nsteps_total: 1\nsteps_done: 1\ndeviations: 0\n---\nEOF\n",
+			filepath.Join(dir, "implement.md"), runTaskID, base[:7])
+	verify := settledEvents +
+		"sha=$(git rev-parse refs/heads/feat/task-one | cut -c1-7)\n" +
+		fmt.Sprintf("cat > %q <<EOF\n---\ntask_id: %s\nphase: verify\nversion: 1\nbased_on_plan_version: 1\nbased_on_implement_version: 1\nstatus: complete\nverdict: GO\nverified_commit: $sha\n---\nEOF\n",
+			filepath.Join(dir, "verify.md"), runTaskID)
+	pr := writeScript(filepath.Join(dir, "pr.md"), prComplete(runTaskID))
+	fake := newFakePi(t, ingest, research, plan, implement, verify, pr)
+
+	_, _, err := runPear(t, "1\n1\n", "run", runTaskID, specPath)
+
+	require.NoError(t, err)
+	require.Equal(t, 6, fake.sessionCount())
+	data, readErr := os.ReadFile(filepath.Join(dir, "pr.md"))
+	require.NoError(t, readErr)
+	assert.Contains(t, string(data), "pr_url:")
+}
+
+// setupCommitTask creates a repo with a task branch and the artifacts of a
+// task that verify checked before the last commit of the user.
+func setupCommitTask(t *testing.T, withCommits bool) (root, base, agent, user string) {
+	t.Helper()
+
+	root = setupRunRepo(t)
+	base = commitRunFile(t, root, "base.txt", "one")
+	runGit(t, root, "checkout", "-b", "feat/task-one")
+	agent = commitRunFile(t, root, "agent.txt", "two")
+	user = commitRunFile(t, root, "user.txt", "three")
+
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+	commits := ""
+	if withCommits {
+		commits = "commits: [" + agent[:7] + "]\n"
+	}
+	implement := fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: 1\nbased_on_plan_version: 1\nstatus: complete\ngate: pass\nbranch: feat/task-one\nbase_commit: %s\n%ssteps_total: 1\nsteps_done: 1\ndeviations: 0\n---\n",
+		runTaskID, base[:7], commits)
+	writeArtifact(t, filepath.Join(dir, "implement.md"), implement)
+	verify := verifyGoWithCommit(runTaskID, 1, agent[:7]) +
+		"\n## Summary\n\nThe verify summary.\n\n## Findings\n\nV-1 note: a note.\n"
+	writeArtifact(t, filepath.Join(dir, "verify.md"), verify)
+	return root, base, agent, user
+}
+
+// commitRunFile writes content to name in dir, commits it and returns the full hash.
+func commitRunFile(t *testing.T, dir, name, content string) string {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content+"\n"), 0o644))
+	runGit(t, dir, "add", name)
+	runGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", content)
+	return runGit(t, dir, "rev-parse", "HEAD")
+}
+
+func verifyGoWithCommit(taskID string, version int, commit string) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: 1\nbased_on_implement_version: 1\nstatus: complete\nverdict: GO\nverified_commit: %s\n---\n",
+		taskID, version, commit)
+}
+
+func prComplete(taskID string) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: pr\nversion: 1\nbased_on_verify_version: 1\nstatus: complete\npr_url: https://github.com/owner/repo/pull/42\n---\n", taskID)
 }
