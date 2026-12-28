@@ -207,7 +207,7 @@ func TestRunRetriesNoGoOnce(t *testing.T) {
 		"The blockers in the Findings section of .agents/work/task-one/verify.md are feedback.\n",
 		fake.args(1)[4])
 	assert.Contains(t, fake.args(2)[4], "/skill:pear-verify Task ID: task-one\n")
-	assert.Equal(t, 2, strings.Count(stdout, "V-1 blocker: fix the retry"))
+	assert.Equal(t, 2, strings.Count(stdout, "fix the retry"))
 }
 
 func TestRunContinuesInterruptedTask(t *testing.T) {
@@ -405,9 +405,9 @@ func TestRunMarksAgentTextAtGate(t *testing.T) {
 	assert.Contains(t, stdout, "▶ review plan.md, then approve it or give feedback with pear-plan")
 	assert.Contains(t, stdout, "  Reason: plan.md version 1 waits for approval, with 0 decisions for review")
 	assert.Contains(t, stdout, "  Artifact: "+filepath.Join(dir, "plan.md"))
-	assert.Contains(t, stdout, "  Summary (plan.md):")
+	assert.Contains(t, stdout, "  Summary")
 	assert.Contains(t, stdout, "  ┃ The plan summary.")
-	assert.Contains(t, stdout, "  Approach (plan.md):")
+	assert.Contains(t, stdout, "  Approach")
 	assert.Contains(t, stdout, "  ┃ The plan approach.")
 	assert.Contains(t, stdout, "  1) approve")
 	assert.NotContains(t, stdout, "\x1b")
@@ -600,8 +600,8 @@ func verifySkipped(taskID string, version, basedOnPlan, basedOnImplement int) st
 }
 
 func verifyNoGo(taskID string, version, noGoCount, blockers int, returnsTo string) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: 1\nbased_on_implement_version: %d\nstatus: complete\nverdict: NO_GO\nreturns_to: %s\nblockers: %d\nno_go_count: %d\n---\n\n## Findings\n\nV-1 blocker: fix the retry\n",
-		taskID, version, version, returnsTo, blockers, noGoCount)
+	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: 1\nbased_on_implement_version: %d\nstatus: complete\nverdict: NO_GO\nreturns_to: %s\nblockers: %d\nno_go_count: %d\n---\n\n## Findings\n\n| ID | Severity | Finding | Evidence | Returns to |\n|----|----------|---------|----------|------------|\n| V-1 | blocker | fix the retry | test log | %s |\n",
+		taskID, version, version, returnsTo, blockers, noGoCount, returnsTo)
 }
 
 func prFailed(taskID string) string {
@@ -621,10 +621,8 @@ func TestRunFinalReviewWithUserCommits(t *testing.T) {
 		assert.Equal(t, 0, fake.sessionCount())
 		assert.Contains(t, stdout, "Branch: feat/task-one")
 		assert.Contains(t, stdout, "git diff "+base[:7]+"..feat/task-one")
-		assert.Contains(t, stdout, agent[:7]+" agent")
-		assert.Contains(t, stdout, "verified two")
-		assert.Contains(t, stdout, user[:7]+" you")
-		assert.Contains(t, stdout, "not verified three")
+		assert.Contains(t, stdout, agent[:7]+"  agent, verified: two")
+		assert.Contains(t, stdout, user[:7]+"  you, not verified: three")
 	})
 
 	t.Run("pull request prompt without hashes", func(t *testing.T) {
@@ -677,8 +675,8 @@ func TestRunFinalReviewWithUserCommits(t *testing.T) {
 		stdout, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
-		assert.Contains(t, stdout, agent[:7]+" unknown")
-		assert.Contains(t, stdout, user[:7]+" unknown")
+		assert.Contains(t, stdout, agent[:7]+"  unknown, ")
+		assert.Contains(t, stdout, user[:7]+"  unknown, ")
 	})
 }
 
@@ -925,4 +923,373 @@ func verifyGoWithCommit(taskID string, version int, commit string) string {
 
 func prComplete(taskID string) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: pr\nversion: 1\nbased_on_verify_version: 1\nstatus: complete\npr_url: https://github.com/owner/repo/pull/42\n---\n", taskID)
+}
+
+func TestRunShowsReadableGates(t *testing.T) {
+	type gateRun struct {
+		specPath string
+		dir      string
+		agent    string
+		user     string
+	}
+	cases := []struct {
+		name         string
+		setup        func(t *testing.T) gateRun
+		wantContains []string
+		wantChoices  string
+	}{
+		{
+			name: "questions",
+			setup: func(t *testing.T) gateRun {
+				ingest := fmt.Sprintf(`---
+task_id: %s
+phase: ingest
+version: 1
+status: complete
+gate: block
+open_questions: 1
+blocking_questions: 1
+---
+
+## Summary
+
+The ingest waits for one answer.
+
+## Dependencies and blockers
+
+| ID | Depends on | Status | Blocking |
+|----|------------|--------|----------|
+| D-1 | Core task | in progress | yes |
+
+## Open questions
+
+| ID | Question | Blocking | Who can answer |
+|----|----------|----------|----------------|
+| Q-1 | Which schema is mandatory? | yes | PO |
+`, runTaskID)
+				specPath, dir := arrangeGateArtifacts(t, map[string]string{"ingest.md": ingest})
+				return gateRun{specPath: specPath, dir: dir}
+			},
+			wantContains: []string{
+				"▶ Blocking questions", "Q-1", "Which schema is mandatory?",
+				"▶ Blocking dependencies", "D-1",
+			},
+			wantChoices: "  1) give feedback with pear-ingest\n  q) quit\n",
+		},
+		{
+			name: "plan review",
+			setup: func(t *testing.T) gateRun {
+				plan := fmt.Sprintf(`---
+task_id: %s
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+phases: 1
+steps: 1
+decisions_for_review: 1
+---
+
+## Summary
+
+The plan summary.
+
+## Approach
+
+The plan approach.
+
+## Decisions for review
+
+| ID | Decision | Proposal | Reason |
+|----|----------|----------|--------|
+| DR-1 | Which format? | Plain text. | Readable in logs. |
+
+## Phases and steps
+
+### P-1: Read the files
+
+| Step | Instruction |
+|------|-------------|
+| S-1 | Read it. |
+
+## Not planned
+
+| Item | Reason |
+|------|--------|
+| none | |
+`, runTaskID)
+				specPath, dir := arrangeGateArtifacts(t, map[string]string{
+					"ingest.md":   ingestDone(runTaskID, 1),
+					"research.md": researchDone(runTaskID, 1),
+					"plan.md":     plan,
+				})
+				return gateRun{specPath: specPath, dir: dir}
+			},
+			wantContains: []string{
+				"▶ Open decisions", "DR-1", "Which format?", "  Phases",
+				"Read the files (1 step)", "  Approach",
+			},
+			wantChoices: "  1) approve\n  2) give feedback with pear-plan\n  q) quit\n",
+		},
+		{
+			name: "failed",
+			setup: func(t *testing.T) gateRun {
+				implement := fmt.Sprintf(`---
+task_id: %s
+phase: implement
+version: 1
+based_on_plan_version: 1
+status: failed
+gate: fail
+branch: feat/task-one
+base_commit: a1b2c3d
+commits: []
+steps_total: 1
+steps_done: 0
+deviations: 1
+---
+
+## Summary
+
+The implementation failed.
+
+## Phase verification
+
+| Phase | Command | Result | Attempts | Commit |
+|-------|---------|--------|----------|--------|
+| P-1 | go test ./... | fail | 3 | |
+
+## Gate
+
+| Check | Command | Exit code | Result |
+|-------|---------|-----------|--------|
+| Format | golangci-lint fmt ./... | 0 | no changes |
+| Tests | go test ./... | 1 | one test failed |
+
+## Deviations
+
+| ID | Step | What happened | Needed |
+|----|------|---------------|--------|
+| DV-1 | S-1 | The test failed. | Fix the parser. |
+`, runTaskID)
+				specPath, dir := arrangeGateArtifacts(t, map[string]string{
+					"ingest.md":    ingestDone(runTaskID, 1),
+					"research.md":  researchDone(runTaskID, 1),
+					"plan.md":      planApproved(runTaskID, 1, 1),
+					"implement.md": implement,
+				})
+				return gateRun{specPath: specPath, dir: dir}
+			},
+			wantContains: []string{
+				"▶ Commands that did not pass", "P-1", "Tests", "go test ./...",
+				"▶ Deviations", "DV-1", "Needed", "Fix the parser.", "0 of 1",
+			},
+			wantChoices: "  1) give feedback with pear-implement\n  2) give feedback with pear-plan\n  q) quit\n",
+		},
+		{
+			name: "no go",
+			setup: func(t *testing.T) gateRun {
+				verify := fmt.Sprintf(`---
+task_id: %s
+phase: verify
+version: 1
+based_on_plan_version: 1
+based_on_implement_version: 1
+status: complete
+verdict: NO_GO
+returns_to: plan
+blockers: 1
+no_go_count: 1
+notes: 1
+---
+
+## Summary
+
+The verify summary.
+
+## Acceptance criteria
+
+| AC | Verdict | Notes |
+|----|---------|-------|
+| AC-1 | met | Good. |
+| AC-2 | partial | One case missing. |
+
+## Findings
+
+| ID | Severity | Finding | Evidence | Returns to |
+|----|----------|---------|----------|------------|
+| V-1 | blocker | Fix the plan. | plan.md:10 | plan |
+| V-2 | note | Rename it. | log | plan |
+`, runTaskID)
+				specPath, dir := arrangeGateArtifacts(t, map[string]string{
+					"ingest.md":    ingestDone(runTaskID, 1),
+					"research.md":  researchDone(runTaskID, 1),
+					"plan.md":      planApproved(runTaskID, 1, 1),
+					"implement.md": implementComplete(runTaskID, 1, 1),
+					"verify.md":    verify,
+				})
+				return gateRun{specPath: specPath, dir: dir}
+			},
+			wantContains: []string{
+				"▶ Blockers", "V-1", "Fix the plan.", "  Criteria that are not met",
+				"partial: One case missing.", "  Notes", "V-2",
+			},
+			wantChoices: "  1) give feedback with pear-plan\n  q) quit\n",
+		},
+		{
+			name: "final review",
+			setup: func(t *testing.T) gateRun {
+				root := setupRunRepo(t)
+				specPath := writeSpec(t)
+				base := commitRunFile(t, root, "base.txt", "one")
+				runGit(t, root, "checkout", "-b", "feat/task-one")
+				agent := commitRunFile(t, root, "agent.txt", "two")
+				user := commitRunFile(t, root, "user.txt", "three")
+				dir := runTaskDir(root)
+				writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+				writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+				writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+				writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+				implement := fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: 1\nbased_on_plan_version: 1\nstatus: complete\ngate: pass\nbranch: feat/task-one\nbase_commit: %s\ncommits: [%s]\nsteps_total: 1\nsteps_done: 1\ndeviations: 0\n---\n",
+					runTaskID, base[:7], agent[:7])
+				writeArtifact(t, filepath.Join(dir, "implement.md"), implement)
+				verify := fmt.Sprintf(`---
+task_id: %s
+phase: verify
+version: 1
+based_on_plan_version: 1
+based_on_implement_version: 1
+status: complete
+verdict: GO
+blockers: 0
+notes: 1
+verified_commit: %s
+---
+
+## Summary
+
+The verify summary.
+
+## Acceptance criteria
+
+| AC | Verdict | Notes |
+|----|---------|-------|
+| AC-1 | met | Good. |
+
+## Findings
+
+| ID | Severity | Finding | Evidence | Returns to |
+|----|----------|---------|----------|------------|
+| V-1 | note | Check it. | log | pear-implement |
+`, runTaskID, agent[:7])
+				writeArtifact(t, filepath.Join(dir, "verify.md"), verify)
+				newFakePi(t)
+				return gateRun{specPath: specPath, dir: dir, agent: agent, user: user}
+			},
+			wantContains: []string{
+				"▶ Verdict", "GO", "▶ Commits that are not verified",
+				"  Summary", "  Acceptance criteria", "AC-1", "met: Good.",
+				"  Notes", "V-1", "  Branch and diff", "Branch: feat/task-one",
+			},
+			wantChoices: "  1) open the pull request\n  2) verify again\n  3) give feedback with pear-implement\n  4) give feedback with pear-plan\n  5) give feedback with pear-ingest\n  q) quit\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			run := tc.setup(t)
+			stdout, _, err := runPear(t, "q\n", "run", runTaskID, run.specPath)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "stopped: the task waits for you")
+			for _, want := range tc.wantContains {
+				assert.Contains(t, stdout, want)
+			}
+			if run.agent != "" {
+				assert.Contains(t, stdout, run.agent[:7])
+			}
+			if run.user != "" {
+				assert.Contains(t, stdout, run.user[:7])
+				assert.Contains(t, stdout, "three (you)")
+				assert.Contains(t, stdout, run.agent[:7]+"  agent, verified: two")
+				assert.Contains(t, stdout, run.user[:7]+"  you, not verified: three")
+			}
+			assert.True(t, strings.HasSuffix(stdout, tc.wantChoices), "stdout does not end with the choices:\n%s", stdout)
+		})
+	}
+}
+
+func TestRunGateWorksWithUnreadableSection(t *testing.T) {
+	plan := fmt.Sprintf(`---
+task_id: %s
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+phases: 1
+steps: 2
+decisions_for_review: 0
+---
+
+## Summary
+
+The plan summary.
+
+## Approach
+
+The plan approach.
+
+## Decisions for review
+
+| ID | Decision | Proposal | Reason |
+|----|----------|----------|--------|
+| none | | | |
+
+## Phases and steps
+
+### P-1: Read the files
+
+| Step | Instruction |
+|------|-------------|
+| S-1 | Read it. |
+
+## Not planned
+
+| Item | Reason |
+|------|--------|
+| x | y | z |
+`, runTaskID)
+	specPath, _ := arrangeGateArtifacts(t, map[string]string{
+		"ingest.md":   ingestDone(runTaskID, 1),
+		"research.md": researchDone(runTaskID, 1),
+		"plan.md":     plan,
+	})
+
+	stdout, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	assert.Equal(t, "stopped: the task waits for you", err.Error())
+	assert.Contains(t, stdout, "| x | y | z |")
+	assert.Contains(t, stdout, "The original text:")
+	assert.Contains(t, stdout, `pear cannot read this section. plan.md: section "Not planned": row "x" has 3 cells, want 2`)
+	assert.Contains(t, stdout, `Warning: plan.md: field "steps" is 2, but the section "Phases and steps" has 1`)
+	assert.True(t, strings.HasSuffix(stdout, "  1) approve\n  2) give feedback with pear-plan\n  q) quit\n"), stdout)
+}
+
+func arrangeGateArtifacts(t *testing.T, files map[string]string) (specPath, dir string) {
+	t.Helper()
+
+	root := setupRunRepo(t)
+	specPath = writeSpec(t)
+	dir = runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	for name, content := range files {
+		writeArtifact(t, filepath.Join(dir, name), content)
+	}
+	newFakePi(t)
+	return specPath, dir
 }

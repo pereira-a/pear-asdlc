@@ -6,12 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
@@ -138,109 +137,28 @@ func (r *Runner) approve(ctx context.Context, action pipeline.Action) error {
 	return artifact.SetReview(r.Dir, artifact.ReviewApproved)
 }
 
-// gateSection is one section of an artifact that a gate shows.
-type gateSection struct {
-	file    string
-	heading string
-}
-
-// showGate writes the summary, the reason, the path and the sections of the gate.
+// showGate writes the summary, the reason, the path and the view of the gate.
 func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeline.Action) error {
-	if err := r.UI.NeedsUser(action.Summary); err != nil {
+	docs, err := artifact.ReadDocuments(r.Dir)
+	if err != nil {
 		return err
 	}
-	if err := r.UI.Info(
-		"Reason: "+action.Reason,
-		"Artifact: "+filepath.Join(r.Dir, string(action.Phase)+".md"),
-	); err != nil {
-		return err
-	}
-	for _, s := range gateSections(action.Gate, action.Phase) {
-		data, err := os.ReadFile(filepath.Join(r.Dir, s.file))
-		if err != nil {
-			continue
-		}
-		if section := artifact.Section(data, s.heading); section != "" {
-			if err := r.UI.Info(fmt.Sprintf("%s (%s):", s.heading, s.file)); err != nil {
-				return err
-			}
-			if err := r.UI.Agent(section); err != nil {
-				return err
-			}
-		}
-	}
+	var commits []gateview.Commit
 	if action.Gate == pipeline.GateFinalReview {
-		more, err := r.commitLines(ctx, task)
+		list, err := taskCommits(ctx, r.Root, task)
 		if err != nil {
 			return err
 		}
-		return r.UI.Info(more...)
-	}
-	return nil
-}
-
-// gateSections returns the sections of artifacts that a gate shows.
-func gateSections(gate pipeline.GateKind, phase artifact.Phase) []gateSection {
-	switch gate {
-	case pipeline.GateQuestions:
-		return []gateSection{
-			{file: string(phase) + ".md", heading: "Open questions"},
-			{file: "research.md", heading: "Assumptions check"},
+		for _, c := range list {
+			commits = append(commits, gateview.Commit{
+				Hash: c.Hash, Subject: c.Subject, Author: c.Author, Verified: c.Verified,
+			})
 		}
-	case pipeline.GatePlanReview:
-		return []gateSection{
-			{file: "plan.md", heading: "Summary"},
-			{file: "plan.md", heading: "Approach"},
-			{file: "plan.md", heading: "Decisions for review"},
-		}
-	case pipeline.GateFailed:
-		return []gateSection{
-			{file: "implement.md", heading: "Summary"},
-			{file: "implement.md", heading: "Gate"},
-			{file: "implement.md", heading: "Deviations"},
-		}
-	case pipeline.GateNoGo, pipeline.GateRepeatedNoGo:
-		return []gateSection{{file: "verify.md", heading: "Findings"}}
-	case pipeline.GateFinalReview:
-		return []gateSection{
-			{file: "verify.md", heading: "Summary"},
-			{file: "verify.md", heading: "Findings"},
-		}
-	default:
-		return nil
 	}
-}
-
-// commitLines returns the lines of the branch, the diff command and the task commits.
-func (r *Runner) commitLines(ctx context.Context, task artifact.Task) ([]string, error) {
-	if task.Implement == nil {
-		return nil, nil
-	}
-	commits, err := taskCommits(ctx, r.Root, task)
-	if err != nil {
-		return nil, err
-	}
-	lines := []string{
-		"",
-		"Branch: " + task.Implement.Branch,
-		"Diff: git diff " + task.Implement.BaseCommit + ".." + task.Implement.Branch,
-	}
-	for _, c := range commits {
-		state := "not verified"
-		if c.Verified {
-			state = "verified"
-		}
-		lines = append(lines, fmt.Sprintf("%s %-7s %s %s", shortHash(c.Hash), c.Author, state, c.Subject))
-	}
-	return lines, nil
-}
-
-// shortHash returns the first 7 characters of a hash.
-func shortHash(hash string) string {
-	if len(hash) < 7 {
-		return hash
-	}
-	return hash[:7]
+	view := gateview.Build(gateview.Input{
+		Dir: r.Dir, Task: task, Action: action, Documents: docs, Commits: commits,
+	})
+	return r.UI.View(view)
 }
 
 // readLine reads one line from in. It returns io.EOF at the end of the input.
