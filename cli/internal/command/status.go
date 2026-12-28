@@ -8,8 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
-	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 )
 
 // newStatus returns the status command.
@@ -31,18 +31,10 @@ func newStatus() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			task, err := artifact.Load(dir)
+			task, status, err := run.ReadState(cmd.Context(), root, dir, "")
 			if err != nil {
 				return err
 			}
-			branchTip := ""
-			if task.Implement != nil {
-				branchTip, err = git.BranchTip(cmd.Context(), root, task.Implement.Branch)
-				if err != nil {
-					return err
-				}
-			}
-			status := pipeline.Evaluate(task, branchTip)
 			_, err = fmt.Fprint(cmd.OutOrStdout(), formatStatus(task.ID, status))
 			return err
 		},
