@@ -47,3 +47,59 @@ func formatElapsed(d time.Duration) string {
 	}
 	return fmt.Sprintf("%02d:%02d", minutes, seconds)
 }
+
+// wrapWords wraps text at spaces. It divides a word only when the word is wider than width.
+func wrapWords(text string, width int) []string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if width <= 0 {
+		return strings.Split(text, "\n")
+	}
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		words := strings.Fields(line)
+		if len(words) == 0 {
+			out = append(out, "")
+			continue
+		}
+		cur := ""
+		curWidth := 0
+		for _, word := range words {
+			wordWidth := ansi.StringWidth(word)
+			if cur != "" && curWidth+1+wordWidth <= width {
+				cur += " " + word
+				curWidth += 1 + wordWidth
+				continue
+			}
+			if cur != "" {
+				out = append(out, cur)
+				cur = ""
+				curWidth = 0
+			}
+			if wordWidth <= width {
+				cur = word
+				curWidth = wordWidth
+				continue
+			}
+			parts := splitLongWord(word, width)
+			out = append(out, parts[:len(parts)-1]...)
+			cur = parts[len(parts)-1]
+			curWidth = ansi.StringWidth(cur)
+		}
+		if cur != "" {
+			out = append(out, cur)
+		}
+	}
+	return out
+}
+
+// splitLongWord divides a word into lines of at most width cells.
+func splitLongWord(word string, width int) []string {
+	parts := strings.Split(ansi.Hardwrap(word, width, false), "\n")
+	if len(parts) > 1 && parts[0] == "" {
+		parts = parts[1:]
+	}
+	if len(parts) == 0 {
+		return []string{word}
+	}
+	return parts
+}
