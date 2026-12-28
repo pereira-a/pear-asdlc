@@ -90,8 +90,15 @@ func TestBuildPlanReview(t *testing.T) {
 		{Label: "Proposal", Text: "Plain text."},
 		{Label: "Reason", Text: "It is readable in logs."},
 	}, open.Entries[0].Fields)
+	assert.True(t, open.LongFields)
 
 	assert.Equal(t, []string{"Summary", "Approach", "Phases", "Decisions already made", "Assumptions", "Not planned"}, titles(view.More))
+	for _, g := range append(append([]gateview.Group{}, view.Needs...), view.More...) {
+		if g.Title == "Open decisions" {
+			continue
+		}
+		assert.False(t, g.LongFields, g.Title)
+	}
 
 	approach := group(t, view.More, "Approach")
 	assert.Contains(t, approach.Text, "The first paragraph of the approach.")

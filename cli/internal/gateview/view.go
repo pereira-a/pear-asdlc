@@ -18,13 +18,14 @@ type View struct {
 
 // Group is one titled group of a view.
 type Group struct {
-	Title   string
-	Agent   bool   // the text comes from an artifact and is Markdown
-	Text    string // prose
-	Entries []Entry
-	Note    string // pear text at the end of the group
-	Problem string // why pear cannot read the section, or ""
-	Raw     string // original text of that section
+	Title      string
+	Agent      bool   // the text comes from an artifact and is Markdown
+	Text       string // prose
+	Entries    []Entry
+	LongFields bool   // the fields of the entries are long text
+	Note       string // pear text at the end of the group
+	Problem    string // why pear cannot read the section, or ""
+	Raw        string // original text of that section
 }
 
 // Entry is one item of a group.

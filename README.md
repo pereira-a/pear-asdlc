@@ -196,6 +196,12 @@ the field. The choices are the last lines, and `pear` reads a number from standa
 stops `pear`. The exit code is 0 only when the task is done: quitting at a gate gives exit code
 1 and the text `stopped: the task waits for you`.
 
+In a terminal, titles that need you are bold, underlined and yellow. Other titles are bold and
+cyan. Item IDs are bold, field labels are faint, and warnings are bold and yellow. In plain
+mode, `pear` shows no styles. For an open decision, `pear` puts the label `Proposal` or
+`Reason` on its own line, with the text below it. Other fields stay on one line with their
+label.
+
 Put an optional `pear.yaml` in your project root to choose the harness and the model of each
 phase. A missing key keeps its default:
 

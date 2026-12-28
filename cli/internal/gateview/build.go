@@ -534,7 +534,9 @@ func (b *builder) buildPlanReview() {
 					Fields: itemFields(item, "Proposal", "Reason"),
 				})
 			}
-			b.view.Needs = append(b.view.Needs, Group{Title: "Open decisions", Agent: true, Entries: entries})
+			b.view.Needs = append(b.view.Needs, Group{
+				Title: "Open decisions", Agent: true, Entries: entries, LongFields: true,
+			})
 		}
 		if len(made) > 0 {
 			var entries []Entry

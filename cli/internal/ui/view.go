@@ -115,7 +115,7 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 		lines = append(lines, renderProse(g.Text, g.Agent, contentWidth)...)
 	}
 	if len(g.Entries) > 0 {
-		lines = append(lines, p.renderEntries(g.Entries, g.Agent, inNeeds, contentWidth)...)
+		lines = append(lines, p.renderEntries(g.Entries, g.Agent, inNeeds, g.LongFields, contentWidth)...)
 	}
 	if g.Note != "" {
 		lines = append(lines, renderWrapped(g.Note, "  ", "  ", contentWidth)...)
@@ -185,7 +185,7 @@ func renderProse(text string, agent bool, contentWidth int) []string {
 }
 
 // renderEntries returns the lines of the entries of a group.
-func (p *Printer) renderEntries(entries []gateview.Entry, agent, inNeeds bool, contentWidth int) []string {
+func (p *Printer) renderEntries(entries []gateview.Entry, agent, inNeeds, longFields bool, contentWidth int) []string {
 	idWidth := 0
 	for _, entry := range entries {
 		if width := ansi.StringWidth(clean(entry.ID)); width > idWidth {
@@ -197,13 +197,13 @@ func (p *Printer) renderEntries(entries []gateview.Entry, agent, inNeeds bool, c
 		if i > 0 && inNeeds {
 			lines = append(lines, strings.TrimRight(agentMarker, " "))
 		}
-		lines = append(lines, p.renderEntry(entry, idWidth, agent, contentWidth)...)
+		lines = append(lines, p.renderEntry(entry, idWidth, agent, longFields, contentWidth)...)
 	}
 	return lines
 }
 
 // renderEntry returns the lines of one entry.
-func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent bool, contentWidth int) []string {
+func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFields bool, contentWidth int) []string {
 	base := "    "
 	if agent {
 		base = agentMarker
@@ -230,6 +230,27 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent bool, con
 	var lines []string
 	if text != "" {
 		lines = append(lines, renderEntryText(base, idPart, text, contentWidth)...)
+	}
+	if longFields {
+		if text == "" && idPart != "" {
+			lines = append(lines, base+strings.TrimRight(idPart, " "))
+		}
+		indent := ansi.StringWidth(idPart)
+		for _, field := range entry.Fields {
+			value := field.Text
+			if agent {
+				value = markdown.Plain(value)
+			}
+			value = strings.TrimSpace(clean(value))
+			if value == "" {
+				continue
+			}
+			lines = append(lines, p.renderLongField(base, indent, field.Label, value, contentWidth)...)
+		}
+		if len(lines) == 0 && idPart != "" {
+			lines = append(lines, base+strings.TrimRight(idPart, " "))
+		}
+		return lines
 	}
 
 	labelWidth := 0
@@ -294,6 +315,37 @@ func renderEntryText(base, idPart, text string, contentWidth int) []string {
 		} else {
 			lines = append(lines, base+strings.Repeat(" ", indent)+line)
 		}
+	}
+	return lines
+}
+
+// renderLongField returns the lines of one field when its label is on its own line.
+func (p *Printer) renderLongField(base string, indent int, label, text string, contentWidth int) []string {
+	label = clean(label)
+	styledLabel := label
+	if label != "" {
+		styledLabel = p.colored(styleLabel, label)
+	}
+
+	lines := []string{strings.TrimRight(base, " ")}
+	indentText := strings.Repeat(" ", indent)
+	if contentWidth > 0 && contentWidth-indent < 20 {
+		indentText = "  "
+		lines = append(lines, base+indentText+styledLabel)
+		for _, line := range wrapWords(text, max(1, contentWidth-2)) {
+			lines = append(lines, base+indentText+line)
+		}
+		return lines
+	}
+	lines = append(lines, base+indentText+styledLabel)
+	if contentWidth <= 0 {
+		for _, line := range splitLines(text) {
+			lines = append(lines, base+indentText+line)
+		}
+		return lines
+	}
+	for _, line := range wrapWords(text, max(1, contentWidth-indent)) {
+		lines = append(lines, base+indentText+line)
 	}
 	return lines
 }

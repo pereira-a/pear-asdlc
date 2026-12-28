@@ -121,6 +121,116 @@ func TestViewStylesTerminalOutput(t *testing.T) {
 	assert.NotContains(t, plainOut.String(), "\x1b")
 }
 
+func TestViewStacksLongFields(t *testing.T) {
+	view := gateview.View{
+		Summary: "review plan.md",
+		Needs: []gateview.Group{{
+			Title:      "Open decisions",
+			Agent:      true,
+			LongFields: true,
+			Entries: []gateview.Entry{
+				{
+					ID:   "DR-1",
+					Text: "Which format?",
+					Fields: []gateview.Field{
+						{Label: "Proposal", Text: "Accept the limitation for tmux. Add one step to the plan and keep the rest."},
+						{Label: "Empty", Text: "   "},
+						{Label: "Reason", Text: "It is readable."},
+					},
+				},
+				{
+					ID: "DR-2",
+					Fields: []gateview.Field{
+						{Label: "Proposal", Text: "Second decision."},
+					},
+				},
+			},
+		}},
+	}
+
+	t.Run("plain mode", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		p := New(&out, &errOut)
+		require.NoError(t, p.View(view))
+		expected := []string{
+			"▶ review plan.md",
+			"",
+			"▶ Open decisions",
+			"  ┃ DR-1  Which format?",
+			"  ┃",
+			"  ┃       Proposal",
+			"  ┃       Accept the limitation for tmux. Add one step to the plan and keep the rest.",
+			"  ┃",
+			"  ┃       Reason",
+			"  ┃       It is readable.",
+			"  ┃",
+			"  ┃ DR-2",
+			"  ┃",
+			"  ┃       Proposal",
+			"  ┃       Second decision.",
+		}
+		assert.Equal(t, strings.Join(expected, "\n")+"\n\n", out.String())
+	})
+
+	t.Run("80 columns", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 80, 24, nil })
+		require.NoError(t, p.View(view))
+		expected := []string{
+			"▶ review plan.md",
+			"",
+			"▶ Open decisions",
+			"  ┃ DR-1  Which format?",
+			"  ┃",
+			"  ┃       Proposal",
+			"  ┃       Accept the limitation for tmux. Add one step to the plan and keep the",
+			"  ┃       rest.",
+			"  ┃",
+			"  ┃       Reason",
+			"  ┃       It is readable.",
+			"  ┃",
+			"  ┃ DR-2",
+			"  ┃",
+			"  ┃       Proposal",
+			"  ┃       Second decision.",
+		}
+		assert.Equal(t, strings.Join(expected, "\n")+"\n\n", ansi.Strip(out.String()))
+	})
+
+	t.Run("20 columns", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 20, 24, nil })
+		require.NoError(t, p.View(view))
+		expected := []string{
+			"▶ review plan.md",
+			"",
+			"▶ Open decisions",
+			"  ┃ DR-1",
+			"  ┃   Which format?",
+			"  ┃",
+			"  ┃   Proposal",
+			"  ┃   Accept the",
+			"  ┃   limitation",
+			"  ┃   for tmux. Add",
+			"  ┃   one step to",
+			"  ┃   the plan and",
+			"  ┃   keep the",
+			"  ┃   rest.",
+			"  ┃",
+			"  ┃   Reason",
+			"  ┃   It is",
+			"  ┃   readable.",
+			"  ┃",
+			"  ┃ DR-2",
+			"  ┃",
+			"  ┃   Proposal",
+			"  ┃   Second",
+			"  ┃   decision.",
+		}
+		assert.Equal(t, strings.Join(expected, "\n")+"\n\n", ansi.Strip(out.String()))
+	})
+}
+
 func TestViewAlignsLongItem(t *testing.T) {
 	longText := "START " + strings.Repeat("alpha ", 80) + "END"
 	longField := "FIELD " + strings.Repeat("beta ", 80) + "END"
