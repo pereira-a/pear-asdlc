@@ -22,24 +22,37 @@ func (p *Printer) View(v gateview.View) error {
 	}
 
 	var lines []string
-	lines = append(lines, renderWrapped(v.Summary, needsMarker, "  ", contentWidth)...)
+	for i, line := range renderWrapped(v.Summary, needsMarker, "  ", contentWidth) {
+		if line == "" {
+			lines = append(lines, line)
+			continue
+		}
+		prefix := "  "
+		if i == 0 {
+			prefix = needsMarker
+		}
+		lines = append(lines, prefix+p.colored(styleBold, strings.TrimPrefix(line, prefix)))
+	}
 	if v.Reason != "" {
-		lines = append(lines, renderWrapped(v.Reason, "  Reason: ", "          ", contentWidth)...)
+		reasonLabel := "  " + p.colored(styleBold, "Reason:") + " "
+		lines = append(lines, renderWrapped(v.Reason, reasonLabel, "          ", contentWidth)...)
 	}
 	for _, warning := range v.Warnings {
-		lines = append(lines, renderWrapped(warning, "  Warning: ", "           ", contentWidth)...)
+		warningLabel := "  " + p.colored(styleWarning, "Warning:") + " "
+		lines = append(lines, renderWrapped(warning, warningLabel, "           ", contentWidth)...)
 	}
 	for _, group := range v.Needs {
 		lines = append(lines, "")
-		lines = append(lines, renderGroup(group, true, contentWidth)...)
+		lines = append(lines, p.renderGroup(group, true, contentWidth)...)
 	}
 	for _, group := range v.More {
 		lines = append(lines, "")
-		lines = append(lines, renderGroup(group, false, contentWidth)...)
+		lines = append(lines, p.renderGroup(group, false, contentWidth)...)
 	}
 	if v.Artifact != "" {
 		lines = append(lines, "")
-		lines = append(lines, renderWrapped(v.Artifact, "  Artifact: ", "            ", contentWidth)...)
+		artifactLabel := "  " + p.colored(styleBold, "Artifact:") + " "
+		lines = append(lines, renderWrapped(v.Artifact, artifactLabel, "            ", contentWidth)...)
 	}
 	lines = append(lines, "")
 
@@ -68,16 +81,24 @@ func (p *Printer) colorViewLine(line string) string {
 }
 
 // renderGroup returns the lines of one group.
-func renderGroup(g gateview.Group, inNeeds bool, contentWidth int) []string {
+func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) []string {
 	var lines []string
 	title := clean(g.Title)
 	if inNeeds {
-		lines = append(lines, needsMarker+title)
+		lines = append(lines, needsMarker+p.colored(styleNeedsTitle, title))
 	} else {
-		lines = append(lines, "  "+title)
+		lines = append(lines, "  "+p.colored(styleMoreTitle, title))
 	}
 	if g.Problem != "" {
-		lines = append(lines, renderWrapped("pear cannot read this section. "+g.Problem, "  ", "  ", contentWidth)...)
+		problemLines := renderWrapped("pear cannot read this section. "+g.Problem, "  ", "  ", contentWidth)
+		const sentence = "pear cannot read this section."
+		if len(problemLines) > 0 {
+			if idx := strings.Index(problemLines[0], sentence); idx >= 0 {
+				problemLines[0] = problemLines[0][:idx] + p.colored(styleWarning, sentence) +
+					problemLines[0][idx+len(sentence):]
+			}
+		}
+		lines = append(lines, problemLines...)
 		if g.Raw != "" {
 			lines = append(lines, "  The original text:")
 			for _, rawLine := range splitLines(clean(g.Raw)) {
@@ -94,7 +115,7 @@ func renderGroup(g gateview.Group, inNeeds bool, contentWidth int) []string {
 		lines = append(lines, renderProse(g.Text, g.Agent, contentWidth)...)
 	}
 	if len(g.Entries) > 0 {
-		lines = append(lines, renderEntries(g.Entries, g.Agent, inNeeds, contentWidth)...)
+		lines = append(lines, p.renderEntries(g.Entries, g.Agent, inNeeds, contentWidth)...)
 	}
 	if g.Note != "" {
 		lines = append(lines, renderWrapped(g.Note, "  ", "  ", contentWidth)...)
@@ -164,7 +185,7 @@ func renderProse(text string, agent bool, contentWidth int) []string {
 }
 
 // renderEntries returns the lines of the entries of a group.
-func renderEntries(entries []gateview.Entry, agent, inNeeds bool, contentWidth int) []string {
+func (p *Printer) renderEntries(entries []gateview.Entry, agent, inNeeds bool, contentWidth int) []string {
 	idWidth := 0
 	for _, entry := range entries {
 		if width := ansi.StringWidth(clean(entry.ID)); width > idWidth {
@@ -176,13 +197,13 @@ func renderEntries(entries []gateview.Entry, agent, inNeeds bool, contentWidth i
 		if i > 0 && inNeeds {
 			lines = append(lines, strings.TrimRight(agentMarker, " "))
 		}
-		lines = append(lines, renderEntry(entry, idWidth, agent, contentWidth)...)
+		lines = append(lines, p.renderEntry(entry, idWidth, agent, contentWidth)...)
 	}
 	return lines
 }
 
 // renderEntry returns the lines of one entry.
-func renderEntry(entry gateview.Entry, idWidth int, agent bool, contentWidth int) []string {
+func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent bool, contentWidth int) []string {
 	base := "    "
 	if agent {
 		base = agentMarker
@@ -194,7 +215,11 @@ func renderEntry(entry gateview.Entry, idWidth int, agent bool, contentWidth int
 		if pad < 0 {
 			pad = 0
 		}
-		idPart = idText + strings.Repeat(" ", pad) + "  "
+		styledID := idText
+		if idText != "" {
+			styledID = p.colored(styleBold, idText)
+		}
+		idPart = styledID + strings.Repeat(" ", pad) + "  "
 	}
 	text := entry.Text
 	if agent {
@@ -227,7 +252,7 @@ func renderEntry(entry gateview.Entry, idWidth int, agent bool, contentWidth int
 		if firstFieldOnID && i == 0 {
 			prefixBeforeLabel = idPart
 		}
-		lines = append(lines, renderField(base, prefixBeforeLabel, field.Label, labelWidth, value, contentWidth)...)
+		lines = append(lines, p.renderField(base, prefixBeforeLabel, field.Label, labelWidth, value, contentWidth)...)
 	}
 	if len(lines) == 0 && idPart != "" {
 		lines = append(lines, base+strings.TrimRight(idPart, " "))
@@ -274,13 +299,17 @@ func renderEntryText(base, idPart, text string, contentWidth int) []string {
 }
 
 // renderField returns the lines of one field of an entry.
-func renderField(base, prefixBeforeLabel, label string, labelWidth int, text string, contentWidth int) []string {
+func (p *Printer) renderField(base, prefixBeforeLabel, label string, labelWidth int, text string, contentWidth int) []string {
 	label = clean(label)
 	pad := labelWidth - ansi.StringWidth(label)
 	if pad < 0 {
 		pad = 0
 	}
-	labelPart := prefixBeforeLabel + label + strings.Repeat(" ", pad) + "  "
+	styledLabel := label
+	if label != "" {
+		styledLabel = p.colored(styleLabel, label)
+	}
+	labelPart := prefixBeforeLabel + styledLabel + strings.Repeat(" ", pad) + "  "
 	indent := ansi.StringWidth(labelPart)
 	if contentWidth <= 0 {
 		rawLines := splitLines(text)

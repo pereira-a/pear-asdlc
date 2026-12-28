@@ -15,6 +15,112 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
+func TestViewStylesTerminalOutput(t *testing.T) {
+	view := gateview.View{
+		Summary:  "review plan.md\nsecond line",
+		Reason:   "plan.md waits for approval",
+		Warnings: []string{`plan.md: field "steps" is 1`},
+		Needs: []gateview.Group{
+			{
+				Title: "Open decisions",
+				Agent: true,
+				Entries: []gateview.Entry{{
+					ID:   "AC-2 (removed)",
+					Text: "Which format?",
+					Fields: []gateview.Field{
+						{Label: "Proposal", Text: "Plain text."},
+					},
+				}},
+			},
+			{
+				Title:   "Not planned",
+				Agent:   true,
+				Problem: "plan.md: no table",
+				Raw:     "| x |",
+			},
+		},
+		More: []gateview.Group{{
+			Title: "Summary",
+			Agent: true,
+			Entries: []gateview.Entry{{
+				ID:   "P-1",
+				Text: "Read the files",
+				Fields: []gateview.Field{
+					{Label: "Status", Text: "done"},
+				},
+			}},
+		}},
+		Artifact: "/project/.agents/work/task/plan.md",
+	}
+
+	var termOut, termErr bytes.Buffer
+	terminal := NewTerminal(&termOut, &termErr, func() (int, int, error) { return 80, 24, nil })
+	require.NoError(t, terminal.View(view))
+
+	const reset = "\x1b[m"
+	cases := []struct {
+		name  string
+		lines []string
+	}{
+		{
+			name: "title in Needs",
+			lines: []string{
+				"\x1b[33m▶ \x1b[m\x1b[1;4;33mOpen decisions" + reset,
+				"\x1b[33m▶ \x1b[m\x1b[1;4;33mNot planned" + reset,
+			},
+		},
+		{
+			name: "title in More",
+			lines: []string{
+				"  \x1b[1;36mSummary" + reset,
+			},
+		},
+		{
+			name: "warning",
+			lines: []string{
+				`  ` + "\x1b[1;33mWarning:" + reset + ` plan.md: field "steps" is 1`,
+				"  \x1b[1;33mpear cannot read this section." + reset + " plan.md: no table",
+			},
+		},
+		{
+			name: "summary and labels",
+			lines: []string{
+				"\x1b[33m▶ \x1b[m\x1b[1mreview plan.md" + reset,
+				"  \x1b[1msecond line" + reset,
+				"  \x1b[1mReason:" + reset + " plan.md waits for approval",
+				"  \x1b[1mArtifact:" + reset + " /project/.agents/work/task/plan.md",
+			},
+		},
+		{
+			name: "entry ID",
+			lines: []string{
+				"\x1b[35m  ┃ \x1b[m\x1b[1mAC-2 (removed)" + reset + "  Which format?",
+				"\x1b[35m  ┃ \x1b[m\x1b[1mP-1" + reset + "  Read the files",
+			},
+		},
+		{
+			name: "field label",
+			lines: []string{
+				"\x1b[35m  ┃ \x1b[m" + strings.Repeat(" ", 16) + "\x1b[2mProposal" + reset + "  Plain text.",
+				"\x1b[35m  ┃ \x1b[m" + strings.Repeat(" ", 5) + "\x1b[2mStatus" + reset + "  done",
+			},
+		},
+	}
+	termText := termOut.String()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, line := range tc.lines {
+				assert.Contains(t, termText, line+"\n")
+			}
+		})
+	}
+
+	var plainOut, plainErr bytes.Buffer
+	plain := New(&plainOut, &plainErr)
+	require.NoError(t, plain.View(view))
+	assert.NotContains(t, plainOut.String(), "\x1b")
+}
+
 func TestViewAlignsLongItem(t *testing.T) {
 	longText := "START " + strings.Repeat("alpha ", 80) + "END"
 	longField := "FIELD " + strings.Repeat("beta ", 80) + "END"
