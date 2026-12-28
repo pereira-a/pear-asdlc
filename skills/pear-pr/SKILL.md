@@ -39,7 +39,8 @@ stop, push nothing, and report:
    `verdict: SKIPPED` with `skipped_by: user`.
 5. **Nothing changed since verification.** `based_on_implement_version`
    in `verify.md` equals the `version` in `implement.md`. For `GO`, the
-   branch HEAD equals `verified_commit`.
+   branch HEAD equals `verified_commit`, or the user reviewed the branch
+   and wants no new verification.
 6. **Human review done.** The user said in this chat that they reviewed
    the change and want the PR.
 7. **Branch ready.** The branch in `implement.md` is checked out,

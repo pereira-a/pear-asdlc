@@ -1,6 +1,6 @@
 ---
 name: pear-ingest
-description: First phase of the agentic SDLC pipeline. Resolves a task ID, reads the task (tracker issue or spec document), extracts acceptance criteria, scope, dependencies and gaps, and writes .agents/work/{task-id}/ingest.md with a pass/block gate. Use when starting work on a new task, or when re-running ingest after open questions were answered.
+description: First phase of the agentic SDLC pipeline. Takes a task ID, reads the task (tracker issue or spec document), extracts acceptance criteria, scope, dependencies and gaps, and writes .agents/work/{task-id}/ingest.md with a pass/block gate. Use when starting work on a new task, or when re-running ingest after open questions were answered.
 metadata:
   pear_asdlc_phase: "ingest"
   next_phase: "pear-research"
@@ -15,8 +15,10 @@ This phase does not design or implement.
 
 One of:
 
-- A task ID from an issue tracker (e.g. PROJ-123, #482).
-- A spec or document (file path or pasted text).
+- A tracker ID from an issue tracker (e.g. PROJ-123, #482).
+- A task ID with a spec path or text.
+
+On a re-run without a spec, use the path in `source` of `ingest.md`.
 
 ## Output
 
@@ -35,14 +37,15 @@ stop, write nothing, and report:
     Reason: <what is missing or wrong>
     Needed: <what the user must provide or fix>
 
-1. **Input given.** Exactly one task ID or one spec/document.
+1. **Task ID given.** The user gives the task ID. A spec without a task ID
+   fails.
 2. **Project root found.** A parent folder with `AGENTS.md` or `.git`.
    `.agents/work/` lives there.
 3. **Template available.** `assets/ingest.md` exists in this skill.
    Never write the artifact from memory.
 4. **Spec readable** (spec only). The file exists and is not empty,
    or the pasted text is not empty.
-5. **Tracker reachable** (task ID only).
+5. **Tracker reachable** (tracker task only).
    - `AGENTS.md` states the tracker and how to access it. Do not guess.
    - That tool is available in this session. Do not fall back to another.
    - Fetching the task succeeds and returns content. Keep the result
@@ -53,16 +56,8 @@ stop, write nothing, and report:
 
 ## Steps
 
-1. **Resolve the task ID.**
-   - Tracker ID: use it unchanged.
-   - Spec: create a semantic ID that names the change, in lowercase
-     kebab-case (`a-z`, `0-9`, `-`), 2 to 4 words, max 40 characters.
-     Example: `add-order-retry-policy`, not `spec-v2`.
-   - If `.agents/work/<id>/` already exists:
-     - same task (same `source`, or same `spec.md` content): re-run,
-       reuse the ID.
-     - different task: pick another semantic ID. Use a numeric suffix
-       only if no meaningful name is left.
+1. **Use the task ID.** Use the task ID unchanged. If `ingest.md` exists, this
+   is a re-run. If the path changed, update `source`.
 
 2. **Read the task.**
    - Tracker: the fetched task, all its comments, and its linked or

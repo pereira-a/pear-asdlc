@@ -7,6 +7,7 @@ status: complete             # in_progress | complete | failed
 gate: pass                   # pass | fail | not_run
 branch: feature/PROJ-123
 base_commit: a1b2c3d
+commits: [d4e5f6a]           # commits that pear-implement made, [] when none
 steps_total: 4
 steps_done: 4
 deviations: 0

@@ -44,7 +44,7 @@ except the changelog.>
 ## Plan adherence
 
 - **Steps:** <all done / list missing steps>
-- **Unplanned files:** <none / list with reason (by feedback, deviation, none)>
+- **Unplanned files:** <none / list with reason (by feedback, deviation, user review, none)>
 - **Do not change items:** <untouched / list>
 - **Off-limits paths:** <untouched / list>
 
