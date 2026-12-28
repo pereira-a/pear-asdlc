@@ -103,6 +103,10 @@ func TestPlain(t *testing.T) {
 		{name: "space after opening stays", in: "* x*", want: "* x*"},
 		{name: "space before closing stays", in: "*x *", want: "*x *"},
 		{name: "mixed markers", in: "The **bold** and *it*", want: "The bold and it"},
+		{name: "link after bracket", in: "[x] done, see [docs](u)", want: "[x] done, see docs (u)"},
+		{name: "link after array index", in: "arr[0] and [docs](u)", want: "arr[0] and docs (u)"},
+		{name: "emphasis across a code span", in: "**a `**` b**", want: "a ** b"},
+		{name: "link with brackets in a label", in: "[a [b] c](u)", want: "a [b] c (u)"},
 	}
 
 	for _, tc := range cases {

@@ -123,17 +123,29 @@ func findBacktickRun(s string, start, n int) int {
 
 // parseLink parses [label](url) at s[start].
 func parseLink(s string, start int) (label, url string, end int, ok bool) {
-	mid := strings.Index(s[start+1:], "](")
-	if mid < 0 {
+	depth := 0
+	closeAt := -1
+	for i := start; i < len(s) && closeAt < 0; i++ {
+		switch s[i] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				closeAt = i
+			}
+		}
+	}
+	if closeAt < 0 || closeAt+1 >= len(s) || s[closeAt+1] != '(' {
 		return "", "", 0, false
 	}
-	mid += start + 1
-	closeAt := strings.IndexByte(s[mid+2:], ')')
-	if closeAt < 0 {
+	urlStart := closeAt + 2
+	urlEnd := strings.IndexByte(s[urlStart:], ')')
+	if urlEnd < 0 {
 		return "", "", 0, false
 	}
-	closeAt += mid + 2
-	return s[start+1 : mid], s[mid+2 : closeAt], closeAt + 1, true
+	urlEnd += urlStart
+	return s[start+1 : closeAt], s[urlStart:urlEnd], urlEnd + 1, true
 }
 
 // emphasisMarker returns the emphasis marker at s[i].
@@ -169,6 +181,20 @@ func canOpen(s string, i, length int) bool {
 // findClose returns the index of the closing marker for an emphasis span.
 func findClose(s string, start int, marker string) int {
 	for i := start; i+len(marker) <= len(s); i++ {
+		if s[i] == '`' {
+			j := i
+			for j < len(s) && s[j] == '`' {
+				j++
+			}
+			run := j - i
+			closeAt := findBacktickRun(s, j, run)
+			if closeAt < 0 {
+				i = j - 1
+				continue
+			}
+			i = closeAt + run - 1
+			continue
+		}
 		if !strings.HasPrefix(s[i:], marker) {
 			continue
 		}
