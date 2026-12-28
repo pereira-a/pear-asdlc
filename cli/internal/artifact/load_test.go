@@ -517,3 +517,86 @@ func applyEdits(t *testing.T, dir string, edits []textEdit) {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 	}
 }
+
+func TestLoadReadsCommitFields(t *testing.T) {
+	const head = "---\n" +
+		"task_id: commit-task\n" +
+		"phase: implement\n" +
+		"version: 1\n" +
+		"based_on_plan_version: 1\n" +
+		"status: complete\n" +
+		"gate: pass\n" +
+		"branch: feat/commit-task\n" +
+		"steps_total: 1\n" +
+		"steps_done: 1\n" +
+		"deviations: 0\n"
+	const tail = "---\n"
+
+	cases := []struct {
+		name        string
+		fields      string
+		wantBase    string
+		wantCommits []string
+		wantErr     string
+	}{
+		{
+			name:        "base commit and two commits",
+			fields:      "base_commit: a1b2c3d\ncommits: [d4e5f6a, f7a8b9c]\n",
+			wantBase:    "a1b2c3d",
+			wantCommits: []string{"d4e5f6a", "f7a8b9c"},
+		},
+		{
+			name:        "empty commits",
+			fields:      "base_commit: a1b2c3d\ncommits: []\n",
+			wantBase:    "a1b2c3d",
+			wantCommits: []string{},
+		},
+		{
+			name:        "no commits field",
+			fields:      "base_commit: a1b2c3d\n",
+			wantBase:    "a1b2c3d",
+			wantCommits: nil,
+		},
+		{
+			name:    "commit that is not a hash",
+			fields:  "base_commit: a1b2c3d\ncommits: [HEAD]\n",
+			wantErr: `field "commits": invalid value "HEAD"`,
+		},
+		{
+			name:    "commits is not a list",
+			fields:  "base_commit: a1b2c3d\ncommits: d4e5f6a\n",
+			wantErr: `field "commits": invalid value "d4e5f6a"`,
+		},
+		{
+			name:    "missing base_commit",
+			fields:  "commits: []\n",
+			wantErr: `field "base_commit": missing value`,
+		},
+		{
+			name:    "base_commit that is not a hash",
+			fields:  "base_commit: HEAD\ncommits: []\n",
+			wantErr: `field "base_commit": invalid value "HEAD"`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "commit-task")
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			content := head + tc.fields + tail
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "implement.md"), []byte(content), 0o644))
+
+			task, err := artifact.Load(dir)
+
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, task.Implement)
+			assert.Equal(t, tc.wantBase, task.Implement.BaseCommit)
+			assert.Equal(t, tc.wantCommits, task.Implement.Commits)
+		})
+	}
+}

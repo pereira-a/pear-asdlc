@@ -90,6 +90,8 @@ type Implement struct {
 	Status      Status
 	Gate        Gate
 	Branch      string
+	BaseCommit  string
+	Commits     []string
 	StepsTotal  int
 	StepsDone   int
 }
@@ -117,11 +119,12 @@ type PR struct {
 
 // Task holds the artifacts of one task. A nil artifact does not exist on disk.
 type Task struct {
-	ID        string
-	Ingest    *Ingest
-	Research  *Research
-	Plan      *Plan
-	Implement *Implement
-	Verify    *Verify
-	PR        *PR
+	ID          string
+	Ingest      *Ingest
+	Research    *Research
+	Plan        *Plan
+	Implement   *Implement
+	Verify      *Verify
+	PR          *PR
+	SpecChanged bool // true when spec.md differs from the task spec
 }

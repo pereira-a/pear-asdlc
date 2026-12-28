@@ -82,3 +82,50 @@ func TestTaskDir(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateTaskDir(t *testing.T) {
+	t.Run("new folder", func(t *testing.T) {
+		root := t.TempDir()
+		want := filepath.Join(root, ".agents", "work", "my-task")
+
+		got, err := artifact.CreateTaskDir(root, "my-task")
+
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+		info, err := os.Stat(want)
+		require.NoError(t, err)
+		assert.True(t, info.IsDir())
+	})
+
+	t.Run("existing folder", func(t *testing.T) {
+		root := t.TempDir()
+		want := filepath.Join(root, ".agents", "work", "my-task")
+		require.NoError(t, os.MkdirAll(want, 0o755))
+
+		got, err := artifact.CreateTaskDir(root, "my-task")
+
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	})
+
+	cases := []struct {
+		name   string
+		taskID string
+	}{
+		{name: "escapes work folder", taskID: "../other"},
+		{name: "two segments", taskID: "a/b"},
+		{name: "leading hyphen", taskID: "-x"},
+		{name: "space", taskID: "a b"},
+		{name: "empty ID", taskID: ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+
+			_, err := artifact.CreateTaskDir(root, tc.taskID)
+
+			require.Error(t, err)
+		})
+	}
+}

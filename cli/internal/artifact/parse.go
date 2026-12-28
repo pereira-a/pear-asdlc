@@ -63,6 +63,12 @@ func parseImplement(f *fields) (*Implement, []error) {
 	gate, _ := f.enum("gate", []string{"pass", "fail", "not_run"}, true)
 	p.Gate = Gate(gate)
 	p.Branch, _ = f.text("branch", true)
+	base, ok := f.text("base_commit", true)
+	if ok && !isCommit(base) {
+		f.errf("field %q: invalid value %q, want 7 to 64 lowercase hexadecimal characters", "base_commit", base)
+	}
+	p.BaseCommit = base
+	p.Commits = f.commits("commits")
 	p.StepsTotal, _ = f.integer("steps_total", 0, true)
 	p.StepsDone, _ = f.integer("steps_done", 0, true)
 	return p, f.errs

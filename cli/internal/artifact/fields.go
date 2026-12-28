@@ -103,6 +103,27 @@ func (f *fields) integer(name string, min int, required bool) (int, bool) {
 	return n, true
 }
 
+// commits returns the hashes of a list field. A missing field gives nil.
+func (f *fields) commits(name string) []string {
+	n, ok := f.values[name]
+	if !ok {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		f.errf("field %q: invalid value %q, want a list of commits", name, n.Value)
+		return nil
+	}
+	hashes := []string{}
+	for _, item := range n.Content {
+		if !isCommit(item.Value) {
+			f.errf("field %q: invalid value %q, want 7 to 64 lowercase hexadecimal characters", name, item.Value)
+			continue
+		}
+		hashes = append(hashes, item.Value)
+	}
+	return hashes
+}
+
 // identity checks that task_id and phase match the folder and the file name.
 func (f *fields) identity() {
 	id, ok := f.text("task_id", true)
