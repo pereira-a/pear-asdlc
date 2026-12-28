@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -72,8 +73,8 @@ func TestRunTakesNewTaskToPlanReview(t *testing.T) {
 	assert.Contains(t, stdout, "The plan approach.")
 	assert.Contains(t, stdout, "1) approve")
 	assert.Contains(t, stdout, "q) quit")
-	assert.Contains(t, stderr, "ingest:")
-	assert.Contains(t, stderr, "plan:")
+	assert.Contains(t, stderr, "● ingest  running  deepseek/deepseek-flash")
+	assert.Contains(t, stderr, "✓ plan  done")
 }
 
 func TestRunContinuesAfterApprovalWithoutModel(t *testing.T) {
@@ -110,8 +111,9 @@ func TestRunContinuesAfterApprovalWithoutModel(t *testing.T) {
 
 func TestRunStopsWhenPhaseGivesNoResult(t *testing.T) {
 	t.Run("failed response", func(t *testing.T) {
-		setupRunRepo(t)
+		root := setupRunRepo(t)
 		specPath := writeSpec(t)
+		dir := runTaskDir(root)
 		failed := `cat <<'EVENTS'
 {"type":"agent_start"}
 {"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"provider failed"}}
@@ -120,10 +122,13 @@ EVENTS
 `
 		fake := newFakePi(t, failed)
 
-		_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+		_, stderr, err := runPear(t, "q\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "provider failed")
+		assert.Contains(t, stderr, "✗ ingest  failed")
+		assert.Contains(t, stderr, "provider failed")
+		assert.Contains(t, stderr, filepath.Join(dir, "logs"))
 		assert.Equal(t, 1, fake.sessionCount())
 	})
 
@@ -135,11 +140,12 @@ EVENTS
 		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDraft(runTaskID))
 		fake := newFakePi(t, settledEvents)
 
-		_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+		stdout, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "did not change")
-		assert.Contains(t, err.Error(), "done")
+		assert.NotContains(t, err.Error(), "done")
+		assert.Contains(t, stdout, "┃ done")
 		assert.Equal(t, 1, fake.sessionCount())
 	})
 
@@ -190,11 +196,12 @@ func TestRunRetriesNoGoOnce(t *testing.T) {
 		writeScript(filepath.Join(dir, "verify.md"), verifyNoGo(runTaskID, 2, 2, 3, "implement"))
 	fake := newFakePi(t, retry, verify)
 
-	stdout, _, err := runPear(t, "", "run", runTaskID, specPath)
+	stdout, stderr, err := runPear(t, "", "run", runTaskID, specPath)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopped: the task waits for you")
 	require.Equal(t, 2, fake.sessionCount())
+	assert.Contains(t, stderr, "retry after NO_GO")
 	assert.Equal(t, "/skill:pear-implement Task ID: task-one\n"+
 		"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n"+
 		"The blockers in the Findings section of .agents/work/task-one/verify.md are feedback.\n",
@@ -359,6 +366,51 @@ func TestRunBlocksAtEveryGate(t *testing.T) {
 			assert.Contains(t, stdout, "Reason:")
 		})
 	}
+}
+
+func TestRunShowsPhaseAsPlainLines(t *testing.T) {
+	root := setupRunRepo(t)
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	ingest := settledEvents +
+		copyScript(specPath, filepath.Join(dir, "spec.md")) +
+		writeScript(filepath.Join(dir, "ingest.md"), ingestBlocked(runTaskID))
+	fake := newFakePi(t, ingest)
+
+	stdout, stderr, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	require.Equal(t, 1, fake.sessionCount())
+	assert.Contains(t, stderr, "● ingest  running  deepseek/deepseek-flash")
+	assert.Regexp(t, regexp.MustCompile(`✓ ingest  done  \d{2}:\d{2}`), stderr)
+	assert.Contains(t, stdout, "  ┃ done")
+	assert.NotContains(t, stdout+stderr, "\x1b")
+	assert.NotContains(t, stdout+stderr, "\r")
+}
+
+func TestRunMarksAgentTextAtGate(t *testing.T) {
+	root := setupRunRepo(t)
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	fake := newFakePi(t)
+
+	stdout, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	assert.Equal(t, 0, fake.sessionCount())
+	assert.Contains(t, stdout, "▶ review plan.md, then approve it or give feedback with pear-plan")
+	assert.Contains(t, stdout, "  Reason: plan.md version 1 waits for approval, with 0 decisions for review")
+	assert.Contains(t, stdout, "  Artifact: "+filepath.Join(dir, "plan.md"))
+	assert.Contains(t, stdout, "  Summary (plan.md):")
+	assert.Contains(t, stdout, "  ┃ The plan summary.")
+	assert.Contains(t, stdout, "  Approach (plan.md):")
+	assert.Contains(t, stdout, "  ┃ The plan approach.")
+	assert.Contains(t, stdout, "  1) approve")
+	assert.NotContains(t, stdout, "\x1b")
 }
 
 // runPear runs pear with args, input on stdin, and returns what it wrote.
@@ -601,10 +653,11 @@ func TestRunFinalReviewWithUserCommits(t *testing.T) {
 			writeScript(filepath.Join(runTaskDir(root), "verify.md"), verifyGoWithCommit(runTaskID, 2, user[:7]))
 		fake := newFakePi(t, verify)
 
-		_, _, err := runPear(t, "2\n", "run", runTaskID, specPath)
+		_, stderr, err := runPear(t, "2\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Contains(t, stderr, "verify again")
 		require.Equal(t, 1, fake.sessionCount())
 		args := fake.args(1)
 		assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6"}, args[:4])
@@ -751,10 +804,11 @@ func TestRunSkipsVerification(t *testing.T) {
 			writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 1, 1))
 		fake := newFakePi(t, verify)
 
-		_, _, err := runPear(t, "q\n", "run", runTaskID, specPath, "--skip-verify")
+		_, stderr, err := runPear(t, "q\n", "run", runTaskID, specPath, "--skip-verify")
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Contains(t, stderr, "skip verification")
 		require.Equal(t, 1, fake.sessionCount())
 		assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6"}, fake.args(1)[:4])
 		assert.Equal(t, "/skill:pear-verify Task ID: task-one\n"+
@@ -777,10 +831,11 @@ func TestRunSkipsVerification(t *testing.T) {
 			writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 2, 1, 1))
 		fake := newFakePi(t, verify)
 
-		_, _, err := runPear(t, "4\nq\n", "run", runTaskID, specPath)
+		_, stderr, err := runPear(t, "4\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Contains(t, stderr, "skip verification")
 		require.Equal(t, 1, fake.sessionCount())
 		assert.Contains(t, fake.args(1)[4], "The user asks to skip verification. Reason: not given.")
 	})

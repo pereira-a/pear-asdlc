@@ -15,14 +15,17 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
 )
 
 // Session holds what pear gives to one pi process.
 type Session struct {
-	Dir     string // project root where pi starts
-	Model   string
-	Prompt  string
-	LogPath string // file for the event stream; empty writes no log
+	Dir      string // project root where pi starts
+	Model    string
+	Prompt   string
+	LogPath  string                  // file for the event stream; empty writes no log
+	Activity func(activity.Activity) // receives each activity; nil reports nothing
 }
 
 // Skills returns the skill names that pi lists in the project root.
@@ -85,7 +88,8 @@ func parseSkills(data []byte) ([]string, error) {
 }
 
 // Run runs one headless phase in JSON mode and returns the text of the last
-// assistant message. It fails when the stream does not settle with a stop.
+// assistant message, together with any error. It fails when the stream does
+// not settle with a stop.
 func Run(ctx context.Context, s Session) (string, error) {
 	var log io.Writer
 	if s.LogPath != "" {
@@ -96,7 +100,11 @@ func Run(ctx context.Context, s Session) (string, error) {
 		defer func() { _ = file.Close() }()
 		log = file
 	}
-	events := newStreamWriter(log)
+	var reader *activityReader
+	if s.Activity != nil {
+		reader = newActivityReader(s.Dir, s.Activity)
+	}
+	events := newStreamWriter(log, reader)
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
@@ -111,7 +119,7 @@ func Run(ctx context.Context, s Session) (string, error) {
 	}
 	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Run(); err != nil {
-		return "", commandError("pi", err, stderr.String())
+		return events.text, commandError("pi", err, stderr.String())
 	}
 	return events.result(stderr.String())
 }

@@ -11,14 +11,26 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/config"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
+
+// errStopped is returned when the task waits for the user.
+var errStopped = errors.New("stopped: the task waits for you")
+
+// shownError is an error that Fail has already printed.
+type shownError struct {
+	err error
+}
+
+func (e shownError) Error() string { return e.err.Error() }
+
+func (e shownError) Unwrap() error { return e.err }
 
 // Runner runs the phases of one task and stops at each gate.
 type Runner struct {
@@ -28,15 +40,37 @@ type Runner struct {
 	Spec       string // absolute path of the task spec, or ""
 	Config     config.Config
 	In         io.Reader
-	Out        io.Writer
-	Err        io.Writer
+	UI         *ui.Printer
 	From       artifact.Phase // phase of an interactive session before the loop
 	SkipVerify bool           // skip the next run of verify
 }
 
 // Run runs the phases until the task is done or a gate needs the user.
-// It returns nil only when the next action is ActionDone.
+// It prints the error it returns, except an error that Fail printed.
 func (r *Runner) Run(ctx context.Context) error {
+	err := r.run(ctx)
+	if err == nil {
+		return nil
+	}
+	var shown shownError
+	if errors.As(err, &shown) {
+		return err
+	}
+	if errors.Is(err, errStopped) {
+		if writeErr := r.UI.Stopped(err.Error()); writeErr != nil {
+			return writeErr
+		}
+		return err
+	}
+	if writeErr := r.UI.Failure(err.Error()); writeErr != nil {
+		return writeErr
+	}
+	return err
+}
+
+// run runs the phases until the task is done or a gate needs the user.
+// It returns nil only when the next action is ActionDone.
+func (r *Runner) run(ctx context.Context) error {
 	if err := r.checkSkills(ctx); err != nil {
 		return err
 	}
@@ -136,15 +170,17 @@ func (r *Runner) checkSkills(ctx context.Context) error {
 // runPhase runs one phase in a new headless pi session.
 func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeline.Action) error {
 	phase := action.Phase
-	if _, err := fmt.Fprintf(r.Err, "%s: %s\n", phase, action.Summary); err != nil {
-		return err
-	}
+	note := ""
 	if action.Retry {
+		note = "retry after NO_GO"
 		data, err := os.ReadFile(filepath.Join(r.Dir, "verify.md"))
 		if err != nil {
 			return fmt.Errorf("read verify.md: %w", err)
 		}
-		if _, err := fmt.Fprintln(r.Out, artifact.Section(data, "Findings")); err != nil {
+		if err := r.UI.Info("Findings (verify.md):"); err != nil {
+			return err
+		}
+		if err := r.UI.Agent(artifact.Section(data, "Findings")); err != nil {
 			return err
 		}
 	}
@@ -152,44 +188,70 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	if err != nil {
 		return err
 	}
-	if err := r.runHeadless(ctx, phase, prompt(in)); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(r.Err, "%s: done\n", phase)
-	return err
+	return r.runHeadless(ctx, phase, prompt(in), note)
 }
 
 // runHeadless runs one phase in a new headless pi session and checks its result.
-func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText string) error {
+func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note string) error {
 	before, err := readArtifact(r.Dir, phase)
 	if err != nil {
 		return err
 	}
-	text, err := pi.Run(ctx, pi.Session{
-		Dir:     r.Root,
-		Model:   r.Config.Model(phase),
-		Prompt:  promptText,
-		LogPath: r.logPath(phase),
-	})
+	logPath := r.logPath(phase)
+	ph, err := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
 	if err != nil {
 		return fmt.Errorf("%s: %w", phase, err)
 	}
+	defer ph.Stop()
+	text, runErr := pi.Run(ctx, pi.Session{
+		Dir:      r.Root,
+		Model:    r.Config.Model(phase),
+		Prompt:   promptText,
+		LogPath:  logPath,
+		Activity: ph.Activity,
+	})
+	ph.Stop()
+	if runErr != nil {
+		if failErr := ph.Fail(runErr.Error(), existingLogPath(logPath), text); failErr != nil {
+			return failErr
+		}
+		return shownError{fmt.Errorf("%s: %w", phase, runErr)}
+	}
+	if err := r.checkResult(ctx, phase, before); err != nil {
+		if failErr := ph.Fail(err.Error(), existingLogPath(logPath), text); failErr != nil {
+			return failErr
+		}
+		return shownError{err}
+	}
+	return ph.Done(text)
+}
+
+// checkResult checks that the phase changed its artifact and that the next
+// action is not the same phase.
+func (r *Runner) checkResult(ctx context.Context, phase artifact.Phase, before []byte) error {
 	after, err := readArtifact(r.Dir, phase)
 	if err != nil {
 		return err
 	}
 	if bytes.Equal(before, after) {
-		return fmt.Errorf("%s: pi did not change %s.md. Last message: %s", phase, phase, strings.TrimSpace(text))
+		return fmt.Errorf("%s: pi did not change %s.md", phase, phase)
 	}
 	_, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 	if err != nil {
 		return err
 	}
 	if status.Next.Kind == pipeline.ActionRun && status.Next.Phase == phase {
-		return fmt.Errorf("%s: the next action is still a run of pear-%s. Last message: %s",
-			phase, phase, strings.TrimSpace(text))
+		return fmt.Errorf("%s: the next action is still a run of pear-%s", phase, phase)
 	}
 	return nil
+}
+
+// existingLogPath returns path when the log file exists, otherwise empty.
+func existingLogPath(path string) string {
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return path
 }
 
 // promptInput builds the input of the prompt for a headless phase.

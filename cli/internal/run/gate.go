@@ -25,19 +25,19 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 	for {
 		lines := make([]string, 0, len(choices)+1)
 		for i, choice := range choices {
-			lines = append(lines, fmt.Sprintf("  %d) %s", i+1, choiceLabel(choice)))
+			lines = append(lines, fmt.Sprintf("%d) %s", i+1, choiceLabel(choice)))
 		}
-		lines = append(lines, "  q) quit")
-		if _, err := fmt.Fprintln(r.Out, strings.Join(lines, "\n")); err != nil {
+		lines = append(lines, "q) quit")
+		if err := r.UI.Info(lines...); err != nil {
 			return err
 		}
 		line, err := readLine(in)
 		if err != nil {
-			return errors.New("stopped: the task waits for you")
+			return errStopped
 		}
 		text := strings.TrimSpace(line)
 		if text == "q" {
-			return errors.New("stopped: the task waits for you")
+			return errStopped
 		}
 		n, convErr := strconv.Atoi(text)
 		if convErr != nil || n < 1 || n > len(choices) {
@@ -119,18 +119,11 @@ func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
 
 // runVerifyChoice runs a headless verify for the choices verify again and skip.
 func (r *Runner) runVerifyChoice(ctx context.Context, in promptInput) error {
-	line := "verify: verify again"
+	note := "verify again"
 	if in.SkipVerify {
-		line = "verify: skip verification"
+		note = "skip verification"
 	}
-	if _, err := fmt.Fprintln(r.Err, line); err != nil {
-		return err
-	}
-	if err := r.runHeadless(ctx, artifact.PhaseVerify, prompt(in)); err != nil {
-		return err
-	}
-	_, err := fmt.Fprintln(r.Err, "verify: done")
-	return err
+	return r.runHeadless(ctx, artifact.PhaseVerify, prompt(in), note)
 }
 
 // approve writes the plan approval when the next action did not change.
@@ -153,10 +146,14 @@ type gateSection struct {
 
 // showGate writes the summary, the reason, the path and the sections of the gate.
 func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeline.Action) error {
-	lines := []string{
-		action.Summary,
-		"Reason: " + action.Reason,
-		"Artifact: " + filepath.Join(r.Dir, string(action.Phase)+".md"),
+	if err := r.UI.NeedsUser(action.Summary); err != nil {
+		return err
+	}
+	if err := r.UI.Info(
+		"Reason: "+action.Reason,
+		"Artifact: "+filepath.Join(r.Dir, string(action.Phase)+".md"),
+	); err != nil {
+		return err
 	}
 	for _, s := range gateSections(action.Gate, action.Phase) {
 		data, err := os.ReadFile(filepath.Join(r.Dir, s.file))
@@ -164,7 +161,12 @@ func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeli
 			continue
 		}
 		if section := artifact.Section(data, s.heading); section != "" {
-			lines = append(lines, "", "## "+s.heading, "", section)
+			if err := r.UI.Info(fmt.Sprintf("%s (%s):", s.heading, s.file)); err != nil {
+				return err
+			}
+			if err := r.UI.Agent(section); err != nil {
+				return err
+			}
 		}
 	}
 	if action.Gate == pipeline.GateFinalReview {
@@ -172,10 +174,9 @@ func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeli
 		if err != nil {
 			return err
 		}
-		lines = append(lines, more...)
+		return r.UI.Info(more...)
 	}
-	_, err := fmt.Fprintln(r.Out, strings.Join(lines, "\n"))
-	return err
+	return nil
 }
 
 // gateSections returns the sections of artifacts that a gate shows.
@@ -229,7 +230,7 @@ func (r *Runner) commitLines(ctx context.Context, task artifact.Task) ([]string,
 		if c.Verified {
 			state = "verified"
 		}
-		lines = append(lines, fmt.Sprintf("  %s %-7s %s %s", shortHash(c.Hash), c.Author, state, c.Subject))
+		lines = append(lines, fmt.Sprintf("%s %-7s %s %s", shortHash(c.Hash), c.Author, state, c.Subject))
 	}
 	return lines, nil
 }

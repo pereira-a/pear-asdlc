@@ -30,10 +30,11 @@ type contentBlock struct {
 	Text string `json:"text"`
 }
 
-// streamWriter writes the event stream to a log and reads the events.
+// streamWriter writes the event stream to a log and reads the events and the activity.
 // It splits records only on LF and ignores a line that is not a JSON event.
 type streamWriter struct {
 	log          io.Writer
+	reader       *activityReader
 	buf          []byte
 	settled      bool
 	aborted      bool
@@ -43,9 +44,10 @@ type streamWriter struct {
 	text         string
 }
 
-// newStreamWriter returns a writer that copies the stream to log, when log is not nil.
-func newStreamWriter(log io.Writer) *streamWriter {
-	return &streamWriter{log: log}
+// newStreamWriter returns a writer that copies the stream to log, when log is not nil,
+// and reports activity to reader, when reader is not nil.
+func newStreamWriter(log io.Writer, reader *activityReader) *streamWriter {
+	return &streamWriter{log: log, reader: reader}
 }
 
 // Write writes p to the log and reads the complete records in p.
@@ -61,9 +63,12 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 		if i < 0 {
 			break
 		}
-		line := w.buf[:i]
+		line := bytes.TrimSuffix(w.buf[:i], []byte("\r"))
 		w.buf = w.buf[i+1:]
-		w.readRecord(bytes.TrimSuffix(line, []byte("\r")))
+		w.readRecord(line)
+		if w.reader != nil {
+			w.reader.read(line)
+		}
 	}
 	return len(p), nil
 }
@@ -106,17 +111,17 @@ func messageText(blocks []contentBlock) string {
 	return b.String()
 }
 
-// result returns the text of the last assistant message. It fails when the
-// stream did not settle with a stop.
+// result returns the text of the last assistant message, together with any
+// error. It fails when the stream did not settle with a stop.
 func (w *streamWriter) result(stderr string) (string, error) {
 	if !w.settled {
-		return "", errors.New("pi: the event stream has no agent_settled event")
+		return w.text, errors.New("pi: the event stream has no agent_settled event")
 	}
 	if w.aborted {
-		return "", errors.New("pi: agent_settled has aborted: true")
+		return w.text, errors.New("pi: agent_settled has aborted: true")
 	}
 	if !w.hasAssistant {
-		return "", errors.New("pi: the event stream has no assistant message")
+		return w.text, errors.New("pi: the event stream has no assistant message")
 	}
 	if w.stopReason != "stop" {
 		msg := fmt.Sprintf("pi: the assistant message has stopReason %q", w.stopReason)
@@ -126,7 +131,7 @@ func (w *streamWriter) result(stderr string) (string, error) {
 		if s := strings.TrimSpace(stderr); s != "" {
 			msg += "; stderr: " + s
 		}
-		return "", errors.New(msg)
+		return w.text, errors.New(msg)
 	}
 	return w.text, nil
 }

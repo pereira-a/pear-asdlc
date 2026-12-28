@@ -170,6 +170,23 @@ The first form starts or continues a task. With `--from`, `pear` opens an intera
 of that phase first: `ingest`, `research`, `plan` or `implement`. `--skip-verify` replaces the
 next run of verify with a skip.
 
+While a headless phase runs, `pear run` shows a live area with the phase, the elapsed time,
+the model and the last 10 lines of agent activity. The activity shows agent messages and
+tool calls, marks a failed tool call, and announces provider retries and context compaction.
+When the phase ends, the live area disappears and `pear` prints the result and its duration,
+then the complete final message of the agent.
+
+A failed phase prints the reason with a `✗ ` marker, the last activity lines and the path of
+the phase log. It also prints the complete final message of the agent.
+
+`pear` and agent text look different without color. `pear` uses `● ` for a running phase,
+`✓ ` for a finished phase, `✗ ` for a failure and `▶ ` for what needs the user. Agent text
+has the marker `  ┃ ` before each line. Other `pear` lines have a 2-space indent and no marker.
+
+When standard output or standard error is not a terminal, `pear run` uses plain lines only.
+It shows no live area, no color and no line that updates in place. The start, the result and
+the final message are plain lines.
+
 At each gate, `pear` shows the artifact and the choices, and reads a number from standard
 input. `q` stops `pear`. The exit code is 0 only when the task is done: quitting at a gate
 gives exit code 1 and the text `stopped: the task waits for you`.
