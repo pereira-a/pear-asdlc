@@ -23,6 +23,12 @@ The plan of the failed task has a broken section.
 
 A short approach for the failed task.
 
+## Decisions for review
+
+| ID | Decision | Proposal | Reason |
+|----|----------|----------|--------|
+| none | | | |
+
 ## Phases and steps
 
 ### P-1: Fix the parser
