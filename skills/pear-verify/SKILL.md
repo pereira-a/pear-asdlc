@@ -17,6 +17,7 @@ and nothing it should not. This phase judges. It does not fix.
 - A task ID with a completed `implement.md` in `.agents/work/<task-id>/`.
 - Optional: an explicit request from the user to skip verification,
   with an optional reason.
+- Optional: a statement from the user that they reviewed the branch.
 
 ## Output
 
@@ -65,7 +66,7 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
    - `ingest.md`: acceptance criteria (verbatim), their status, and scope
    - `research.md`: constraints (C-n)
    - `plan.md`: steps, test plan and "Do not change" items
-   - `implement.md`: branch, `base_commit`, step log, deviations
+   - `implement.md`: branch, `base_commit`, `commits`, step log, deviations
    - `AGENTS.md`: conventions and off-limits paths
 
    Record the plan and implement versions in the frontmatter.
@@ -91,7 +92,9 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
 
 6. **Check the plan.** Every step is done or has a recorded deviation.
    Every changed file is in the plan, or is marked "by feedback" or as
-   a deviation. No "Do not change" item and no off-limits path changed.
+   a deviation. After a user review, accept an unplanned file that no
+   commit in `commits` changed. Mark it "user review". No "Do not
+   change" item and no off-limits path changed.
 
 7. **Check the constraints.** For each C-n from research: `honored` or
    `violated`, with evidence.
@@ -114,8 +117,12 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
     - a constraint is violated
     - the gate fails, or differs from `implement.md`
     - a check was weakened
-    - a "Do not change" item or an off-limits path changed
+    - a "Do not change" item or an off-limits path changed, unless step 6
+      accepts the file (then it is a `note`)
     - a change outside the plan with no recorded reason
+
+    Without `commits`, the author is unknown. An unplanned change with
+    no recorded reason is then a blocker.
 
     Anything else is a `note`.
 

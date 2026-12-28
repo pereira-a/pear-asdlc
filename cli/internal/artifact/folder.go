@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 )
 
 // FindRoot returns the nearest folder, from start up, that contains .git as a folder or a file.
@@ -23,6 +24,19 @@ func FindRoot(start string) (string, error) {
 		}
 		dir = parent
 	}
+}
+
+// CreateTaskDir creates the folder of a task under root and returns its path.
+// It rejects a task ID that does not match the allowed form.
+func CreateTaskDir(root, taskID string) (string, error) {
+	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`).MatchString(taskID) {
+		return "", fmt.Errorf("invalid task ID %q", taskID)
+	}
+	dir := filepath.Join(root, ".agents", "work", taskID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create task folder %s: %w", dir, err)
+	}
+	return dir, nil
 }
 
 // TaskDir returns the folder of a task under root.

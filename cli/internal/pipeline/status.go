@@ -39,6 +39,8 @@ type PhaseStatus struct {
 type Action struct {
 	Kind    ActionKind
 	Phase   artifact.Phase
+	Gate    GateKind // set when Kind is ActionAsk
+	Retry   bool     // true for the run of implement after a NO_GO
 	Summary string
 	Reason  string
 }

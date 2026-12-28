@@ -9,8 +9,8 @@ plan and the pull request.
 
 > **Status: 1.0.** Skills and templates only. Each phase runs by hand, and feedback goes through
 > the chat with the agent. `pear`, the command-line tool that will run the phases, is in
-> development in [`cli/`](cli/). For now it can only show the status of a task with
-> `pear status <task-id>`. See [Roadmap](#roadmap).
+> development in [`cli/`](cli/). It can show the status of a task with `pear status <task-id>`,
+> and run the phases with pi with `pear run`. See [Roadmap](#roadmap).
 
 ## Why
 
@@ -122,11 +122,12 @@ tracker and git host.
 In 1.0 you are the orchestrator. Run each phase yourself, read its artifact, and give feedback
 in the chat.
 
-1. **Ingest.** Ask your agent to run `pear-ingest` with a task ID (`PROJ-123`, `#42`) or a
-   spec file. If it blocks, answer the questions in the chat and run it again.
+1. **Ingest.** Ask your agent to run `pear-ingest` with a task ID and a spec file. If it
+   blocks, answer the questions in the chat and run it again.
 2. **Research.** Run `pear-research` for the task.
 3. **Plan.** Run `pear-plan`. Read `plan.md`. Give feedback in the chat until you are happy,
-   then say "approved".
+   then approve the plan in `pear` at the plan gate, or set `review: approved` in `plan.md`
+   by hand.
 4. **Implement.** Run `pear-implement`. It works test-first, commits after each phase and runs
    the gate. If it stops, it says why and what it needs.
 5. **Verify.** Start a **new session** and run `pear-verify`. The verifier must not see the
@@ -149,13 +150,42 @@ Some habits that help:
 ## The pear CLI
 
 `pear` is the command-line tool that will run the phases in order and stop when a gate needs
-you. It is in development: for now it can only show the status of a task. The code is in
-[`cli/`](cli/).
+you. It is in development: `pear run` runs the phases with [pi](https://pi.dev) and `pear
+status` shows the state of a task. The code is in [`cli/`](cli/).
 
 Show the state of a task, the next action and the reason:
 
 ```bash
 pear status <task-id>
+```
+
+Run the phases of a task. Each phase runs in a new pi session, and `pear` stops at each gate:
+
+```bash
+pear run <task-id> <spec-link>
+pear run <task-id> [<spec-link>] --from <phase>
+```
+
+The first form starts or continues a task. With `--from`, `pear` opens an interactive session
+of that phase first: `ingest`, `research`, `plan` or `implement`. `--skip-verify` replaces the
+next run of verify with a skip.
+
+At each gate, `pear` shows the artifact and the choices, and reads a number from standard
+input. `q` stops `pear`. The exit code is 0 only when the task is done: quitting at a gate
+gives exit code 1 and the text `stopped: the task waits for you`.
+
+Put an optional `pear.yaml` in your project root to choose the harness and the model of each
+phase. A missing key keeps its default:
+
+```yaml
+harness: pi
+models:
+  ingest: deepseek/deepseek-flash
+  research: deepseek/deepseek-flash
+  plan: anthropic/claude-opus-5-6
+  implement: deepseek/deepseek-flash
+  verify: anthropic/claude-opus-5-6
+  pr: deepseek/deepseek-flash
 ```
 
 You need:

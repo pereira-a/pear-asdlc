@@ -65,3 +65,52 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	require.NoError(t, err, "git %v: %s", args, out)
 	return strings.TrimSpace(string(out))
 }
+
+func TestCommits(t *testing.T) {
+	t.Run("two commits in order", func(t *testing.T) {
+		dir := initRepo(t)
+		base := runGit(t, dir, "rev-parse", "HEAD")
+		branch := runGit(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+		second := commitFile(t, dir, "second")
+		third := commitFile(t, dir, "third")
+
+		got, err := git.Commits(context.Background(), dir, base, branch)
+
+		require.NoError(t, err)
+		assert.Equal(t, []git.Commit{
+			{Hash: second, Subject: "second"},
+			{Hash: third, Subject: "third"},
+		}, got)
+	})
+
+	t.Run("empty range", func(t *testing.T) {
+		dir := initRepo(t)
+		head := runGit(t, dir, "rev-parse", "HEAD")
+		branch := runGit(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+
+		got, err := git.Commits(context.Background(), dir, head, branch)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("unknown commit", func(t *testing.T) {
+		dir := initRepo(t)
+		branch := runGit(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+
+		_, err := git.Commits(context.Background(), dir, "deadbeef", branch)
+
+		require.Error(t, err)
+	})
+}
+
+// commitFile writes content to file.txt, commits it and returns the new hash.
+func commitFile(t *testing.T, dir, content string) string {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "file.txt"), []byte(content+"\n"), 0o644))
+	runGit(t, dir, "add", "file.txt")
+	runGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", content)
+	return runGit(t, dir, "rev-parse", "HEAD")
+}
