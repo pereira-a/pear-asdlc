@@ -118,7 +118,7 @@ func renderProse(text string, agent bool, contentWidth int) []string {
 	for _, block := range blocks {
 		isList := block.Kind == markdown.KindListItem ||
 			(block.Kind == markdown.KindTable && len(block.Rows) > 0)
-		if !first && !(prevList && isList) {
+		if !first && (!prevList || !isList) {
 			lines = append(lines, strings.TrimRight(base, " "))
 		}
 		switch block.Kind {

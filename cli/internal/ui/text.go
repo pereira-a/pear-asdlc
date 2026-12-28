@@ -72,8 +72,6 @@ func wrapWords(text string, width int) []string {
 			}
 			if cur != "" {
 				out = append(out, cur)
-				cur = ""
-				curWidth = 0
 			}
 			if wordWidth <= width {
 				cur = word

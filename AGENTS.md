@@ -71,9 +71,35 @@ Documentation:
 - **ADRs:** `docs/adr/`, in MADR 4.0 format. None yet
 - **Key boundaries:** skills hold the reasoning. `pear` holds the order, the state and the
   gates. `pear` never needs a skill to decide what comes next
-- **Contracts that must stay compatible:** the frontmatter of the artifacts, defined in
-  `skills/*/assets/`. `pear` reads it. A change to a field changes the skills and `cli/`
+- **Contracts that must stay compatible:** the frontmatter of the artifacts, and the sections
+  and columns in the table below. Both are defined in `skills/*/assets/`. `pear` reads them.
+  A change to a field, a section heading, a column or a value changes the skills and `cli/`
   together
+
+`pear` ignores extra columns, and extra text or tables in a section. These rules also apply:
+
+- A value can have a remark after it, for example `no, resolved` or `note (was blocker)`.
+- A question with the remark `resolved` in `Blocking` is not open.
+- A decision is made when its ID ends with `(decided)` or its proposal starts with `Decided:`.
+  `decisions_for_review` counts only the other decisions.
+- A section without items has the text `None.` or a row with `none`.
+- A phase in `plan.md` has the heading `### P-<number>: <goal>` or `### P-<number> (v<n>): <goal>`.
+- A `|` in a cell is in a code span or has a backslash before it.
+
+| Section | File | Columns | Values |
+|---------|------|---------|--------|
+| `Dependencies and blockers` | `ingest.md` | `ID`, `Depends on`, `Status`, `Blocking` | `Blocking`: `yes`, `no` |
+| `Open questions` | `ingest.md`, `research.md` | `ID`, `Question`, `Blocking`, `Who can answer` | `Blocking`: `yes`, `no` |
+| `Assumptions` | `ingest.md` | `ID`, `Assumption`, `Risk if wrong` | free text |
+| `Assumptions check` | `research.md` | `Ingest ID`, `Status`, `Evidence` | `Status`: `confirmed`, `contradicted`, `unverified` |
+| `Decisions for review` | `plan.md` | `ID`, `Decision`, `Proposal`, `Reason` | free text |
+| `Phases and steps` | `plan.md` | `Step`, `Instruction` | free text |
+| `Not planned` | `plan.md` | `Item`, `Reason` | free text |
+| `Phase verification` | `implement.md` | `Phase`, `Command`, `Result` | free text |
+| `Gate` | `implement.md` | `Check`, `Command`, `Exit code`, `Result` | free text |
+| `Deviations` | `implement.md` | `ID`, `Step`, `What happened`, `Needed` | free text |
+| `Acceptance criteria` | `verify.md` | `AC`, `Verdict`, `Notes` | `Verdict`: `met`, `partial`, `not met`, `gone`, `not gone` |
+| `Findings` | `verify.md` | `ID`, `Severity`, `Finding`, `Evidence`, `Returns to` | `Severity`: `blocker`, `note` |
 
 ## Off-limits paths
 
