@@ -15,6 +15,7 @@ import (
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/config"
+	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
@@ -173,14 +174,11 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	note := ""
 	if action.Retry {
 		note = "retry after NO_GO"
-		data, err := os.ReadFile(filepath.Join(r.Dir, "verify.md"))
+		docs, err := artifact.ReadDocuments(r.Dir)
 		if err != nil {
-			return fmt.Errorf("read verify.md: %w", err)
-		}
-		if err := r.UI.Info("Findings (verify.md):"); err != nil {
 			return err
 		}
-		if err := r.UI.Agent(artifact.Section(data, "Findings")); err != nil {
+		if err := r.UI.View(gateview.Retry(docs)); err != nil {
 			return err
 		}
 	}

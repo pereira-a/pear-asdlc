@@ -187,9 +187,20 @@ When standard output or standard error is not a terminal, `pear run` uses plain 
 It shows no live area, no color and no line that updates in place. The start, the result and
 the final message are plain lines.
 
-At each gate, `pear` shows the artifact and the choices, and reads a number from standard
-input. `q` stops `pear`. The exit code is 0 only when the task is done: quitting at a gate
-gives exit code 1 and the text `stopped: the task waits for you`.
+At each gate, `pear` reads the tables of the artifact as items and shows a view instead of
+raw Markdown. What needs you comes first, and what helps you decide comes after it. Each item
+shows its ID, such as `Q-1` or `DR-3`. Empty sections and rows with `none` are not shown. If
+`pear` cannot read a section, it shows the problem and the original text of that section. If a
+count in the frontmatter does not match the items, `pear` shows a warning with the file and
+the field. The choices are the last lines, and `pear` reads a number from standard input. `q`
+stops `pear`. The exit code is 0 only when the task is done: quitting at a gate gives exit code
+1 and the text `stopped: the task waits for you`.
+
+In a terminal, titles that need you are bold, underlined and yellow. Other titles are bold and
+cyan. Item IDs are bold, field labels are faint, and warnings are bold and yellow. In plain
+mode, `pear` shows no styles. For an open decision, `pear` puts the label `Proposal` or
+`Reason` on its own line, with the text below it. Other fields stay on one line with their
+label.
 
 Put an optional `pear.yaml` in your project root to choose the harness and the model of each
 phase. A missing key keeps its default:

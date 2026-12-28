@@ -16,6 +16,12 @@ const (
 	colorYellow  = "\x1b[33m"
 	colorMagenta = "\x1b[35m"
 
+	styleNeedsTitle = "\x1b[1;4;33m"
+	styleMoreTitle  = "\x1b[1;36m"
+	styleWarning    = "\x1b[1;33m"
+	styleBold       = "\x1b[1m"
+	styleLabel      = "\x1b[2m"
+
 	runMarker     = "● "
 	doneMarker    = "✓ "
 	failureMarker = "✗ "

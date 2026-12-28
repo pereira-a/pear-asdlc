@@ -84,7 +84,7 @@ format (check only), lint and all tests. Every gate command must exit 0.
 - **Scope:** build for this pipeline. Do not add options, plugins or abstractions for other
   pipelines until a task asks for them.
 - **Contracts that must stay compatible:** the artifact frontmatter in `../skills/*/assets/`,
-  and the `--json` output
+  and sections, see `../AGENTS.md`, and the `--json` output
 
 ## Off-limits paths
 
