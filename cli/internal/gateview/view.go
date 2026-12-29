@@ -8,7 +8,7 @@ import (
 
 // View is what one gate shows.
 type View struct {
-	Title    string   // first line of a pear show view
+	Title    string // first line of a pear show view
 	Summary  string
 	Reason   string
 	Warnings []string // count problems

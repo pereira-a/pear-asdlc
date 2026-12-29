@@ -150,14 +150,40 @@ Some habits that help:
 ## The pear CLI
 
 `pear` is the command-line tool that will run the phases in order and stop when a gate needs
-you. It is in development: `pear run` runs the phases with [pi](https://pi.dev) and `pear
-status` shows the state of a task. The code is in [`cli/`](cli/).
+you. It is in development: `pear run` runs the phases with [pi](https://pi.dev), `pear
+status` shows the state of a task and `pear show` shows the result of one phase. The code is in
+[`cli/`](cli/).
 
 Show the state of a task, the next action and the reason:
 
 ```bash
 pear status <task-id>
 ```
+
+Show the result of one phase of a task:
+
+```bash
+pear show <task-id> <phase>
+pear show <task-id> <phase> --full
+pear show <task-id> <phase> --open-artifact
+```
+
+`<phase>` is one of `ingest`, `research`, `plan`, `implement`, `verify` or `pr`. `pear show`
+prints the title, the frontmatter fields and the sections that matter for that phase. The
+`Result` group has the fields that matter for the phase. The `Details` group has the other
+frontmatter fields in file order. `pear show` shows a warning with the reason when the phase is
+out of date. It starts no agent and changes nothing on disk.
+
+`--full` shows the complete artifact. It shows all fields, headings, text, code and table
+cells. It does not show Markdown markers, YAML comments, code fence languages or the column
+names of a table without rows. `--open-artifact` opens the artifact in your editor. `--full`
+and `--open-artifact` cannot be used together. `pear show` does not compare the task spec with
+`spec.md`. Only `pear run` does this check.
+
+The editor is `nvim` when it exists in `PATH`. Otherwise `pear` uses `$VISUAL`, then
+`$EDITOR`. `pear` divides the value of a variable at spaces. Quotes have no special meaning.
+If the program does not exist, `pear` tries the next editor. If no editor is available, `pear`
+tells you what to set.
 
 Run the phases of a task. Each phase run starts a new pi session, and `pear` stops at each
 gate:
@@ -193,9 +219,11 @@ raw Markdown. What needs you comes first, and what helps you decide comes after 
 shows its ID, such as `Q-1` or `DR-3`. Empty sections and rows with `none` are not shown. If
 `pear` cannot read a section, it shows the problem and the original text of that section. If a
 count in the frontmatter does not match the items, `pear` shows a warning with the file and
-the field. The choices are the last lines, and `pear` reads a number from standard input. `q`
-stops `pear`. The exit code is 0 only when the task is done: quitting at a gate gives exit code
-1 and the text `stopped: the task waits for you`.
+the field. The choices are the last lines, and `pear` reads a number from standard input. `o`
+opens the artifact of the gate in your editor and shows the gate again when the editor closes.
+If the editor fails, `pear` prints the error and shows the gate again. `q` stops `pear`. The
+exit code is 0 only when the task is done: quitting at a gate gives exit code 1 and the text
+`stopped: the task waits for you`.
 
 At a feedback prompt, Enter sends, Shift+Enter adds a line and Ctrl+D cancels. `pear` shows
 these keys while you write. The arrow keys, Home and End move the cursor. Ctrl+C stops `pear`.

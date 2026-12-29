@@ -18,10 +18,10 @@ import (
 func TestShowPrintsEachPhase(t *testing.T) {
 	setupShowTaskRepo(t)
 	phases := []struct {
-		phase  artifact.Phase
-		field  string
-		value  string
-		group  string
+		phase artifact.Phase
+		field string
+		value string
+		group string
 	}{
 		{artifact.PhaseIngest, "blocking_questions", "0", "Acceptance criteria"},
 		{artifact.PhaseResearch, "contradicted_assumptions", "0", "Constraints"},
@@ -114,10 +114,10 @@ func TestShowReportsOutOfDatePhase(t *testing.T) {
 
 func TestShowReportsProblem(t *testing.T) {
 	cases := []struct {
-		name   string
-		setup  func(t *testing.T)
-		args   []string
-		wants  []string
+		name  string
+		setup func(t *testing.T)
+		args  []string
+		wants []string
 	}{
 		{
 			name: "missing artifact",
