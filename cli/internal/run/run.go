@@ -42,7 +42,7 @@ type Runner struct {
 	Config     config.Config
 	In         io.Reader
 	UI         *ui.Printer
-	From       artifact.Phase // phase of an interactive session before the loop
+	From       artifact.Phase // phase that gets feedback before the loop
 	SkipVerify bool           // skip the next run of verify
 }
 
@@ -77,7 +77,7 @@ func (r *Runner) run(ctx context.Context) error {
 	}
 	in := bufio.NewReader(r.In)
 	if r.From != "" {
-		if err := r.openFrom(ctx); err != nil {
+		if err := r.feedbackFrom(ctx, in); err != nil {
 			return err
 		}
 	}
@@ -111,43 +111,6 @@ func (r *Runner) run(ctx context.Context) error {
 			return fmt.Errorf("unknown action kind %q", status.Next.Kind)
 		}
 	}
-}
-
-// openFrom opens an interactive session of the From phase before the loop.
-// The artifact of the phase must exist and must change in the session.
-func (r *Runner) openFrom(ctx context.Context) error {
-	phase := r.From
-	switch phase {
-	case artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan, artifact.PhaseImplement:
-	default:
-		return fmt.Errorf("--from: unknown phase %q, want ingest, research, plan or implement", phase)
-	}
-	before, err := readArtifact(r.Dir, phase)
-	if err != nil {
-		return err
-	}
-	if before == nil {
-		return fmt.Errorf("--from %s: %s.md does not exist", phase, phase)
-	}
-	task, _, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
-	if err != nil {
-		return err
-	}
-	in, err := r.feedbackInput(ctx, task, phase)
-	if err != nil {
-		return err
-	}
-	if err := pi.Open(ctx, pi.Session{Dir: r.Root, Model: r.Config.Model(phase), Prompt: prompt(in)}); err != nil {
-		return fmt.Errorf("%s: %w", phase, err)
-	}
-	after, err := readArtifact(r.Dir, phase)
-	if err != nil {
-		return err
-	}
-	if bytes.Equal(before, after) {
-		return fmt.Errorf("%s: pi did not change %s.md in the --from session", phase, phase)
-	}
-	return nil
 }
 
 // checkSkills stops when pi does not list all six skills.
@@ -269,21 +232,6 @@ func (r *Runner) promptInput(ctx context.Context, task artifact.Task, action pip
 	return in, nil
 }
 
-// feedbackInput builds the input of the prompt for an interactive feedback session.
-func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase artifact.Phase) (promptInput, error) {
-	in := promptInput{TaskID: r.TaskID, Phase: phase, Feedback: true}
-	if phase == artifact.PhaseIngest {
-		in.SpecPath = r.Spec
-	}
-	if task.Verify != nil && task.Verify.Verdict == artifact.VerdictNoGo {
-		in.Retry = true
-	}
-	if err := r.addUserCommits(ctx, task, &in); err != nil {
-		return promptInput{}, err
-	}
-	return in, nil
-}
-
 // addUserCommits sets UserCommits for the plan and implement phases when the
 // branch contains commits that are not agent commits.
 func (r *Runner) addUserCommits(ctx context.Context, task artifact.Task, in *promptInput) error {
@@ -333,6 +281,6 @@ func readArtifact(dir string, phase artifact.Phase) ([]byte, error) {
 
 // logPath returns the path of the event log of a phase.
 func (r *Runner) logPath(phase artifact.Phase) string {
-	name := fmt.Sprintf("%s-%s.jsonl", phase, time.Now().UTC().Format("20060102T150405Z"))
+	name := fmt.Sprintf("%s-%s.jsonl", phase, time.Now().UTC().Format("20060102T150405.000Z"))
 	return filepath.Join(r.Dir, "logs", name)
 }

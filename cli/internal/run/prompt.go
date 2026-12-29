@@ -13,18 +13,26 @@ type promptInput struct {
 	Phase       artifact.Phase
 	SpecPath    string // absolute path of the task spec, for ingest
 	Headless    bool
-	Feedback    bool
-	Retry       bool // the run of implement after a NO_GO, or a feedback session after a NO_GO
-	UserCommits bool // the branch can contain commits that implement.md does not name
-	VerifyAgain bool // the choice verify again
-	SkipVerify  bool // the choice skip verification
-	PR          bool // the choice pull request
-	Unverified  bool // GO verdict with commits without verification
+	Feedback    string   // text of the user
+	Continue    bool     // the prompt goes to a session that exists
+	Changed     []string // task files that changed after the session last ran
+	Branch      string
+	BranchTip   string // full hash of the branch tip
+	Retry       bool   // the run of implement after a NO_GO, or a feedback session after a NO_GO
+	UserCommits bool   // the branch can contain commits that implement.md does not name
+	VerifyAgain bool   // the choice verify again
+	SkipVerify  bool   // the choice skip verification
+	PR          bool   // the choice pull request
+	Unverified  bool   // GO verdict with commits without verification
 }
 
 // prompt returns the prompt of a pi session.
 func prompt(in promptInput) string {
-	lines := []string{fmt.Sprintf("/skill:pear-%s Task ID: %s", in.Phase, in.TaskID)}
+	first := fmt.Sprintf("/skill:pear-%s Task ID: %s", in.Phase, in.TaskID)
+	if in.Continue {
+		first = fmt.Sprintf("The user gives feedback on your work in this session. Phase: pear-%s. Task ID: %s", in.Phase, in.TaskID)
+	}
+	lines := []string{first}
 	if in.Phase == artifact.PhaseIngest && in.SpecPath != "" {
 		lines = append(lines, "Task spec: "+in.SpecPath)
 	}
@@ -34,14 +42,30 @@ func prompt(in promptInput) string {
 	if in.Phase == artifact.PhasePlan {
 		lines = append(lines, "The user approves the plan in pear, not in this session.")
 	}
-	if in.Feedback {
-		lines = append(lines, "The user gives feedback in this session. Wait for it before you change a file.")
-	}
 	if in.Retry {
 		lines = append(lines, fmt.Sprintf("The blockers in the Findings section of .agents/work/%s/verify.md are feedback.", in.TaskID))
 	}
 	if (in.Phase == artifact.PhasePlan || in.Phase == artifact.PhaseImplement) && in.UserCommits {
 		lines = append(lines, `The branch can contain commits that implement.md does not name. Keep them, and mark their files as "by feedback".`)
+	}
+	if in.Feedback != "" {
+		if in.Continue && len(in.Changed) > 0 {
+			lines = append(lines, fmt.Sprintf("These files in .agents/work/%s/ changed after this session last ran: %s. Read them again before you use them.", in.TaskID, strings.Join(in.Changed, ", ")))
+		}
+		if in.Continue && in.BranchTip != "" {
+			tip := in.BranchTip
+			if len(tip) > 7 {
+				tip = tip[:7]
+			}
+			lines = append(lines, fmt.Sprintf("The branch %s is at %s. It can have changed after this session last ran.", in.Branch, tip))
+		}
+		lines = append(lines,
+			fmt.Sprintf("Apply the feedback as a re-run of pear-%s. If it only asks a question, answer in your final message and change no file.", in.Phase),
+			"The feedback of the user is the text between the two feedback tags.",
+			"<feedback>",
+			in.Feedback,
+			"</feedback>",
+		)
 	}
 	if in.VerifyAgain {
 		lines = append(lines, "The user reviewed the branch. The commits that are not in the field commits of implement.md are from the user.")

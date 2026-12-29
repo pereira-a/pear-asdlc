@@ -21,11 +21,12 @@ import (
 
 // Session holds what pear gives to one pi process.
 type Session struct {
-	Dir      string // project root where pi starts
-	Model    string
-	Prompt   string
-	LogPath  string                  // file for the event stream; empty writes no log
-	Activity func(activity.Activity) // receives each activity; nil reports nothing
+	Dir       string // project root where pi starts
+	Model     string
+	SessionID string // ID of the session to continue; empty starts a new session
+	Prompt    string
+	LogPath   string                  // file for the event stream; empty writes no log
+	Activity  func(activity.Activity) // receives each activity; nil reports nothing
 }
 
 // Skills returns the skill names that pi lists in the project root.
@@ -109,7 +110,7 @@ func Run(ctx context.Context, s Session) (string, error) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	cmd := exec.CommandContext(ctx, "pi", "--mode", "json", "--model", s.Model, s.Prompt)
+	cmd := exec.CommandContext(ctx, "pi", runArgs(s)...)
 	cmd.Dir = s.Dir
 	cmd.Stdout = events
 	var stderr strings.Builder
@@ -118,10 +119,32 @@ func Run(ctx context.Context, s Session) (string, error) {
 		return cmd.Process.Signal(syscall.SIGTERM)
 	}
 	cmd.WaitDelay = 10 * time.Second
-	if err := cmd.Run(); err != nil {
-		return events.text, commandError("pi", err, stderr.String())
+	runErr := cmd.Run()
+	if s.SessionID != "" && events.sessionID == "" && sessionMissing(stderr.String()) {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return events.text, fmt.Errorf("%w: %s", ErrSessionNotFound, msg)
+		}
+		return events.text, ErrSessionNotFound
+	}
+	if runErr != nil {
+		return events.text, commandError("pi", runErr, stderr.String())
 	}
 	return events.result(stderr.String())
+}
+
+// runArgs returns the arguments of a headless pi session.
+func runArgs(s Session) []string {
+	args := []string{"--mode", "json", "--model", s.Model}
+	if s.SessionID != "" {
+		args = append(args, "--session", s.SessionID)
+	}
+	return append(args, s.Prompt)
+}
+
+// sessionMissing reports whether the stderr text says that pi cannot find the session.
+func sessionMissing(stderr string) bool {
+	return strings.Contains(stderr, "No session found matching") ||
+		strings.Contains(stderr, "Session found in different project")
 }
 
 // Open runs pi in an interactive session in the project root and waits for it to exit.

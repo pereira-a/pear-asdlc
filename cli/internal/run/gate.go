@@ -42,7 +42,7 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 		if convErr != nil || n < 1 || n > len(choices) {
 			continue
 		}
-		return r.applyChoice(ctx, task, action, choices[n-1])
+		return r.applyChoice(ctx, in, task, action, choices[n-1])
 	}
 }
 
@@ -65,12 +65,13 @@ func choiceLabel(choice pipeline.Choice) string {
 }
 
 // applyChoice does the choice of the user.
-func (r *Runner) applyChoice(ctx context.Context, task artifact.Task, action pipeline.Action, choice pipeline.Choice) error {
+func (r *Runner) applyChoice(ctx context.Context, in *bufio.Reader, task artifact.Task, action pipeline.Action, choice pipeline.Choice) error {
 	switch choice.Kind {
 	case pipeline.ChoiceApprove:
 		return r.approve(ctx, action)
 	case pipeline.ChoiceFeedback:
-		return r.openFeedback(ctx, task, choice.Phase)
+		_, err := r.giveFeedback(ctx, in, task, choice.Phase)
+		return err
 	case pipeline.ChoicePR:
 		return r.openPR(ctx, task)
 	case pipeline.ChoiceVerify:
@@ -84,18 +85,6 @@ func (r *Runner) applyChoice(ctx context.Context, task artifact.Task, action pip
 	default:
 		return fmt.Errorf("unknown choice %q", choice.Kind)
 	}
-}
-
-// openFeedback opens an interactive session for a phase with user feedback.
-func (r *Runner) openFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase) error {
-	in, err := r.feedbackInput(ctx, task, phase)
-	if err != nil {
-		return err
-	}
-	if err := pi.Open(ctx, pi.Session{Dir: r.Root, Model: r.Config.Model(phase), Prompt: prompt(in)}); err != nil {
-		return fmt.Errorf("%s: %w", phase, err)
-	}
-	return nil
 }
 
 // openPR opens an interactive session for the pr phase.

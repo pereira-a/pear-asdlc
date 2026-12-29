@@ -67,6 +67,81 @@ func TestSetReview(t *testing.T) {
 	})
 }
 
+func TestRejectApproval(t *testing.T) {
+	t.Run("changed approved plan becomes pending", func(t *testing.T) {
+		dir := writePlan(t, "---\n"+
+			"task_id: plan-task\n"+
+			"phase: plan\n"+
+			"version: 2\n"+
+			"review: approved\n"+
+			"---\n")
+		before := []byte("---\n" +
+			"task_id: plan-task\n" +
+			"phase: plan\n" +
+			"version: 1\n" +
+			"review: pending\n" +
+			"---\n")
+
+		rejected, err := artifact.RejectApproval(dir, before)
+
+		require.NoError(t, err)
+		assert.True(t, rejected)
+		got, readErr := os.ReadFile(filepath.Join(dir, "plan.md"))
+		require.NoError(t, readErr)
+		assert.Contains(t, string(got), "\nreview: pending\n")
+		assert.NotContains(t, string(got), "review: approved")
+	})
+
+	t.Run("same bytes", func(t *testing.T) {
+		content := "---\n" +
+			"task_id: plan-task\n" +
+			"phase: plan\n" +
+			"version: 2\n" +
+			"review: approved\n" +
+			"---\n"
+		dir := writePlan(t, content)
+
+		rejected, err := artifact.RejectApproval(dir, []byte(content))
+
+		require.NoError(t, err)
+		assert.False(t, rejected)
+		got, readErr := os.ReadFile(filepath.Join(dir, "plan.md"))
+		require.NoError(t, readErr)
+		assert.Equal(t, content, string(got))
+	})
+
+	t.Run("changed pending plan", func(t *testing.T) {
+		content := "---\n" +
+			"task_id: plan-task\n" +
+			"phase: plan\n" +
+			"version: 2\n" +
+			"review: pending\n" +
+			"---\n"
+		dir := writePlan(t, content)
+		before := []byte("---\n" +
+			"task_id: plan-task\n" +
+			"phase: plan\n" +
+			"version: 1\n" +
+			"review: pending\n" +
+			"---\n")
+
+		rejected, err := artifact.RejectApproval(dir, before)
+
+		require.NoError(t, err)
+		assert.False(t, rejected)
+		got, readErr := os.ReadFile(filepath.Join(dir, "plan.md"))
+		require.NoError(t, readErr)
+		assert.Equal(t, content, string(got))
+	})
+
+	t.Run("missing file", func(t *testing.T) {
+		rejected, err := artifact.RejectApproval(t.TempDir(), []byte("---\n---\n"))
+
+		require.NoError(t, err)
+		assert.False(t, rejected)
+	})
+}
+
 func writePlan(t *testing.T, content string) string {
 	t.Helper()
 

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,6 +25,14 @@ const (
 	settledEvents = `cat <<'EVENTS'
 {"type":"agent_start"}
 {"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}
+{"type":"agent_settled","aborted":false}
+EVENTS
+`
+
+	// failedEvents is the output of a session that ended with an error stop.
+	failedEvents = `cat <<'EVENTS'
+{"type":"agent_start"}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"partial"}],"stopReason":"error","errorMessage":"model failed"}}
 {"type":"agent_settled","aborted":false}
 EVENTS
 `
@@ -458,6 +467,16 @@ func writeArtifact(t *testing.T, path, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 }
 
+// writeSessionLog writes a phase log with a session header and sets its modification time.
+func writeSessionLog(t *testing.T, path, id string, mtime time.Time) {
+	t.Helper()
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	content := fmt.Sprintf("{\"type\":\"session\",\"version\":3,\"id\":%q,\"cwd\":\"/tmp\"}\n", id)
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+	require.NoError(t, os.Chtimes(path, mtime, mtime))
+}
+
 // writeScript gives shell commands that write content to path.
 func writeScript(path, content string) string {
 	return fmt.Sprintf("mkdir -p %q\ncat > %q <<'EOF'\n%sEOF\n", filepath.Dir(path), path, content)
@@ -688,22 +707,362 @@ func TestRunFeedbackShowsGateAgain(t *testing.T) {
 	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
 
-	feedback := writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
-	fake := newFakePi(t, feedback)
+	first := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+	second := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 3, 1))
+	fake := newFakePi(t, first, second)
 
-	stdout, _, err := runPear(t, "2\nq\n", "run", runTaskID, specPath)
+	stdout, _, err := runPear(t, "2\nfirst feedback\n2\nsecond feedback\nq\n", "run", runTaskID, specPath)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopped: the task waits for you")
+	require.Equal(t, 2, fake.sessionCount())
+	for _, session := range []int{1, 2} {
+		args := fake.args(session)
+		require.GreaterOrEqual(t, len(args), 7)
+		assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6", "--session", "s-plan"}, args[:6])
+	}
+	want := "The user gives feedback on your work in this session. Phase: pear-plan. Task ID: task-one\n" +
+		"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n" +
+		"The user approves the plan in pear, not in this session.\n" +
+		"Apply the feedback as a re-run of pear-plan. If it only asks a question, answer in your final message and change no file.\n" +
+		"The feedback of the user is the text between the two feedback tags.\n" +
+		"<feedback>\nfirst feedback\n</feedback>\n"
+	assert.Equal(t, want, fake.args(1)[6])
+	assert.Contains(t, fake.args(2)[6], "second feedback")
+	assert.Equal(t, 2, strings.Count(stdout, "  ┃ done"))
+	assert.Equal(t, 3, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+}
+
+func TestRunFeedbackAnswersQuestions(t *testing.T) {
+	t.Run("answer clears the gate", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestBlocked(runTaskID))
+		writeSessionLog(t, filepath.Join(dir, "logs", "ingest-20261228T150000Z.jsonl"), "s-ingest", time.Now().Add(time.Hour))
+		answer := settledEvents + writeScript(filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 2))
+		research := settledEvents + writeScript(filepath.Join(dir, "research.md"), researchDone(runTaskID, 2))
+		plan := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 2))
+		fake := newFakePi(t, answer, research, plan)
+
+		stdout, _, err := runPear(t, "1\nanswer text\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Equal(t, 3, fake.sessionCount())
+		require.GreaterOrEqual(t, len(fake.args(1)), 7)
+		assert.Equal(t, []string{"--mode", "json", "--model", "deepseek/deepseek-flash", "--session", "s-ingest"}, fake.args(1)[:6])
+		assert.Contains(t, fake.args(1)[6], "answer text")
+		assert.Equal(t, "/skill:pear-research Task ID: task-one\n"+
+			"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n",
+			fake.args(2)[4])
+		assert.Equal(t, 1, strings.Count(stdout, "answer the questions in ingest.md, then run pear-ingest"))
+	})
+
+	t.Run("answer leaves the gate blocking", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestBlocked(runTaskID))
+		writeSessionLog(t, filepath.Join(dir, "logs", "ingest-20261228T150000Z.jsonl"), "s-ingest", time.Now().Add(time.Hour))
+		stillBlocked := fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: 2\nstatus: complete\ngate: block\nblocking_questions: 1\n---\n", runTaskID)
+		answer := settledEvents + writeScript(filepath.Join(dir, "ingest.md"), stillBlocked)
+		fake := newFakePi(t, answer)
+
+		stdout, _, err := runPear(t, "1\nanswer text\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Equal(t, 1, fake.sessionCount())
+		assert.Equal(t, 2, strings.Count(stdout, "answer the questions in ingest.md, then run pear-ingest"))
+	})
+}
+
+func TestRunFeedbackKeepsText(t *testing.T) {
+	root := setupRunRepo(t)
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+	feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+	fake := newFakePi(t, feedback)
+
+	text := "@start  \"quotes\" and $HOME"
+	_, _, err := runPear(t, "2\n"+text+"\nq\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
 	require.Equal(t, 1, fake.sessionCount())
-	args := fake.args(1)
-	assert.Equal(t, []string{"--model", "anthropic/claude-opus-5-6"}, args[:2])
-	assert.Equal(t, "/skill:pear-plan Task ID: task-one\n"+
-		"The user approves the plan in pear, not in this session.\n"+
-		"The user gives feedback in this session. Wait for it before you change a file.\n", args[2])
+	prompt := fake.args(1)[6]
+	want := "<feedback>\n" + text + "\n</feedback>\n"
+	assert.Contains(t, prompt, want)
+	assert.False(t, strings.HasPrefix(prompt, "@"), "prompt starts with the feedback text")
+	assert.False(t, strings.HasSuffix(prompt, text), "prompt ends with the feedback text")
+}
+
+func TestRunFeedbackCancelled(t *testing.T) {
+	cases := []struct {
+		name        string
+		input       string
+		wantMessage bool
+	}{
+		{name: "end of input", input: "2\n"},
+		{name: "empty line", input: "2\n\nq\n", wantMessage: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := setupRunRepo(t)
+			specPath := writeSpec(t)
+			dir := runTaskDir(root)
+			writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+			writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+			writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+			writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+			fake := newFakePi(t)
+
+			stdout, _, err := runPear(t, tc.input, "run", runTaskID, specPath)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "stopped: the task waits for you")
+			assert.Equal(t, 0, fake.sessionCount())
+			assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+			if tc.wantMessage {
+				assert.Contains(t, stdout, "The feedback is empty. Nothing was sent.")
+			}
+		})
+	}
+}
+
+func TestRunFeedbackWithoutArtifactChange(t *testing.T) {
+	root := setupRunRepo(t)
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+	fake := newFakePi(t, settledEvents)
+
+	stdout, stderr, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "stopped: the task waits for you")
+	assert.Equal(t, 1, fake.sessionCount())
+	assert.Contains(t, stderr, "✓ plan  done")
+	assert.NotContains(t, stderr, "failed")
 	assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
-	assert.Contains(t, stdout, "plan.md version 2 waits for approval")
+}
+
+func TestRunFeedbackStartsNewSession(t *testing.T) {
+	t.Run("no log", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+		fake := newFakePi(t, feedback)
+
+		stdout, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Equal(t, 1, fake.sessionCount())
+		assert.Contains(t, stdout, "pear has no pi session of plan for this task. Your feedback goes to a new session.")
+		args := fake.args(1)
+		assert.NotContains(t, args, "--session")
+		promptText := args[len(args)-1]
+		assert.True(t, strings.HasPrefix(promptText, "/skill:pear-plan Task ID: task-one\n"), "prompt:\n%s", promptText)
+		assert.Contains(t, promptText, "feedback text")
+	})
+
+	t.Run("session not found", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+		missing := "echo \"No session found matching 's-plan'\" >&2\nexit 1"
+		feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+		fake := newFakePi(t, missing, feedback)
+
+		stdout, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Equal(t, 2, fake.sessionCount())
+		assert.Contains(t, stdout, "The pi session of plan does not exist any more. Your feedback goes to a new session.")
+		first := fake.args(1)
+		assert.Contains(t, first, "--session")
+		assert.Contains(t, first, "s-plan")
+		last := fake.args(2)
+		assert.NotContains(t, last, "--session")
+		promptText := last[len(last)-1]
+		assert.True(t, strings.HasPrefix(promptText, "/skill:pear-plan Task ID: task-one\n"), "prompt:\n%s", promptText)
+		assert.Contains(t, promptText, "feedback text")
+	})
+}
+
+func TestRunFeedbackSendsTextAgain(t *testing.T) {
+	t.Run("send the same text again", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+		again := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+		fake := newFakePi(t, failedEvents, again)
+
+		stdout, stderr, err := runPear(t, "2\nretry text\n1\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Equal(t, 2, fake.sessionCount())
+		assert.Contains(t, stderr, "model failed")
+		assert.Contains(t, fake.args(1)[6], "retry text")
+		assert.Contains(t, fake.args(2)[6], "retry text")
+		assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+	})
+
+	t.Run("go back without the text", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+		fake := newFakePi(t, failedEvents)
+
+		stdout, stderr, err := runPear(t, "2\nretry text\n2\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Equal(t, 1, fake.sessionCount())
+		assert.Contains(t, stderr, "model failed")
+		assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+	})
+}
+
+func TestRunFeedbackRejectsPlanApproval(t *testing.T) {
+	t.Run("session succeeds", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+		approve := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planApproved(runTaskID, 2, 1))
+		fake := newFakePi(t, approve)
+
+		stdout, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Equal(t, 1, fake.sessionCount())
+		data, readErr := os.ReadFile(filepath.Join(dir, "plan.md"))
+		require.NoError(t, readErr)
+		assert.Contains(t, string(data), "\nreview: pending\n")
+		assert.NotContains(t, string(data), "review: approved")
+		assert.Contains(t, stdout, "The agent approved plan.md. pear set the review back to pending, because only you approve a plan.")
+		assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+	})
+
+	t.Run("session fails", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+		approveFailed := writeScript(filepath.Join(dir, "plan.md"), planApproved(runTaskID, 2, 1)) + failedEvents
+		fake := newFakePi(t, approveFailed)
+
+		stdout, _, err := runPear(t, "2\nfeedback text\n2\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Equal(t, 1, fake.sessionCount())
+		data, readErr := os.ReadFile(filepath.Join(dir, "plan.md"))
+		require.NoError(t, readErr)
+		assert.Contains(t, string(data), "\nreview: pending\n")
+		assert.NotContains(t, string(data), "review: approved")
+		assert.Contains(t, stdout, "The agent approved plan.md. pear set the review back to pending, because only you approve a plan.")
+		assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+	})
+}
+
+func TestRunFeedbackNamesChanges(t *testing.T) {
+	t.Run("names changed files", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		logTime := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+		older := logTime.Add(-time.Hour)
+		newer := logTime.Add(time.Hour)
+		require.NoError(t, os.Chtimes(filepath.Join(dir, "spec.md"), older, older))
+		require.NoError(t, os.Chtimes(filepath.Join(dir, "research.md"), older, older))
+		require.NoError(t, os.Chtimes(filepath.Join(dir, "plan.md"), older, older))
+		require.NoError(t, os.Chtimes(filepath.Join(dir, "ingest.md"), newer, newer))
+		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261229T120000Z.jsonl"), "s-plan", logTime)
+		fake := newFakePi(t, settledEvents)
+
+		_, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		require.Equal(t, 1, fake.sessionCount())
+		promptText := fake.args(1)[6]
+		assert.Contains(t, promptText, "These files in .agents/work/task-one/ changed after this session last ran: ingest.md. Read them again before you use them.")
+		assert.NotContains(t, promptText, "research.md")
+		assert.NotContains(t, promptText, "spec.md")
+	})
+
+	t.Run("names branch and tip", func(t *testing.T) {
+		root := setupRunRepo(t)
+		specPath := writeSpec(t)
+		base := commitRunFile(t, root, "base.txt", "one")
+		runGit(t, root, "checkout", "-b", "feat/task-one")
+		tip := commitRunFile(t, root, "agent.txt", "two")
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		writeArtifact(t, filepath.Join(dir, "implement.md"), implementCompleteBase(runTaskID, 1, 1, base[:7]))
+		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261229T120000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+		fake := newFakePi(t, settledEvents)
+
+		_, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		require.Equal(t, 1, fake.sessionCount())
+		promptText := fake.args(1)[6]
+		assert.Contains(t, promptText, fmt.Sprintf("The branch feat/task-one is at %s. It can have changed after this session last ran.", tip[:7]))
+	})
 }
 
 func TestRunFromPlanContinuesOnSameBranch(t *testing.T) {
@@ -714,27 +1073,30 @@ func TestRunFromPlanContinuesOnSameBranch(t *testing.T) {
 	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	initialImplement := fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: 1\nbased_on_plan_version: 1\nstatus: in_progress\ngate: not_run\nbranch: feat/task-one\nbase_commit: %s\ncommits: []\nsteps_total: 1\nsteps_done: 0\ndeviations: 0\n---\n", runTaskID, base[:7])
+	writeArtifact(t, filepath.Join(dir, "implement.md"), initialImplement)
+	writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
 
-	fromPlan := writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+	feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
 	implement := settledEvents +
 		writeScript(filepath.Join(dir, "implement.md"), implementCompleteBase(runTaskID, 1, 2, base[:7]))
-	verify := settledEvents +
-		writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 2, 1))
-	fake := newFakePi(t, fromPlan, implement, verify)
+	verify := settledEvents + writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 2, 1))
+	fake := newFakePi(t, feedback, implement, verify)
 
-	_, _, err := runPear(t, "1\nq\n", "run", runTaskID, "--from", "plan")
+	_, _, err := runPear(t, "feedback text\n1\nq\n", "run", runTaskID, "--from", "plan")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopped: the task waits for you")
 	require.Equal(t, 3, fake.sessionCount())
-	assert.Equal(t, []string{"--model", "anthropic/claude-opus-5-6"}, fake.args(1)[:2])
-	assert.Equal(t, "/skill:pear-plan Task ID: task-one\n"+
-		"The user approves the plan in pear, not in this session.\n"+
-		"The user gives feedback in this session. Wait for it before you change a file.\n", fake.args(1)[2])
+	first := fake.args(1)
+	require.GreaterOrEqual(t, len(first), 7)
+	assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6", "--session", "s-plan"}, first[:6])
+	assert.Contains(t, first[6], "feedback text")
 	assert.Equal(t, []string{"--mode", "json", "--model", "deepseek/deepseek-flash"}, fake.args(2)[:4])
 	assert.Equal(t, "/skill:pear-implement Task ID: task-one\n"+
 		"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n",
 		fake.args(2)[4])
+	assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6"}, fake.args(3)[:4])
 	assert.Equal(t, "feat/task-one", runGit(t, root, "rev-parse", "--abbrev-ref", "HEAD"))
 	data, readErr := os.ReadFile(filepath.Join(dir, "implement.md"))
 	require.NoError(t, readErr)
@@ -772,18 +1134,39 @@ func TestRunRejectsInvalidArguments(t *testing.T) {
 		assert.Contains(t, err.Error(), "plan.md")
 		assert.Equal(t, 0, fake.sessionCount())
 	})
+}
 
-	t.Run("session without a change", func(t *testing.T) {
+func TestRunFromWithoutChange(t *testing.T) {
+	t.Run("end of input", func(t *testing.T) {
 		root := setupRunRepo(t)
 		dir := runTaskDir(root)
-		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
-		fake := newFakePi(t, settledEvents)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+		fake := newFakePi(t)
 
-		_, _, err := runPear(t, "q\n", "run", runTaskID, "--from", "plan")
+		_, _, err := runPear(t, "", "run", runTaskID, "--from", "plan")
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "did not change")
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Equal(t, 0, fake.sessionCount())
+	})
+
+	t.Run("answer without a change", func(t *testing.T) {
+		root := setupRunRepo(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+		fake := newFakePi(t, settledEvents)
+
+		stdout, _, err := runPear(t, "feedback text\n", "run", runTaskID, "--from", "plan")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
 		assert.Equal(t, 1, fake.sessionCount())
+		assert.Contains(t, stdout, "  ┃ done")
+		assert.Equal(t, 2, strings.Count(stdout, "Write your feedback for pear-plan."))
 	})
 }
 
