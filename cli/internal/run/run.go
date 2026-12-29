@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
@@ -104,6 +105,9 @@ func (r *Runner) run(ctx context.Context) error {
 				}
 				continue
 			}
+			if err := r.showSpecChange(task, status); err != nil {
+				return err
+			}
 			if err := r.runPhase(ctx, task, status.Next); err != nil {
 				return err
 			}
@@ -111,6 +115,23 @@ func (r *Runner) run(ctx context.Context) error {
 			return fmt.Errorf("unknown action kind %q", status.Next.Kind)
 		}
 	}
+}
+
+// showSpecChange tells the user that the task spec changed and names the phases with results.
+func (r *Runner) showSpecChange(task artifact.Task, status pipeline.Status) error {
+	if !task.SpecChanged || task.Ingest == nil {
+		return nil
+	}
+	names := make([]string, 0, len(status.Phases))
+	for _, phase := range status.Phases {
+		if phase.Version > 0 {
+			names = append(names, string(phase.Phase))
+		}
+	}
+	return r.UI.Info(
+		"The task spec changed. Ingest is out of date.",
+		"Phases with results: "+strings.Join(names, ", "),
+	)
 }
 
 // checkSkills stops when pi does not list all six skills.

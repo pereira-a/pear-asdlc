@@ -159,6 +159,13 @@ Show the state of a task, the next action and the reason:
 pear status <task-id>
 ```
 
+`pear status` compares the file at the `source` field of `ingest.md` with `spec.md`. The
+comparison ignores the frontmatter fields `status`, `dateModified` and `completedDate`. A
+change to the body or to any other frontmatter field makes ingest out of date. When the spec
+changed in content, `pear status` shows ingest as out of date and gives the same next action
+as `pear run`. When `pear` cannot compare the spec, the last line has the form
+`Spec:   not compared: <reason>`. A relative `file:` path starts at the project root.
+
 Run the phases of a task. Each phase run starts a new pi session, and `pear` stops at each
 gate:
 
@@ -170,6 +177,10 @@ pear run <task-id> [<spec-link>] --from <phase>
 The first form starts or continues a task. With `--from`, `pear` takes your feedback for that
 phase first: `ingest`, `research`, `plan` or `implement`. Feedback continues the last pi
 session of the phase. `--skip-verify` replaces the next run of verify with a skip.
+
+When the spec changed in content, `pear run` says so before ingest starts and names the
+phases that already have results. A change to `status`, `dateModified` or `completedDate`
+does not make a phase out of date, so the run continues with the next phase.
 
 While a headless phase runs, `pear run` shows a live area with the phase, the elapsed time,
 the model and the last 10 lines of agent activity. The activity shows agent messages and

@@ -332,6 +332,92 @@ func TestRunStartsAtIngestAfterContentChange(t *testing.T) {
 	}
 }
 
+func TestRunTellsThatSpecChanged(t *testing.T) {
+	const oldSpec = "---\nstatus: open\ndescription: task\n---\n# Task\n\nThe old text.\n"
+	const newSpec = "---\nstatus: open\ndescription: task\n---\n# Task\n\nThe new text.\n"
+	const message = "  The task spec changed. Ingest is out of date.\n" +
+		"  Phases with results: ingest, research, plan, implement\n"
+
+	t.Run("before ingest", func(t *testing.T) {
+		root := setupRunRepo(t)
+		dir := runTaskDir(root)
+		specPath := filepath.Join(t.TempDir(), "task-spec.md")
+		writeArtifact(t, specPath, newSpec)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), oldSpec)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
+		ingest := settledEvents +
+			copyScript(specPath, filepath.Join(dir, "spec.md")) +
+			writeScript(filepath.Join(dir, "ingest.md"), ingestBlocked(runTaskID))
+		newFakePi(t, ingest)
+
+		out, err := runPearCombined(t, "q\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Contains(t, out, message)
+		require.Contains(t, out, "● ingest  running")
+		assert.Less(t, strings.Index(out, message), strings.Index(out, "● ingest  running"))
+	})
+
+	t.Run("from ingest", func(t *testing.T) {
+		root := setupRunRepo(t)
+		dir := runTaskDir(root)
+		specPath := filepath.Join(t.TempDir(), "task-spec.md")
+		writeArtifact(t, specPath, newSpec)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), oldSpec)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
+		feedback := settledEvents +
+			copyScript(specPath, filepath.Join(dir, "spec.md")) +
+			writeScript(filepath.Join(dir, "ingest.md"), ingestBlocked(runTaskID))
+		newFakePi(t, feedback)
+
+		out, err := runPearCombined(t, "feedback text\nq\n", "run", runTaskID, specPath, "--from", "ingest")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Contains(t, out, message)
+		require.Contains(t, out, "● ingest  running")
+		assert.Less(t, strings.Index(out, message), strings.Index(out, "● ingest  running"))
+	})
+
+	t.Run("first run", func(t *testing.T) {
+		root := setupRunRepo(t)
+		dir := runTaskDir(root)
+		specPath := filepath.Join(t.TempDir(), "task-spec.md")
+		writeArtifact(t, specPath, newSpec)
+		ingest := settledEvents +
+			copyScript(specPath, filepath.Join(dir, "spec.md")) +
+			writeScript(filepath.Join(dir, "ingest.md"), ingestBlocked(runTaskID))
+		newFakePi(t, ingest)
+
+		out, err := runPearCombined(t, "q\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.NotContains(t, out, "The task spec changed")
+	})
+}
+
+// runPearCombined runs pear with stdout and stderr on one buffer.
+func runPearCombined(t *testing.T, input string, args ...string) (string, error) {
+	t.Helper()
+
+	var out bytes.Buffer
+	root := command.NewRoot()
+	root.SetArgs(append([]string{}, args...))
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetIn(strings.NewReader(input))
+	err := root.Execute()
+	return out.String(), err
+}
+
 func TestRunIgnoresSpecMetadata(t *testing.T) {
 	root := setupRunRepo(t)
 	dir := runTaskDir(root)
