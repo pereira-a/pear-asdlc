@@ -31,18 +31,18 @@ func newStatus() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			task, status, err := run.ReadState(cmd.Context(), root, dir, "")
+			task, status, notCompared, err := run.ReadSourceState(cmd.Context(), root, dir)
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprint(cmd.OutOrStdout(), formatStatus(task.ID, status))
+			_, err = fmt.Fprint(cmd.OutOrStdout(), formatStatus(task.ID, status, notCompared))
 			return err
 		},
 	}
 }
 
 // formatStatus gives the text that pear status prints.
-func formatStatus(taskID string, status pipeline.Status) string {
+func formatStatus(taskID string, status pipeline.Status, notCompared string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Task: %s\n\n", taskID)
 	fmt.Fprintf(&b, "%-11s%-9s%s\n", "PHASE", "VERSION", "STATE")
@@ -60,5 +60,8 @@ func formatStatus(taskID string, status pipeline.Status) string {
 	}
 	fmt.Fprintf(&b, "Next:   %s\n", summary)
 	fmt.Fprintf(&b, "Reason: %s\n", status.Next.Reason)
+	if notCompared != "" {
+		fmt.Fprintf(&b, "Spec:   not compared: %s\n", notCompared)
+	}
 	return b.String()
 }

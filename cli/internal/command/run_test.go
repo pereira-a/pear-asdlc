@@ -658,6 +658,11 @@ func ingestDone(taskID string, version int) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: %d\nstatus: complete\ngate: pass\nblocking_questions: 0\n---\n", taskID, version)
 }
 
+// withSource adds a source line after the phase line of ingest contents.
+func withSource(ingest, source string) string {
+	return strings.Replace(ingest, "phase: ingest\n", "phase: ingest\nsource: "+source+"\n", 1)
+}
+
 func ingestDraft(taskID string) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: 1\nstatus: draft\n---\n", taskID)
 }

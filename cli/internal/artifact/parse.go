@@ -5,6 +5,7 @@ func parseIngest(f *fields) (*Ingest, []error) {
 	f.identity()
 	p := &Ingest{}
 	p.Version, _ = f.integer("version", 1, true)
+	p.Source, _ = f.text("source", false)
 	status, _ := f.enum("status", []string{"draft", "complete"}, true)
 	p.Status = Status(status)
 	if status == string(StatusDraft) {
