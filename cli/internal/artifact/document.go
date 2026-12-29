@@ -21,6 +21,92 @@ type Document struct {
 // Documents holds the documents of the six phases of a task.
 type Documents map[Phase]*Document
 
+// TextSection is one heading and the text below it.
+type TextSection struct {
+	Heading string
+	Text    string
+}
+
+// Exists reports whether the file of the document exists.
+func (d *Document) Exists() bool {
+	return d != nil && d.exists
+}
+
+// Fields returns the frontmatter fields in file order.
+func (d *Document) Fields() []Field {
+	if d == nil || d.fields == nil {
+		return nil
+	}
+	return append([]Field(nil), d.fields.ordered...)
+}
+
+// Sections returns the sections of the document in file order.
+func (d *Document) Sections() []TextSection {
+	if d == nil || !d.exists {
+		return nil
+	}
+	lines := strings.Split(string(d.data), "\n")
+	start := 0
+	if len(lines) > 0 && strings.TrimSuffix(lines[0], "\r") == "---" {
+		for i := 1; i < len(lines); i++ {
+			if strings.TrimSuffix(lines[i], "\r") == "---" {
+				start = i + 1
+				break
+			}
+		}
+	}
+
+	var sections []TextSection
+	var heading string
+	var sectionLines []string
+	hasHeading := false
+	flush := func() {
+		text := strings.TrimSpace(strings.Join(sectionLines, "\n"))
+		if !hasHeading && text == "" {
+			return
+		}
+		sections = append(sections, TextSection{Heading: heading, Text: text})
+	}
+
+	inFence := false
+	var fenceCh byte
+	fenceLen := 0
+	for _, raw := range lines[start:] {
+		line := strings.TrimSuffix(raw, "\r")
+		if inFence {
+			if sectionFenceEnd(line, fenceCh, fenceLen) {
+				inFence = false
+			}
+			sectionLines = append(sectionLines, line)
+			continue
+		}
+		if ch, n, ok := sectionFenceStart(line); ok {
+			inFence = true
+			fenceCh = ch
+			fenceLen = n
+			sectionLines = append(sectionLines, line)
+			continue
+		}
+		if strings.HasPrefix(line, "## ") {
+			flush()
+			heading = strings.TrimSpace(line[3:])
+			sectionLines = nil
+			hasHeading = true
+			continue
+		}
+		if strings.HasPrefix(line, "# ") {
+			flush()
+			heading = strings.TrimSpace(line[2:])
+			sectionLines = nil
+			hasHeading = true
+			continue
+		}
+		sectionLines = append(sectionLines, line)
+	}
+	flush()
+	return sections
+}
+
 // ReadDocuments reads the artifacts in a task folder. It returns a Document for
 // each of the six phases, also when the file does not exist. It returns an
 // error only when a file exists and pear cannot read it.

@@ -1,6 +1,8 @@
 // Package artifact reads and validates the frontmatter of the task artifacts.
 package artifact
 
+import "fmt"
+
 // Phase names one phase of the pipeline.
 type Phase string
 
@@ -13,6 +15,20 @@ const (
 	PhaseVerify    Phase = "verify"
 	PhasePR        Phase = "pr"
 )
+
+// ParsePhase returns the phase with the given name.
+func ParsePhase(name string) (Phase, error) {
+	allowed := []string{"ingest", "research", "plan", "implement", "verify", "pr"}
+	for _, phase := range []Phase{
+		PhaseIngest, PhaseResearch, PhasePlan,
+		PhaseImplement, PhaseVerify, PhasePR,
+	} {
+		if string(phase) == name {
+			return phase, nil
+		}
+	}
+	return "", fmt.Errorf("unknown phase %q, want %s", name, joinOptions(allowed))
+}
 
 // Status is the lifecycle status of an artifact.
 type Status string
