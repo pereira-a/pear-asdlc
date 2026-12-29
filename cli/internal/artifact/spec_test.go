@@ -49,6 +49,90 @@ func TestSpecChanged(t *testing.T) {
 			link: "", hasLink: true,
 			wantErr: "empty",
 		},
+		{
+			name: "status changed",
+			spec: "---\nstatus: open\n---\nthe spec\n", hasSpec: true,
+			link: "---\nstatus: in-progress\n---\nthe spec\n", hasLink: true,
+			want: false,
+		},
+		{
+			name: "dateModified changed",
+			spec: "---\ndateModified: 2026-12-29\n---\nthe spec\n", hasSpec: true,
+			link: "---\ndateModified: 2026-12-30\n---\nthe spec\n", hasLink: true,
+			want: false,
+		},
+		{
+			name: "completedDate changed",
+			spec: "---\ncompletedDate: 2026-12-29\n---\nthe spec\n", hasSpec: true,
+			link: "---\ncompletedDate: 2026-12-30\n---\nthe spec\n", hasLink: true,
+			want: false,
+		},
+		{
+			name: "all three ignored fields changed",
+			spec: "---\nstatus: open\ndateModified: 2026-12-29\ncompletedDate: 2026-12-29\n---\nthe spec\n", hasSpec: true,
+			link: "---\nstatus: done\ndateModified: 2026-12-30\ncompletedDate: 2026-12-30\n---\nthe spec\n", hasLink: true,
+			want: false,
+		},
+		{
+			name: "completedDate added",
+			spec: "---\nstatus: open\n---\nthe spec\n", hasSpec: true,
+			link: "---\nstatus: open\ncompletedDate: 2026-12-30\n---\nthe spec\n", hasLink: true,
+			want: false,
+		},
+		{
+			name: "ignored field with a list value changed",
+			spec: "---\nstatus:\n  - open\n---\nthe spec\n", hasSpec: true,
+			link: "---\nstatus:\n  - closed\n---\nthe spec\n", hasLink: true,
+			want: false,
+		},
+		{
+			name: "CRLF line ends with status changed",
+			spec: "---\r\nstatus: open\r\n---\r\nthe spec\r\n", hasSpec: true,
+			link: "---\r\nstatus: in-progress\r\n---\r\nthe spec\r\n", hasLink: true,
+			want: false,
+		},
+		{
+			name: "body changed",
+			spec: "---\nstatus: open\n---\nthe spec\n", hasSpec: true,
+			link: "---\nstatus: open\n---\nother spec\n", hasLink: true,
+			want: true,
+		},
+		{
+			name: "description changed",
+			spec: "---\nstatus: open\ndescription: one\n---\nthe spec\n", hasSpec: true,
+			link: "---\nstatus: open\ndescription: two\n---\nthe spec\n", hasLink: true,
+			want: true,
+		},
+		{
+			name: "nested status changed",
+			spec: "---\nmeta:\n  status: open\n---\nthe spec\n", hasSpec: true,
+			link: "---\nmeta:\n  status: closed\n---\nthe spec\n", hasLink: true,
+			want: true,
+		},
+		{
+			name: "status line in body changed",
+			spec: "---\nstatus: open\n---\nstatus: one\n", hasSpec: true,
+			link: "---\nstatus: open\n---\nstatus: two\n", hasLink: true,
+			want: true,
+		},
+		{
+			name: "status changed in a block without an end line",
+			spec: "---\nstatus: open\nthe spec\n", hasSpec: true,
+			link: "---\nstatus: closed\nthe spec\n", hasLink: true,
+			want: true,
+		},
+		{
+			name: "status changed in a block with invalid YAML",
+			spec: "---\ntags: [open\nstatus: open\n---\nthe spec\n", hasSpec: true,
+			link: "---\ntags: [open\nstatus: closed\n---\nthe spec\n", hasLink: true,
+			want: true,
+		},
+		{
+			name: "status line changed in text without frontmatter",
+			spec: "status: open\nthe spec\n", hasSpec: true,
+			link: "status: closed\nthe spec\n", hasLink: true,
+			want: true,
+		},
 	}
 
 	for _, tc := range cases {
