@@ -30,37 +30,32 @@ const (
 	feedbackCancelled feedbackResult = "cancelled"
 )
 
-// readFeedback reads the feedback text from in until /send or /cancel.
-func readFeedback(in *bufio.Reader, printer *ui.Printer, phase artifact.Phase) (string, bool, error) {
-	if err := printer.Info(
-		fmt.Sprintf("Write your feedback for pear-%s. It can have several lines.", phase),
-		"Write /send on its own line to send it, or /cancel to cancel.",
-	); err != nil {
+// readFeedback reads the feedback text of the user.
+func (r *Runner) readFeedback(in *bufio.Reader, phase artifact.Phase) (string, bool, error) {
+	if err := r.UI.Info(fmt.Sprintf("Write your feedback for pear-%s.", phase)); err != nil {
 		return "", false, err
 	}
-	var b strings.Builder
-	for {
-		line, err := readLine(in)
-		if err != nil {
-			return "", false, nil
-		}
-		switch strings.TrimSpace(line) {
-		case "/send":
-			text := b.String()
-			text = strings.TrimSuffix(text, "\n")
-			text = strings.TrimSuffix(text, "\r")
-			if strings.TrimSpace(text) == "" {
-				if infoErr := printer.Info("The feedback is empty. Nothing was sent."); infoErr != nil {
-					return "", false, infoErr
-				}
-				return "", false, nil
-			}
-			return text, true, nil
-		case "/cancel":
-			return "", false, nil
-		}
-		b.WriteString(line)
+	text, err := r.UI.ReadText(in, r.In)
+	return r.checkFeedback(text, err)
+}
+
+// checkFeedback checks the result of the input.
+func (r *Runner) checkFeedback(text string, err error) (string, bool, error) {
+	switch {
+	case errors.Is(err, ui.ErrCancelled):
+		return "", false, nil
+	case errors.Is(err, ui.ErrInterrupted):
+		return "", false, errStopped
+	case err != nil:
+		return "", false, err
 	}
+	if strings.TrimSpace(text) == "" {
+		if infoErr := r.UI.Info("The feedback is empty. Nothing was sent."); infoErr != nil {
+			return "", false, infoErr
+		}
+		return "", false, nil
+	}
+	return text, true, nil
 }
 
 // changedFiles returns the names of the task files that changed after since.
@@ -217,7 +212,7 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 
 // giveFeedback reads feedback text, delivers it and offers to send it again on a failure.
 func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifact.Task, phase artifact.Phase) (feedbackResult, error) {
-	text, sent, err := readFeedback(in, r.UI, phase)
+	text, sent, err := r.readFeedback(in, phase)
 	if err != nil {
 		return "", err
 	}

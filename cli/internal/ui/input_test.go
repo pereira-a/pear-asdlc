@@ -39,10 +39,12 @@ func messages(parts ...any) []tea.Msg {
 		switch p := part.(type) {
 		case string:
 			msgs = append(msgs, typedText(p)...)
-		case tea.Msg:
-			msgs = append(msgs, p)
 		case []tea.Msg:
 			msgs = append(msgs, p...)
+		default:
+			if msg, ok := part.(tea.Msg); ok {
+				msgs = append(msgs, msg)
+			}
 		}
 	}
 	return msgs

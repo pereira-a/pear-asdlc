@@ -713,7 +713,7 @@ func TestRunFeedbackShowsGateAgain(t *testing.T) {
 	second := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 3, 1))
 	fake := newFakePi(t, first, second)
 
-	stdout, _, err := runPear(t, "2\nfirst feedback\n/send\n2\nsecond feedback\n/send\nq\n", "run", runTaskID, specPath)
+	stdout, _, err := runPear(t, "2\nfirst feedback\n2\nsecond feedback\nq\n", "run", runTaskID, specPath)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -748,7 +748,7 @@ func TestRunFeedbackAnswersQuestions(t *testing.T) {
 		plan := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 2))
 		fake := newFakePi(t, answer, research, plan)
 
-		stdout, _, err := runPear(t, "1\nanswer text\n/send\nq\n", "run", runTaskID, specPath)
+		stdout, _, err := runPear(t, "1\nanswer text\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -773,7 +773,7 @@ func TestRunFeedbackAnswersQuestions(t *testing.T) {
 		answer := settledEvents + writeScript(filepath.Join(dir, "ingest.md"), stillBlocked)
 		fake := newFakePi(t, answer)
 
-		stdout, _, err := runPear(t, "1\nanswer text\n/send\nq\n", "run", runTaskID, specPath)
+		stdout, _, err := runPear(t, "1\nanswer text\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -794,16 +794,16 @@ func TestRunFeedbackKeepsText(t *testing.T) {
 	feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
 	fake := newFakePi(t, feedback)
 
-	lines := "@start\n\n  indented\n\ttabbed\n\"quotes\" and $HOME\n\n"
-	_, _, err := runPear(t, "2\n"+lines+"/send\nq\n", "run", runTaskID, specPath)
+	text := "@start  \"quotes\" and $HOME"
+	_, _, err := runPear(t, "2\n"+text+"\nq\n", "run", runTaskID, specPath)
 
 	require.Error(t, err)
 	require.Equal(t, 1, fake.sessionCount())
 	prompt := fake.args(1)[6]
-	want := "<feedback>\n" + lines[:len(lines)-1] + "\n</feedback>\n"
+	want := "<feedback>\n" + text + "\n</feedback>\n"
 	assert.Contains(t, prompt, want)
 	assert.False(t, strings.HasPrefix(prompt, "@"), "prompt starts with the feedback text")
-	assert.False(t, strings.HasSuffix(prompt, lines), "prompt ends with the feedback text")
+	assert.False(t, strings.HasSuffix(prompt, text), "prompt ends with the feedback text")
 }
 
 func TestRunFeedbackCancelled(t *testing.T) {
@@ -812,8 +812,8 @@ func TestRunFeedbackCancelled(t *testing.T) {
 		input       string
 		wantMessage bool
 	}{
-		{name: "cancel", input: "2\n/cancel\nq\n"},
-		{name: "send without text", input: "2\n/send\nq\n", wantMessage: true},
+		{name: "end of input", input: "2\n"},
+		{name: "empty line", input: "2\n\nq\n", wantMessage: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -850,7 +850,7 @@ func TestRunFeedbackWithoutArtifactChange(t *testing.T) {
 	writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
 	fake := newFakePi(t, settledEvents)
 
-	stdout, stderr, err := runPear(t, "2\nfeedback text\n/send\nq\n", "run", runTaskID, specPath)
+	stdout, stderr, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -872,7 +872,7 @@ func TestRunFeedbackStartsNewSession(t *testing.T) {
 		feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
 		fake := newFakePi(t, feedback)
 
-		stdout, _, err := runPear(t, "2\nfeedback text\n/send\nq\n", "run", runTaskID, specPath)
+		stdout, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -898,7 +898,7 @@ func TestRunFeedbackStartsNewSession(t *testing.T) {
 		feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
 		fake := newFakePi(t, missing, feedback)
 
-		stdout, _, err := runPear(t, "2\nfeedback text\n/send\nq\n", "run", runTaskID, specPath)
+		stdout, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -928,7 +928,7 @@ func TestRunFeedbackSendsTextAgain(t *testing.T) {
 		again := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
 		fake := newFakePi(t, failedEvents, again)
 
-		stdout, stderr, err := runPear(t, "2\nretry text\n/send\n1\nq\n", "run", runTaskID, specPath)
+		stdout, stderr, err := runPear(t, "2\nretry text\n1\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -950,7 +950,7 @@ func TestRunFeedbackSendsTextAgain(t *testing.T) {
 		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
 		fake := newFakePi(t, failedEvents)
 
-		stdout, stderr, err := runPear(t, "2\nretry text\n/send\n2\nq\n", "run", runTaskID, specPath)
+		stdout, stderr, err := runPear(t, "2\nretry text\n2\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -973,7 +973,7 @@ func TestRunFeedbackRejectsPlanApproval(t *testing.T) {
 		approve := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planApproved(runTaskID, 2, 1))
 		fake := newFakePi(t, approve)
 
-		stdout, _, err := runPear(t, "2\nfeedback text\n/send\nq\n", "run", runTaskID, specPath)
+		stdout, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -998,7 +998,7 @@ func TestRunFeedbackRejectsPlanApproval(t *testing.T) {
 		approveFailed := writeScript(filepath.Join(dir, "plan.md"), planApproved(runTaskID, 2, 1)) + failedEvents
 		fake := newFakePi(t, approveFailed)
 
-		stdout, _, err := runPear(t, "2\nfeedback text\n/send\n2\nq\n", "run", runTaskID, specPath)
+		stdout, _, err := runPear(t, "2\nfeedback text\n2\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -1031,7 +1031,7 @@ func TestRunFeedbackNamesChanges(t *testing.T) {
 		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261229T120000Z.jsonl"), "s-plan", logTime)
 		fake := newFakePi(t, settledEvents)
 
-		_, _, err := runPear(t, "2\nfeedback text\n/send\nq\n", "run", runTaskID, specPath)
+		_, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		require.Equal(t, 1, fake.sessionCount())
@@ -1056,7 +1056,7 @@ func TestRunFeedbackNamesChanges(t *testing.T) {
 		writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261229T120000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
 		fake := newFakePi(t, settledEvents)
 
-		_, _, err := runPear(t, "2\nfeedback text\n/send\nq\n", "run", runTaskID, specPath)
+		_, _, err := runPear(t, "2\nfeedback text\nq\n", "run", runTaskID, specPath)
 
 		require.Error(t, err)
 		require.Equal(t, 1, fake.sessionCount())
@@ -1083,7 +1083,7 @@ func TestRunFromPlanContinuesOnSameBranch(t *testing.T) {
 	verify := settledEvents + writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 2, 1))
 	fake := newFakePi(t, feedback, implement, verify)
 
-	_, _, err := runPear(t, "feedback text\n/send\n1\nq\n", "run", runTaskID, "--from", "plan")
+	_, _, err := runPear(t, "feedback text\n1\nq\n", "run", runTaskID, "--from", "plan")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -1137,7 +1137,7 @@ func TestRunRejectsInvalidArguments(t *testing.T) {
 }
 
 func TestRunFromWithoutChange(t *testing.T) {
-	t.Run("cancel", func(t *testing.T) {
+	t.Run("end of input", func(t *testing.T) {
 		root := setupRunRepo(t)
 		dir := runTaskDir(root)
 		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
@@ -1145,7 +1145,7 @@ func TestRunFromWithoutChange(t *testing.T) {
 		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
 		fake := newFakePi(t)
 
-		_, _, err := runPear(t, "/cancel\n", "run", runTaskID, "--from", "plan")
+		_, _, err := runPear(t, "", "run", runTaskID, "--from", "plan")
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
@@ -1160,13 +1160,13 @@ func TestRunFromWithoutChange(t *testing.T) {
 		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
 		fake := newFakePi(t, settledEvents)
 
-		stdout, _, err := runPear(t, "feedback text\n/send\n/cancel\n", "run", runTaskID, "--from", "plan")
+		stdout, _, err := runPear(t, "feedback text\n", "run", runTaskID, "--from", "plan")
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stopped: the task waits for you")
 		assert.Equal(t, 1, fake.sessionCount())
 		assert.Contains(t, stdout, "  ┃ done")
-		assert.Equal(t, 2, strings.Count(stdout, "Write your feedback for pear-plan. It can have several lines."))
+		assert.Equal(t, 2, strings.Count(stdout, "Write your feedback for pear-plan."))
 	})
 }
 

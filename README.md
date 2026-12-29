@@ -197,9 +197,12 @@ the field. The choices are the last lines, and `pear` reads a number from standa
 stops `pear`. The exit code is 0 only when the task is done: quitting at a gate gives exit code
 1 and the text `stopped: the task waits for you`.
 
-At a feedback prompt, a line with `/send` sends your text and a line with `/cancel` cancels
-it. A terminal cuts one line after 4095 characters. When the last pi session of the phase
-does not exist, `pear` starts a new session and says so. After a failure, you can send the
+At a feedback prompt, Enter sends, Shift+Enter adds a line and Ctrl+D cancels. `pear` shows
+these keys while you write. The arrow keys, Home and End move the cursor. Ctrl+C stops `pear`.
+Some terminals send the same key for Shift+Enter and Enter. Use Ctrl+J there. In tmux,
+Shift+Enter needs `set -g extended-keys on`. When the input or the output is not a terminal,
+a line end sends the text. When the last pi session of the phase does not exist, `pear` starts
+a new session and says so. After a failure, you can send the
 same text again. Only you approve a plan: if the agent approves plan.md, `pear` sets the
 review back to pending and tells you.
 
