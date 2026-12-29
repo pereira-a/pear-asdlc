@@ -12,6 +12,7 @@ import (
 // event is one record of the pi JSON event stream.
 type event struct {
 	Type    string        `json:"type"`
+	ID      string        `json:"id"`
 	Aborted bool          `json:"aborted"`
 	Message *eventMessage `json:"message"`
 }
@@ -36,6 +37,7 @@ type streamWriter struct {
 	log          io.Writer
 	reader       *activityReader
 	buf          []byte
+	sessionID    string
 	settled      bool
 	aborted      bool
 	hasAssistant bool
@@ -83,6 +85,8 @@ func (w *streamWriter) readRecord(line []byte) {
 		return
 	}
 	switch ev.Type {
+	case "session":
+		w.sessionID = ev.ID
 	case "agent_start":
 		w.settled = false
 		w.aborted = false

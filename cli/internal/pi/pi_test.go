@@ -159,6 +159,69 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRunContinuesSession(t *testing.T) {
+	dir := t.TempDir()
+	argsPath := filepath.Join(t.TempDir(), "args")
+	logPath := filepath.Join(t.TempDir(), "logs", "plan-1.jsonl")
+	writeFakePi(t, fakeBody(argsPath, successStream, "", 0))
+
+	text, err := pi.Run(context.Background(), pi.Session{
+		Dir: dir, Model: "provider/model", SessionID: "s1", Prompt: "prompt text", LogPath: logPath,
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "done", text)
+	args, readErr := os.ReadFile(argsPath)
+	require.NoError(t, readErr)
+	assert.Equal(t, "--mode\njson\n--model\nprovider/model\n--session\ns1\nprompt text\n", string(args))
+}
+
+func TestRunReportsMissingSession(t *testing.T) {
+	cases := []struct {
+		name        string
+		stderr      string
+		code        int
+		wantMissing bool
+	}{
+		{
+			name:        "no session found",
+			stderr:      "No session found matching 's1'\n",
+			code:        1,
+			wantMissing: true,
+		},
+		{
+			name:        "session in another project",
+			stderr:      "Session found in different project: /old\n",
+			code:        0,
+			wantMissing: true,
+		},
+		{
+			name:        "other failure",
+			stderr:      "fatal\n",
+			code:        1,
+			wantMissing: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			argsPath := filepath.Join(t.TempDir(), "args")
+			stream := `{"type":"agent_start"}` + "\n"
+			writeFakePi(t, fakeBody(argsPath, stream, tc.stderr, tc.code))
+
+			_, err := pi.Run(context.Background(), pi.Session{
+				Dir: t.TempDir(), Model: "provider/model", SessionID: "s1", Prompt: "prompt text",
+			})
+
+			require.Error(t, err)
+			if tc.wantMissing {
+				assert.ErrorIs(t, err, pi.ErrSessionNotFound)
+			} else {
+				assert.NotErrorIs(t, err, pi.ErrSessionNotFound)
+			}
+		})
+	}
+}
+
 func TestRunReportsActivity(t *testing.T) {
 	const settled = `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"stop"}}
 {"type":"agent_settled","aborted":false}
