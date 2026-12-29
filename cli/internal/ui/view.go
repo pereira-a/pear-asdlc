@@ -22,6 +22,9 @@ func (p *Printer) View(v gateview.View) error {
 	}
 
 	var lines []string
+	if clean(v.Title) != "" {
+		lines = append(lines, "  "+p.colored(styleBold, clean(v.Title)))
+	}
 	for i, line := range renderWrapped(v.Summary, needsMarker, "  ", contentWidth) {
 		if line == "" {
 			lines = append(lines, line)
@@ -40,6 +43,10 @@ func (p *Printer) View(v gateview.View) error {
 	for _, warning := range v.Warnings {
 		warningLabel := "  " + p.colored(styleWarning, "Warning:") + " "
 		lines = append(lines, renderWrapped(warning, warningLabel, "           ", contentWidth)...)
+	}
+	for _, group := range v.Fields {
+		lines = append(lines, "")
+		lines = append(lines, p.renderGroup(group, false, contentWidth)...)
 	}
 	for _, group := range v.Needs {
 		lines = append(lines, "")

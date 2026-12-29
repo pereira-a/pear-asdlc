@@ -33,6 +33,7 @@ type PhaseStatus struct {
 	Phase   artifact.Phase
 	Version int // 0 when the artifact does not exist
 	State   State
+	Reason  string
 }
 
 // Action is the next action of a task.

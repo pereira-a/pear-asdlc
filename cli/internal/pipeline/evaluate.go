@@ -31,7 +31,7 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 
 	record := func(phase artifact.Phase, version int, state State, action Action) {
 		states[phase] = state
-		phases = append(phases, PhaseStatus{Phase: phase, Version: version, State: state})
+		phases = append(phases, PhaseStatus{Phase: phase, Version: version, State: state, Reason: action.Reason})
 		if next.Kind == "" && state != StateDone && state != StateSkipped {
 			next = action
 		}

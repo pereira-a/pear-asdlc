@@ -15,6 +15,55 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
+func TestViewShowsTitleAndFieldsFirst(t *testing.T) {
+	view := gateview.View{
+		Title:    "plan: done",
+		Warnings: []string{"research.md is out of date"},
+		Fields: []gateview.Group{
+			{
+				Title: "Result",
+				Entries: []gateview.Entry{{
+					Fields: []gateview.Field{{Label: "version", Text: "1"}},
+				}},
+			},
+			{
+				Title: "Details",
+				Entries: []gateview.Entry{{
+					Fields: []gateview.Field{{Label: "model", Text: "test"}},
+				}},
+			},
+		},
+		Needs: []gateview.Group{{Title: "Open decisions", Agent: true}},
+		More:  []gateview.Group{{Title: "Summary", Agent: true, Text: "The summary."}},
+	}
+
+	var out, errOut bytes.Buffer
+	plain := New(&out, &errOut)
+	require.NoError(t, plain.View(view))
+	text := out.String()
+	order := []string{
+		"  plan: done\n",
+		"  Warning: research.md is out of date\n",
+		"  Result\n",
+		"  Details\n",
+		"▶ Open decisions\n",
+		"  Summary\n",
+	}
+	last := -1
+	for _, want := range order {
+		assert.Contains(t, text, want)
+		at := strings.Index(text, want)
+		assert.Greater(t, at, last, want)
+		last = at
+	}
+	assert.NotContains(t, text, "▶ plan: done")
+
+	var termOut, termErr bytes.Buffer
+	terminal := NewTerminal(&termOut, &termErr, func() (int, int, error) { return 80, 24, nil })
+	require.NoError(t, terminal.View(view))
+	assert.Contains(t, termOut.String(), "  \x1b[1mplan: done\x1b[m\n")
+}
+
 func TestViewStylesTerminalOutput(t *testing.T) {
 	view := gateview.View{
 		Summary:  "review plan.md\nsecond line",

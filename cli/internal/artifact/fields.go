@@ -10,13 +10,20 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// Field is one frontmatter field in file order.
+type Field struct {
+	Name  string
+	Value string
+}
+
 // fields reads the fields of one artifact file and collects its problems.
 type fields struct {
-	file   string
-	taskID string
-	phase  string
-	values map[string]yaml.Node
-	errs   []error
+	file    string
+	taskID  string
+	phase   string
+	values  map[string]yaml.Node
+	ordered []Field
+	errs    []error
 }
 
 // newFields reads the frontmatter of one artifact file.
@@ -32,7 +39,54 @@ func newFields(file, taskID, phase string, data []byte) (*fields, error) {
 	if values == nil {
 		values = map[string]yaml.Node{}
 	}
-	return &fields{file: file, taskID: taskID, phase: phase, values: values}, nil
+	var root yaml.Node
+	if err := yaml.Unmarshal(block, &root); err != nil {
+		return nil, fmt.Errorf("%s: read frontmatter: %w", file, err)
+	}
+	return &fields{
+		file: file, taskID: taskID, phase: phase, values: values,
+		ordered: orderedFields(&root),
+	}, nil
+}
+
+// orderedFields returns the root mapping fields in file order.
+func orderedFields(root *yaml.Node) []Field {
+	if root == nil || len(root.Content) == 0 {
+		return nil
+	}
+	mapping := root.Content[0]
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return nil
+	}
+	fields := make([]Field, 0, len(mapping.Content)/2)
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		key, value := mapping.Content[i], mapping.Content[i+1]
+		fields = append(fields, Field{Name: key.Value, Value: nodeValue(value)})
+	}
+	return fields
+}
+
+// nodeValue returns the text of one frontmatter value node.
+func nodeValue(node *yaml.Node) string {
+	if node == nil {
+		return ""
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return node.Value
+	case yaml.SequenceNode:
+		values := make([]string, 0, len(node.Content))
+		for _, item := range node.Content {
+			values = append(values, item.Value)
+		}
+		return strings.Join(values, ", ")
+	default:
+		data, err := yaml.Marshal(node)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(data))
+	}
 }
 
 // frontmatter returns the text between the first line "---" and a later line "---".

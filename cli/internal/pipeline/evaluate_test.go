@@ -589,6 +589,40 @@ func TestEvaluateMarksLaterPhasesOutOfDate(t *testing.T) {
 	}
 }
 
+func TestEvaluateGivesReasonOfEachPhase(t *testing.T) {
+	task := artifact.Task{
+		ID:       "finished-task",
+		Ingest:   &artifact.Ingest{Version: 2, Status: artifact.StatusComplete, Gate: artifact.GatePass},
+		Research: researchDone(),
+		Plan: &artifact.Plan{
+			Version: 1, BasedOnIngest: 2, BasedOnResearch: 1, Status: artifact.StatusComplete,
+			Review: artifact.ReviewApproved,
+		},
+		Implement: implementDone(),
+		Verify:    verifyGo(),
+		PR:        prDone(),
+	}
+
+	status := pipeline.Evaluate(task, branchTipMatch)
+
+	require.Len(t, status.Phases, 6)
+	want := []struct {
+		phase  artifact.Phase
+		reason string
+	}{
+		{artifact.PhaseIngest, ""},
+		{artifact.PhaseResearch, "research.md is based on ingest version 1, but ingest.md is at version 2"},
+		{artifact.PhasePlan, "research.md is out of date"},
+		{artifact.PhaseImplement, "plan.md is out of date"},
+		{artifact.PhaseVerify, "plan.md is out of date"},
+		{artifact.PhasePR, "verify.md is out of date"},
+	}
+	for i, tc := range want {
+		assert.Equal(t, tc.phase, status.Phases[i].Phase)
+		assert.Equal(t, tc.reason, status.Phases[i].Reason, "reason of %s", tc.phase)
+	}
+}
+
 func TestEvaluateRunsIngestWhenSpecChanged(t *testing.T) {
 	cases := []struct {
 		name      string

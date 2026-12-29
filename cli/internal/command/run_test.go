@@ -600,6 +600,58 @@ func TestRunMarksAgentTextAtGate(t *testing.T) {
 	assert.NotContains(t, stdout, "\x1b")
 }
 
+func TestRunOpensArtifactAtGate(t *testing.T) {
+	setupReviewGate := func(t *testing.T) string {
+		t.Helper()
+
+		root := setupRunRepo(t)
+		dir := runTaskDir(root)
+		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+		writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+		return dir
+	}
+
+	t.Run("opens the artifact and shows the gate again", func(t *testing.T) {
+		dir := setupReviewGate(t)
+		specPath := writeSpec(t)
+		fake := newFakePi(t)
+		bin, logPath := writeCommandEditor(t, "nvim", 0)
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("VISUAL", "")
+		t.Setenv("EDITOR", "")
+
+		stdout, _, err := runPear(t, "o\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Equal(t, 0, fake.sessionCount())
+		log := readEditorLog(t, logPath)
+		assert.Equal(t, "nvim", log[0])
+		assert.Equal(t, filepath.Join(dir, "plan.md"), log[len(log)-1])
+		assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+	})
+
+	t.Run("editor failure keeps the gate", func(t *testing.T) {
+		setupReviewGate(t)
+		specPath := writeSpec(t)
+		fake := newFakePi(t)
+		bin, _ := writeCommandEditor(t, "nvim", 1)
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("VISUAL", "")
+		t.Setenv("EDITOR", "")
+
+		stdout, stderr, err := runPear(t, "o\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		assert.Equal(t, 0, fake.sessionCount())
+		assert.Contains(t, stderr, "editor: exit status 1")
+		assert.Equal(t, 2, strings.Count(stdout, "review plan.md, then approve it or give feedback with pear-plan"))
+	})
+}
+
 // runPear runs pear with args, input on stdin, and returns what it wrote.
 func runPear(t *testing.T, input string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
@@ -1540,7 +1592,7 @@ The ingest waits for one answer.
 				"▶ Blocking questions", "Q-1", "Which schema is mandatory?",
 				"▶ Blocking dependencies", "D-1",
 			},
-			wantChoices: "  1) give feedback with pear-ingest\n  q) quit\n",
+			wantChoices: "  1) give feedback with pear-ingest\n  o) open ingest.md in your editor\n  q) quit\n",
 		},
 		{
 			name: "plan review",
@@ -1597,7 +1649,7 @@ The plan approach.
 				"▶ Open decisions", "DR-1", "Which format?", "  Phases",
 				"Read the files (1 step)", "  Approach",
 			},
-			wantChoices: "  1) approve\n  2) give feedback with pear-plan\n  q) quit\n",
+			wantChoices: "  1) approve\n  2) give feedback with pear-plan\n  o) open plan.md in your editor\n  q) quit\n",
 		},
 		{
 			name: "failed",
@@ -1652,7 +1704,7 @@ The implementation failed.
 				"▶ Commands that did not pass", "P-1", "Tests", "go test ./...",
 				"▶ Deviations", "DV-1", "Needed", "Fix the parser.", "0 of 1",
 			},
-			wantChoices: "  1) give feedback with pear-implement\n  2) give feedback with pear-plan\n  q) quit\n",
+			wantChoices: "  1) give feedback with pear-implement\n  2) give feedback with pear-plan\n  o) open implement.md in your editor\n  q) quit\n",
 		},
 		{
 			name: "no go",
@@ -1702,7 +1754,7 @@ The verify summary.
 				"▶ Blockers", "V-1", "Fix the plan.", "  Criteria that are not met",
 				"partial: One case missing.", "  Notes", "V-2",
 			},
-			wantChoices: "  1) give feedback with pear-plan\n  q) quit\n",
+			wantChoices: "  1) give feedback with pear-plan\n  o) open verify.md in your editor\n  q) quit\n",
 		},
 		{
 			name: "final review",
@@ -1759,7 +1811,7 @@ The verify summary.
 				"  Summary", "  Acceptance criteria", "AC-1", "met: Good.",
 				"  Notes", "V-1", "  Branch and diff", "Branch: feat/task-one",
 			},
-			wantChoices: "  1) open the pull request\n  2) verify again\n  3) give feedback with pear-implement\n  4) give feedback with pear-plan\n  5) give feedback with pear-ingest\n  q) quit\n",
+			wantChoices: "  1) open the pull request\n  2) verify again\n  3) give feedback with pear-implement\n  4) give feedback with pear-plan\n  5) give feedback with pear-ingest\n  o) open verify.md in your editor\n  q) quit\n",
 		},
 	}
 
@@ -1843,7 +1895,7 @@ The plan approach.
 	assert.Contains(t, stdout, "The original text:")
 	assert.Contains(t, stdout, `pear cannot read this section. plan.md: section "Not planned": row "x" has 3 cells, want 2`)
 	assert.Contains(t, stdout, `Warning: plan.md: field "steps" is 2, but the section "Phases and steps" has 1`)
-	assert.True(t, strings.HasSuffix(stdout, "  1) approve\n  2) give feedback with pear-plan\n  q) quit\n"), stdout)
+	assert.True(t, strings.HasSuffix(stdout, "  1) approve\n  2) give feedback with pear-plan\n  o) open plan.md in your editor\n  q) quit\n"), stdout)
 }
 
 func arrangeGateArtifacts(t *testing.T, files map[string]string) (specPath, dir string) {

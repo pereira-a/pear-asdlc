@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/editor"
 	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
@@ -17,14 +19,18 @@ import (
 
 // gate shows a gate, reads the choice of the user and does the choice.
 func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task, action pipeline.Action) error {
-	if err := r.showGate(ctx, task, action); err != nil {
+	artifactPath, err := r.showGate(ctx, task, action)
+	if err != nil {
 		return err
 	}
 	choices := action.Choices()
 	for {
-		lines := make([]string, 0, len(choices)+1)
+		lines := make([]string, 0, len(choices)+2)
 		for i, choice := range choices {
 			lines = append(lines, fmt.Sprintf("%d) %s", i+1, choiceLabel(choice)))
+		}
+		if artifactPath != "" {
+			lines = append(lines, "o) open "+filepath.Base(artifactPath)+" in your editor")
 		}
 		lines = append(lines, "q) quit")
 		if err := r.UI.Info(lines...); err != nil {
@@ -37,6 +43,14 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 		text := strings.TrimSpace(line)
 		if text == "q" {
 			return errStopped
+		}
+		if text == "o" && artifactPath != "" {
+			if err := editor.Open(ctx, artifactPath); err != nil {
+				if failErr := r.UI.Failure(err.Error()); failErr != nil {
+					return failErr
+				}
+			}
+			return nil
 		}
 		n, convErr := strconv.Atoi(text)
 		if convErr != nil || n < 1 || n > len(choices) {
@@ -127,16 +141,16 @@ func (r *Runner) approve(ctx context.Context, action pipeline.Action) error {
 }
 
 // showGate writes the summary, the reason, the path and the view of the gate.
-func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeline.Action) error {
+func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeline.Action) (string, error) {
 	docs, err := artifact.ReadDocuments(r.Dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var commits []gateview.Commit
 	if action.Gate == pipeline.GateFinalReview {
 		list, err := taskCommits(ctx, r.Root, task)
 		if err != nil {
-			return err
+			return "", err
 		}
 		for _, c := range list {
 			commits = append(commits, gateview.Commit{
@@ -147,7 +161,10 @@ func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeli
 	view := gateview.Build(gateview.Input{
 		Dir: r.Dir, Task: task, Action: action, Documents: docs, Commits: commits,
 	})
-	return r.UI.View(view)
+	if err := r.UI.View(view); err != nil {
+		return "", err
+	}
+	return view.Artifact, nil
 }
 
 // readLine reads one line from in. It returns io.EOF at the end of the input.
