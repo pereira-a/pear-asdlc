@@ -3,6 +3,9 @@ package run
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
@@ -23,7 +26,55 @@ func ReadState(ctx context.Context, root, dir, spec string) (artifact.Task, pipe
 		}
 		task.SpecChanged = changed
 	}
+	return evaluate(ctx, root, task)
+}
+
+// ReadSourceState loads the artifacts of a task, compares spec.md with the file
+// at the source field of ingest.md, and evaluates the next action. The returned
+// text says why the spec was not compared, or is empty when it was compared or
+// there is no ingest.md.
+func ReadSourceState(ctx context.Context, root, dir string) (artifact.Task, pipeline.Status, string, error) {
+	task, err := artifact.Load(dir)
+	if err != nil {
+		return artifact.Task{}, pipeline.Status{}, "", err
+	}
+	notCompared := compareSource(dir, root, &task)
+	task, status, err := evaluate(ctx, root, task)
+	if err != nil {
+		return artifact.Task{}, pipeline.Status{}, "", err
+	}
+	return task, status, notCompared, nil
+}
+
+// compareSource compares spec.md with the file at the source of ingest.md.
+// It returns the text that says why the spec was not compared.
+func compareSource(dir, root string, task *artifact.Task) string {
+	if task.Ingest == nil {
+		return ""
+	}
+	source := task.Ingest.Source
+	if source == "" {
+		return "ingest.md has no source"
+	}
+	path, ok := strings.CutPrefix(source, "file:")
+	if !ok || path == "" {
+		return fmt.Sprintf("the source %q is not a file", source)
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	changed, err := artifact.SpecChanged(dir, path)
+	if err != nil {
+		return err.Error()
+	}
+	task.SpecChanged = changed
+	return ""
+}
+
+// evaluate looks up the branch tip and evaluates the next action of a task.
+func evaluate(ctx context.Context, root string, task artifact.Task) (artifact.Task, pipeline.Status, error) {
 	branchTip := ""
+	var err error
 	if task.Implement != nil {
 		branchTip, err = git.BranchTip(ctx, root, task.Implement.Branch)
 		if err != nil {

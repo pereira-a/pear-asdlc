@@ -74,6 +74,7 @@ const (
 // Ingest holds the fields of ingest.md.
 type Ingest struct {
 	Version           int
+	Source            string
 	Status            Status
 	Gate              Gate
 	BlockingQuestions int

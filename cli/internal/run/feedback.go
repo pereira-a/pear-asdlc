@@ -274,8 +274,11 @@ func (r *Runner) feedbackFrom(ctx context.Context, in *bufio.Reader) error {
 		return fmt.Errorf("--from %s: %s.md does not exist", phase, phase)
 	}
 	for {
-		task, _, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
+		task, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 		if err != nil {
+			return err
+		}
+		if err := r.showSpecChange(task, status); err != nil {
 			return err
 		}
 		result, err := r.giveFeedback(ctx, in, task, phase)
@@ -285,7 +288,7 @@ func (r *Runner) feedbackFrom(ctx context.Context, in *bufio.Reader) error {
 		if result == feedbackChanged {
 			return nil
 		}
-		_, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
+		_, status, err = ReadState(ctx, r.Root, r.Dir, r.Spec)
 		if err != nil {
 			return err
 		}
