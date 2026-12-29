@@ -15,76 +15,77 @@ import (
 )
 
 func TestOpen(t *testing.T) {
-	t.Run("nvim before VISUAL", func(t *testing.T) {
-		bin := t.TempDir()
-		nvimLog := writeFakeEditor(t, bin, "nvim", 0)
-		visualLog := writeFakeEditor(t, bin, "visual", 0)
-		editorLog := writeFakeEditor(t, bin, "editor", 0)
-		t.Setenv("PATH", bin)
-		t.Setenv("VISUAL", "visual")
-		t.Setenv("EDITOR", "editor")
-		path := artifactPath(t)
+	cases := []struct {
+		name       string
+		editors    []string
+		visual     string
+		editor     string
+		wantName   string
+		wantArgs   []string
+		notCreated []string
+	}{
+		{
+			name:       "nvim before VISUAL",
+			editors:    []string{"nvim", "visual", "editor"},
+			visual:     "visual",
+			editor:     "editor",
+			wantName:   "nvim",
+			notCreated: []string{"visual", "editor"},
+		},
+		{
+			name:       "VISUAL before EDITOR",
+			editors:    []string{"visual", "editor"},
+			visual:     "visual",
+			editor:     "editor",
+			wantName:   "visual",
+			notCreated: []string{"editor"},
+		},
+		{
+			name:     "only EDITOR",
+			editors:  []string{"editor"},
+			visual:   "",
+			editor:   "editor",
+			wantName: "editor",
+		},
+		{
+			name:     "VISUAL with an argument",
+			editors:  []string{"visual"},
+			visual:   "visual --wait",
+			editor:   "",
+			wantName: "visual",
+			wantArgs: []string{"--wait"},
+		},
+		{
+			name:     "VISUAL with a missing program",
+			editors:  []string{"editor"},
+			visual:   "missing-editor --wait",
+			editor:   "editor",
+			wantName: "editor",
+		},
+	}
 
-		require.NoError(t, editor.Open(context.Background(), path))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			logs := make(map[string]string, len(tc.editors))
+			for _, name := range tc.editors {
+				logs[name] = writeFakeEditor(t, bin, name, 0)
+			}
+			t.Setenv("PATH", bin)
+			t.Setenv("VISUAL", tc.visual)
+			t.Setenv("EDITOR", tc.editor)
+			path := artifactPath(t)
 
-		assert.Equal(t, []string{"nvim", path}, readLog(t, nvimLog))
-		assertNotCreated(t, visualLog)
-		assertNotCreated(t, editorLog)
-	})
+			require.NoError(t, editor.Open(context.Background(), path))
 
-	t.Run("VISUAL before EDITOR", func(t *testing.T) {
-		bin := t.TempDir()
-		visualLog := writeFakeEditor(t, bin, "visual", 0)
-		editorLog := writeFakeEditor(t, bin, "editor", 0)
-		t.Setenv("PATH", bin)
-		t.Setenv("VISUAL", "visual")
-		t.Setenv("EDITOR", "editor")
-		path := artifactPath(t)
-
-		require.NoError(t, editor.Open(context.Background(), path))
-
-		assert.Equal(t, []string{"visual", path}, readLog(t, visualLog))
-		assertNotCreated(t, editorLog)
-	})
-
-	t.Run("only EDITOR", func(t *testing.T) {
-		bin := t.TempDir()
-		editorLog := writeFakeEditor(t, bin, "editor", 0)
-		t.Setenv("PATH", bin)
-		t.Setenv("VISUAL", "")
-		t.Setenv("EDITOR", "editor")
-		path := artifactPath(t)
-
-		require.NoError(t, editor.Open(context.Background(), path))
-
-		assert.Equal(t, []string{"editor", path}, readLog(t, editorLog))
-	})
-
-	t.Run("VISUAL with an argument", func(t *testing.T) {
-		bin := t.TempDir()
-		visualLog := writeFakeEditor(t, bin, "visual", 0)
-		t.Setenv("PATH", bin)
-		t.Setenv("VISUAL", "visual --wait")
-		t.Setenv("EDITOR", "")
-		path := artifactPath(t)
-
-		require.NoError(t, editor.Open(context.Background(), path))
-
-		assert.Equal(t, []string{"visual", "--wait", path}, readLog(t, visualLog))
-	})
-
-	t.Run("VISUAL with a missing program", func(t *testing.T) {
-		bin := t.TempDir()
-		editorLog := writeFakeEditor(t, bin, "editor", 0)
-		t.Setenv("PATH", bin)
-		t.Setenv("VISUAL", "missing-editor --wait")
-		t.Setenv("EDITOR", "editor")
-		path := artifactPath(t)
-
-		require.NoError(t, editor.Open(context.Background(), path))
-
-		assert.Equal(t, []string{"editor", path}, readLog(t, editorLog))
-	})
+			want := append([]string{tc.wantName}, tc.wantArgs...)
+			want = append(want, path)
+			assert.Equal(t, want, readLog(t, logs[tc.wantName]))
+			for _, name := range tc.notCreated {
+				assertNotCreated(t, logs[name])
+			}
+		})
+	}
 
 	t.Run("no editor", func(t *testing.T) {
 		bin := t.TempDir()

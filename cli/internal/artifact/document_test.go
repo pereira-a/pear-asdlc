@@ -86,32 +86,36 @@ func TestDocumentSections(t *testing.T) {
 		"```text\n## Inside fence\ncode line\n```\n\n" +
 		"After fence.\n"
 
-	t.Run("sections in file order", func(t *testing.T) {
-		dir := t.TempDir()
-		content := "---\ntask_id: task\nphase: plan\n---\n\n" + body
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "plan.md"), []byte(content), 0o644))
-		docs, err := artifact.ReadDocuments(dir)
-		require.NoError(t, err)
+	cases := []struct {
+		name    string
+		content string
+		want    []artifact.TextSection
+	}{
+		{
+			name:    "sections in file order",
+			content: "---\ntask_id: task\nphase: plan\n---\n\n" + body,
+			want: []artifact.TextSection{
+				{Heading: "", Text: "Intro text."},
+				{Heading: "Plan title", Text: "Title text."},
+				{Heading: "Same", Text: "First."},
+				{Heading: "Same", Text: "Second.\n\n```text\n## Inside fence\ncode line\n```\n\nAfter fence."},
+			},
+		},
+		{
+			name:    "empty text above the first heading is omitted",
+			content: "---\ntask_id: task\nphase: plan\n---\n\n# Title\n\nText.\n",
+			want:    []artifact.TextSection{{Heading: "Title", Text: "Text."}},
+		},
+	}
 
-		sections := docs[artifact.PhasePlan].Sections()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "plan.md"), []byte(tc.content), 0o644))
+			docs, err := artifact.ReadDocuments(dir)
+			require.NoError(t, err)
 
-		assert.Equal(t, []artifact.TextSection{
-			{Heading: "", Text: "Intro text."},
-			{Heading: "Plan title", Text: "Title text."},
-			{Heading: "Same", Text: "First."},
-			{Heading: "Same", Text: "Second.\n\n```text\n## Inside fence\ncode line\n```\n\nAfter fence."},
-		}, sections)
-	})
-
-	t.Run("empty text above the first heading is omitted", func(t *testing.T) {
-		dir := t.TempDir()
-		content := "---\ntask_id: task\nphase: plan\n---\n\n# Title\n\nText.\n"
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "plan.md"), []byte(content), 0o644))
-		docs, err := artifact.ReadDocuments(dir)
-		require.NoError(t, err)
-
-		sections := docs[artifact.PhasePlan].Sections()
-
-		assert.Equal(t, []artifact.TextSection{{Heading: "Title", Text: "Text."}}, sections)
-	})
+			assert.Equal(t, tc.want, docs[artifact.PhasePlan].Sections())
+		})
+	}
 }
