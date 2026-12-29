@@ -23,6 +23,7 @@ func TestLoadReadsEveryArtifact(t *testing.T) {
 	assert.Equal(t, artifact.StatusComplete, task.Ingest.Status)
 	assert.Equal(t, artifact.GatePass, task.Ingest.Gate)
 	assert.Equal(t, 0, task.Ingest.BlockingQuestions)
+	assert.Equal(t, "jira:PROJ-123", task.Ingest.Source)
 
 	require.NotNil(t, task.Research)
 	assert.Equal(t, 1, task.Research.Version)
