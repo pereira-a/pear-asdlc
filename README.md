@@ -159,16 +159,17 @@ Show the state of a task, the next action and the reason:
 pear status <task-id>
 ```
 
-Run the phases of a task. Each phase runs in a new pi session, and `pear` stops at each gate:
+Run the phases of a task. Each phase run starts a new pi session, and `pear` stops at each
+gate:
 
 ```bash
 pear run <task-id> <spec-link>
 pear run <task-id> [<spec-link>] --from <phase>
 ```
 
-The first form starts or continues a task. With `--from`, `pear` opens an interactive session
-of that phase first: `ingest`, `research`, `plan` or `implement`. `--skip-verify` replaces the
-next run of verify with a skip.
+The first form starts or continues a task. With `--from`, `pear` takes your feedback for that
+phase first: `ingest`, `research`, `plan` or `implement`. Feedback continues the last pi
+session of the phase. `--skip-verify` replaces the next run of verify with a skip.
 
 While a headless phase runs, `pear run` shows a live area with the phase, the elapsed time,
 the model and the last 10 lines of agent activity. The activity shows agent messages and
@@ -195,6 +196,12 @@ count in the frontmatter does not match the items, `pear` shows a warning with t
 the field. The choices are the last lines, and `pear` reads a number from standard input. `q`
 stops `pear`. The exit code is 0 only when the task is done: quitting at a gate gives exit code
 1 and the text `stopped: the task waits for you`.
+
+At a feedback prompt, a line with `/send` sends your text and a line with `/cancel` cancels
+it. A terminal cuts one line after 4095 characters. When the last pi session of the phase
+does not exist, `pear` starts a new session and says so. After a failure, you can send the
+same text again. Only you approve a plan: if the agent approves plan.md, `pear` sets the
+review back to pending and tells you.
 
 In a terminal, titles that need you are bold, underlined and yellow. Other titles are bold and
 cyan. Item IDs are bold, field labels are faint, and warnings are bold and yellow. In plain

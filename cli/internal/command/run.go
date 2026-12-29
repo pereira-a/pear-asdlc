@@ -65,7 +65,7 @@ func newRun() *cobra.Command {
 			return runner.Run(cmd.Context())
 		},
 	}
-	cmd.Flags().StringVar(&from, "from", "", "open an interactive session of this phase first: ingest, research, plan or implement")
+	cmd.Flags().StringVar(&from, "from", "", "give feedback to this phase first: ingest, research, plan or implement")
 	cmd.Flags().BoolVar(&skipVerify, "skip-verify", false, "replace the next run of verify with a skip")
 	return cmd
 }
