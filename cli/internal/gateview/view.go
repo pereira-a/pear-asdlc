@@ -1,4 +1,4 @@
-// Package gateview chooses what each gate shows.
+// Package gateview chooses what each gate and pear show shows.
 package gateview
 
 import (
@@ -8,9 +8,11 @@ import (
 
 // View is what one gate shows.
 type View struct {
+	Title    string   // first line of a pear show view
 	Summary  string
 	Reason   string
 	Warnings []string // count problems
+	Fields   []Group  // frontmatter groups before Needs
 	Needs    []Group  // what needs the user
 	More     []Group  // what helps the user to decide
 	Artifact string   // path of the artifact, or ""

@@ -153,25 +153,7 @@ func (b *builder) buildFinalReview() {
 				})
 			}
 		}
-		criteria := b.items(artifact.PhaseVerify, "Acceptance criteria")
-		if criteria.Problem != "" {
-			criteriaGroups = append(criteriaGroups, problemGroup(criteria))
-		} else {
-			var entries []Entry
-			for _, item := range criteria.Items {
-				value, _ := item.Value("Verdict")
-				text := value
-				if note := strings.TrimSpace(item.Fields["Notes"]); note != "" {
-					text += ": " + note
-				}
-				entries = append(entries, Entry{ID: entryID(item, true), Text: text})
-			}
-			if len(entries) > 0 {
-				criteriaGroups = append(criteriaGroups, Group{
-					Title: "Acceptance criteria", Agent: true, Entries: entries,
-				})
-			}
-		}
+		criteriaGroups = b.criteriaGroups("Acceptance criteria", func(string) bool { return true })
 	}
 
 	var unverified []Entry
@@ -269,31 +251,36 @@ func (b *builder) buildNoGo() {
 	if g, ok := b.summaryGroup(artifact.PhaseVerify); ok {
 		b.view.More = append(b.view.More, g)
 	}
-	criteria := b.items(artifact.PhaseVerify, "Acceptance criteria")
-	if criteria.Problem != "" {
-		b.view.More = append(b.view.More, problemGroup(criteria))
-	} else {
-		var entries []Entry
-		for _, item := range criteria.Items {
-			value, _ := item.Value("Verdict")
-			if value != "partial" && value != "not met" && value != "not gone" {
-				continue
-			}
-			text := value
-			if note := strings.TrimSpace(item.Fields["Notes"]); note != "" {
-				text += ": " + note
-			}
-			entries = append(entries, Entry{ID: entryID(item, true), Text: text})
-		}
-		if len(entries) > 0 {
-			b.view.More = append(b.view.More, Group{
-				Title: "Criteria that are not met", Agent: true, Entries: entries,
-			})
-		}
-	}
+	b.view.More = append(b.view.More, b.criteriaGroups("Criteria that are not met", func(verdict string) bool {
+		return verdict == "partial" || verdict == "not met" || verdict == "not gone"
+	})...)
 	if len(notes) > 0 {
 		b.view.More = append(b.view.More, Group{Title: "Notes", Agent: true, Entries: notes})
 	}
+}
+
+// criteriaGroups returns the acceptance criteria group, a problem group, or nil.
+func (b *builder) criteriaGroups(title string, keep func(verdict string) bool) []Group {
+	criteria := b.items(artifact.PhaseVerify, "Acceptance criteria")
+	if criteria.Problem != "" {
+		return []Group{problemGroup(criteria)}
+	}
+	var entries []Entry
+	for _, item := range criteria.Items {
+		value, _ := item.Value("Verdict")
+		if keep != nil && !keep(value) {
+			continue
+		}
+		text := value
+		if note := strings.TrimSpace(item.Fields["Notes"]); note != "" {
+			text += ": " + note
+		}
+		entries = append(entries, Entry{ID: entryID(item, true), Text: text})
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	return []Group{{Title: title, Agent: true, Entries: entries}}
 }
 
 // findingGroups splits findings into blockers and notes.
@@ -511,6 +498,24 @@ func (b *builder) contradictedAssumptions() {
 	}
 }
 
+// assumptionsGroups returns the assumptions group from ingest, or a problem group.
+func (b *builder) assumptionsGroups() []Group {
+	assumptionSection := b.items(artifact.PhaseIngest, "Assumptions")
+	if assumptionSection.Problem != "" {
+		return []Group{problemGroup(assumptionSection)}
+	}
+	var entries []Entry
+	for _, item := range assumptionSection.Items {
+		text := fmt.Sprintf("%s (risk: %s)",
+			strings.TrimSpace(item.Fields["Assumption"]), strings.TrimSpace(item.Fields["Risk if wrong"]))
+		entries = append(entries, Entry{ID: entryID(item, true), Text: text})
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	return []Group{{Title: "Assumptions", Agent: true, Entries: entries}}
+}
+
 // buildPlanReview adds the groups for GatePlanReview.
 func (b *builder) buildPlanReview() {
 	var madeDecisions []Group
@@ -552,7 +557,8 @@ func (b *builder) buildPlanReview() {
 		}
 	}
 
-	var summary, approach, phases, assumptions, notPlanned []Group
+	var summary, approach, phases, notPlanned []Group
+	assumptions := b.assumptionsGroups()
 	if g, ok := b.summaryGroup(artifact.PhasePlan); ok {
 		summary = append(summary, g)
 	}
@@ -592,21 +598,6 @@ func (b *builder) buildPlanReview() {
 		}
 		if len(entries) > 0 {
 			phases = append(phases, Group{Title: "Phases", Agent: true, Entries: entries})
-		}
-	}
-
-	assumptionSection := b.items(artifact.PhaseIngest, "Assumptions")
-	if assumptionSection.Problem != "" {
-		assumptions = append(assumptions, problemGroup(assumptionSection))
-	} else {
-		var entries []Entry
-		for _, item := range assumptionSection.Items {
-			text := fmt.Sprintf("%s (risk: %s)",
-				strings.TrimSpace(item.Fields["Assumption"]), strings.TrimSpace(item.Fields["Risk if wrong"]))
-			entries = append(entries, Entry{ID: entryID(item, true), Text: text})
-		}
-		if len(entries) > 0 {
-			assumptions = append(assumptions, Group{Title: "Assumptions", Agent: true, Entries: entries})
 		}
 	}
 
