@@ -1,9 +1,6 @@
 package command
 
 import (
-	"fmt"
-	"os"
-
 	"github.com/spf13/cobra"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
@@ -24,15 +21,7 @@ func newShow() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wd, err := os.Getwd()
-			if err != nil {
-				return fmt.Errorf("get working directory: %w", err)
-			}
-			root, err := artifact.FindRoot(wd)
-			if err != nil {
-				return err
-			}
-			dir, err := artifact.TaskDir(root, args[0])
+			root, dir, err := resolveTask(args[0], false)
 			if err != nil {
 				return err
 			}

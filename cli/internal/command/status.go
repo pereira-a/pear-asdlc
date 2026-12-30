@@ -2,12 +2,10 @@ package command
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 )
@@ -19,15 +17,7 @@ func newStatus() *cobra.Command {
 		Short: "Show the state of a task and the next action",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			wd, err := os.Getwd()
-			if err != nil {
-				return fmt.Errorf("get working directory: %w", err)
-			}
-			root, err := artifact.FindRoot(wd)
-			if err != nil {
-				return err
-			}
-			dir, err := artifact.TaskDir(root, args[0])
+			root, dir, err := resolveTask(args[0], false)
 			if err != nil {
 				return err
 			}

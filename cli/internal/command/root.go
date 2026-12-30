@@ -1,7 +1,14 @@
 // Package command holds the Cobra commands of pear.
 package command
 
-import "github.com/spf13/cobra"
+import (
+	"fmt"
+	"os"
+
+	"github.com/spf13/cobra"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+)
 
 // NewRoot returns the pear command. Without arguments, it prints its usage.
 func NewRoot() *cobra.Command {
@@ -17,4 +24,26 @@ func NewRoot() *cobra.Command {
 	}
 	root.AddCommand(newStatus(), newRun(), newShow(), newFeedback())
 	return root
+}
+
+// resolveTask returns the project root and the task folder of taskID.
+// When create is true it creates the task folder first.
+func resolveTask(taskID string, create bool) (root, dir string, err error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", "", fmt.Errorf("get working directory: %w", err)
+	}
+	root, err = artifact.FindRoot(wd)
+	if err != nil {
+		return "", "", err
+	}
+	if create {
+		dir, err = artifact.CreateTaskDir(root, taskID)
+	} else {
+		dir, err = artifact.TaskDir(root, taskID)
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return root, dir, nil
 }

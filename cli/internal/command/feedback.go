@@ -2,7 +2,6 @@ package command
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -20,15 +19,7 @@ func newFeedback() *cobra.Command {
 		Short: "Send feedback to one phase of a task and stop",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			wd, err := os.Getwd()
-			if err != nil {
-				return fmt.Errorf("get working directory: %w", err)
-			}
-			root, err := artifact.FindRoot(wd)
-			if err != nil {
-				return err
-			}
-			dir, err := artifact.TaskDir(root, args[0])
+			root, dir, err := resolveTask(args[0], false)
 			if err != nil {
 				return err
 			}
