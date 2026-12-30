@@ -239,8 +239,9 @@ Some terminals send the same key for Shift+Enter and Enter. Use Ctrl+J there. In
 Shift+Enter needs `set -g extended-keys on`. When the input or the output is not a terminal,
 a line end sends the text. When the last pi session of the phase does not exist, `pear` starts
 a new session and says so. After a failure at a gate, you can send the
-same text again. Only you approve a plan: if the agent approves plan.md, `pear` sets the
-review back to pending and tells you.
+same text again. Only you approve a plan: after feedback, if the agent sets `review: approved`
+in `plan.md`, `pear` sets the review back to pending and tells you. `pear` does not check who
+approved a new plan: a fresh `plan` run that writes `review: approved` goes to the next phase.
 
 In a terminal, titles that need you are bold, underlined and yellow. Other titles are bold and
 cyan. Item IDs are bold, field labels are faint, and warnings are bold and yellow. In plain
@@ -348,8 +349,9 @@ The skills apply them in a few concrete ways:
   improvises around a failure.
 - **Evidence over claims:** every result has a command and an exit code. The verifier re-runs
   the gate itself.
-- **Humans decide:** the plan and the pull request need a human yes. The agent never approves
-  its own work.
+- **Humans decide:** the plan and the pull request need a human yes. The skills never approve
+  their own work, and `pear` removes an approval that a feedback run wrote. `pear` does not
+  check who approved a new plan.
 - **Unambiguous plans:** plans follow the ASD-STE100 Simplified Technical English writing rules,
   so each step has one meaning.
 

@@ -15,6 +15,10 @@ import (
 // RejectApproval sets the review field of plan.md in dir back to pending when
 // the file changed from before and its review field is approved. It reports
 // whether it wrote the file.
+//
+// It runs after feedback, not after a fresh plan run. A new plan that the
+// agent marks as approved is trusted on purpose (DR-11); only the user should
+// approve a plan, but pear does not check who wrote a new approval.
 func RejectApproval(dir string, before []byte) (bool, error) {
 	path := filepath.Join(dir, "plan.md")
 	data, err := os.ReadFile(path)
