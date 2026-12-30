@@ -125,21 +125,7 @@ func (b *builder) buildShowVerify() {
 // buildShowPR adds the groups of pr to a show view.
 func (b *builder) buildShowPR() {
 	if _, problem := b.in.Documents[artifact.PhasePR].Text("Needs attention"); problem == nil {
-		needs := b.items(artifact.PhasePR, "Needs attention")
-		if needs.Problem != nil {
-			b.view.Needs = append(b.view.Needs, problemGroup(needs))
-		} else if len(needs.Items) > 0 {
-			var entries []Entry
-			for _, item := range needs.Items {
-				entries = append(entries, Entry{
-					ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnItem]),
-					Fields: itemFields(item, artifact.ColumnNeeded),
-				})
-			}
-			b.view.Needs = append(b.view.Needs, Group{
-				Title: "Needs attention", Agent: true, Entries: entries,
-			})
-		}
+		b.view.Needs = append(b.view.Needs, b.needsAttentionGroups()...)
 	}
 	if g, ok := b.proseGroup(artifact.PhasePR, "Title"); ok {
 		b.view.More = append(b.view.More, g)
