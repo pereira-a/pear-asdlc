@@ -175,8 +175,8 @@ frontmatter fields in file order. `pear show` shows a warning with the reason wh
 out of date. It starts no agent and changes nothing on disk.
 
 `--full` shows the complete artifact. It shows all fields, headings, text, code and table
-cells. It does not show Markdown markers, YAML comments, code fence languages or the column
-names of a table without rows. `--open-artifact` opens the artifact in your editor. `--full`
+cells. It does not show Markdown markers, YAML comments, code fence languages or link titles.
+`--open-artifact` opens the artifact in your editor. `--full`
 and `--open-artifact` cannot be used together. `pear show` does not compare the task spec with
 `spec.md`. Only `pear run` does this check.
 

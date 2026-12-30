@@ -70,6 +70,27 @@ func TestDocumentFields(t *testing.T) {
 
 }
 
+func TestSubmittedDescription(t *testing.T) {
+	const body = "## Description (as submitted)\n\n" +
+		"The intro.\n\n" +
+		"# Top\n\n" +
+		"Top text.\n\n" +
+		"## Changes ##\n\n" +
+		"- One.\n\n" +
+		"## Changelog\n\n" +
+		"Initial.\n"
+	dir := t.TempDir()
+	content := "---\ntask_id: task\nphase: pr\n---\n\n" + body
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "pr.md"), []byte(content), 0o644))
+	docs, err := artifact.ReadDocuments(dir)
+	require.NoError(t, err)
+
+	got, ok := docs[artifact.PhasePR].SubmittedDescription()
+
+	require.True(t, ok)
+	assert.Equal(t, "The intro.\n\n# Top\n\nTop text.\n\n## Changes ##\n\n- One.", got)
+}
+
 func TestDocumentSections(t *testing.T) {
 	const body = "Intro text.\n\n" +
 		"# Plan title\n\n" +

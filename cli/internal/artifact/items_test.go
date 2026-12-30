@@ -274,6 +274,20 @@ func TestItemsReportsProblem(t *testing.T) {
 			raw:     "| Item | Reason |\n|------|--------|\n| x | y | z |",
 		},
 		{
+			name: "missing cell", file: "plan.md", phase: artifact.PhasePlan,
+			body:    "## Not planned\n\n| Item | Reason |\n|------|--------|\n| x |\n",
+			heading: "Not planned",
+			problem: `plan.md: section "Not planned": row "x" has 1 cells, want 2`,
+			raw:     "| Item | Reason |\n|------|--------|\n| x |",
+		},
+		{
+			name: "text directly below the table", file: "plan.md", phase: artifact.PhasePlan,
+			body:    "## Not planned\n\n| Item | Reason |\n|------|--------|\n| x | y |\nMore text\n",
+			heading: "Not planned",
+			problem: `plan.md: section "Not planned": row "More text" has 1 cells, want 2`,
+			raw:     "| Item | Reason |\n|------|--------|\n| x | y |\nMore text",
+		},
+		{
 			name: "unknown value", file: "verify.md", phase: artifact.PhaseVerify,
 			body:    "## Findings\n\n| ID | Severity | Finding | Evidence | Returns to |\n|----|----------|---------|----------|------------|\n| V-1 | minor | Find it. | log | plan |\n",
 			heading: "Findings",

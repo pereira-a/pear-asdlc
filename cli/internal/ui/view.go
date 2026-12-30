@@ -161,6 +161,9 @@ func proseCode(text, base string) []string {
 
 // proseTable returns the lines of the rows of a table block.
 func proseTable(block markdown.Block, base string, contentWidth int) []string {
+	if len(block.Rows) == 0 {
+		return hanging(base, base, strings.Join(tableRowParts(nil, block.Columns), "; "), contentWidth)
+	}
 	var lines []string
 	for _, row := range block.Rows {
 		parts := tableRowParts(block.Columns, row)
