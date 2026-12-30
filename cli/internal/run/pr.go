@@ -80,9 +80,11 @@ func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
 	if err != nil {
 		_, after, stateErr := ReadState(ctx, r.Root, r.Dir, r.Spec)
 		if stateErr != nil {
+			r.showPhaseError(err)
 			return stateErr
 		}
 		if after.Next.Kind == pipeline.ActionAsk && after.Next.Gate == pipeline.GateOpenFailed {
+			r.showPhaseError(err)
 			return nil
 		}
 		return err

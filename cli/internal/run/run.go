@@ -28,14 +28,51 @@ var errStopped = errors.New("stopped: the task waits for you")
 // errNotSent is returned when the user sends no feedback.
 var errNotSent = errors.New("stopped: no feedback was sent")
 
-// shownError is an error that Fail has already printed.
-type shownError struct {
-	err error
+// PhaseError is a failure of one phase session. It carries the phase, the
+// cause, the log path and the last message so the runner can print it once.
+type PhaseError struct {
+	Phase       artifact.Phase
+	Cause       error
+	LogPath     string
+	LastMessage string
+
+	display *ui.Phase
+	printed bool
 }
 
-func (e shownError) Error() string { return e.err.Error() }
+func (e *PhaseError) Error() string {
+	msg := e.Cause.Error()
+	prefix := string(e.Phase) + ": "
+	if strings.HasPrefix(msg, prefix) {
+		return msg
+	}
+	return prefix + msg
+}
 
-func (e shownError) Unwrap() error { return e.err }
+func (e *PhaseError) Unwrap() error { return e.Cause }
+
+// printPhaseError prints a PhaseError once.
+func (r *Runner) printPhaseError(e *PhaseError) {
+	if e.printed {
+		return
+	}
+	e.printed = true
+	if e.display != nil {
+		e.display.Fail(e.Cause.Error(), existingLogPath(e.LogPath), e.LastMessage)
+		return
+	}
+	r.UI.Failure(e.Cause.Error())
+}
+
+// showPhaseError prints a PhaseError in err and reports whether err is one.
+func (r *Runner) showPhaseError(err error) bool {
+	e, ok := errors.AsType[*PhaseError](err)
+	if !ok {
+		return false
+	}
+	r.printPhaseError(e)
+	return true
+}
 
 // Runner runs the phases of one task and stops at each gate.
 type Runner struct {
@@ -61,7 +98,7 @@ func (r *Runner) report(err error) error {
 	if err == nil {
 		return r.UI.Err()
 	}
-	if _, ok := errors.AsType[shownError](err); ok {
+	if r.showPhaseError(err) {
 		return joinError(err, r.UI.Err())
 	}
 	if errors.Is(err, errStopped) || errors.Is(err, errNotSent) {
@@ -235,12 +272,16 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 		return result.err
 	}
 	if result.err != nil {
-		result.display.Fail(result.err.Error(), existingLogPath(result.logPath), result.text)
-		return shownError{fmt.Errorf("%s: %w", phase, result.err)}
+		return &PhaseError{
+			Phase: phase, Cause: result.err, LogPath: result.logPath,
+			LastMessage: result.text, display: result.display,
+		}
 	}
 	if err := r.checkResult(ctx, phase, before, approved); err != nil {
-		result.display.Fail(err.Error(), existingLogPath(result.logPath), result.text)
-		return shownError{err}
+		return &PhaseError{
+			Phase: phase, Cause: err, LogPath: result.logPath,
+			LastMessage: result.text, display: result.display,
+		}
 	}
 	result.display.Done(result.text)
 	return nil

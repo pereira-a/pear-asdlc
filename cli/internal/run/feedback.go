@@ -160,11 +160,15 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		failErr = stateErr
 	}
 	if failErr != nil {
-		result.display.Fail(failErr.Error(), existingLogPath(result.logPath), result.text)
+		phaseErr := &PhaseError{
+			Phase: phase, Cause: failErr, LogPath: result.logPath,
+			LastMessage: result.text, display: result.display,
+		}
 		if rejected {
+			r.printPhaseError(phaseErr)
 			r.UI.Info(approvalMessage)
 		}
-		return shownError{fmt.Errorf("%s: %w", phase, failErr)}
+		return phaseErr
 	}
 	result.display.Done(result.text)
 	if rejected {
@@ -187,7 +191,7 @@ func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifa
 		if err == nil {
 			return nil
 		}
-		if _, ok := errors.AsType[shownError](err); !ok {
+		if !r.showPhaseError(err) {
 			r.UI.Failure(err.Error())
 		}
 	choices:
