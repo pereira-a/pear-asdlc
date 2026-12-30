@@ -49,9 +49,9 @@ func (r *Runner) checkFeedback(text string, err error) (string, bool, error) {
 
 // changedFiles returns the names of the task files that changed after since.
 func changedFiles(dir string, since time.Time) ([]string, error) {
-	names := []string{
-		"spec.md", "ingest.md", "research.md",
-		"plan.md", "implement.md", "verify.md", "pr.md",
+	names := []string{"spec.md"}
+	for _, phase := range artifact.Phases() {
+		names = append(names, string(phase)+".md")
 	}
 	var changed []string
 	for _, name := range names {

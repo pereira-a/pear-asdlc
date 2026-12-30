@@ -145,10 +145,7 @@ func (r *Runner) checkSkills(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, phase := range []artifact.Phase{
-		artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan,
-		artifact.PhaseImplement, artifact.PhaseVerify, artifact.PhasePR,
-	} {
+	for _, phase := range artifact.Phases() {
 		name := "pear-" + string(phase)
 		if !slices.Contains(skills, name) {
 			return fmt.Errorf("pi does not list the skill %s", name)

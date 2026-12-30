@@ -16,16 +16,23 @@ const (
 	PhasePR        Phase = "pr"
 )
 
-// ParsePhase returns the phase with the given name.
-func ParsePhase(name string) (Phase, error) {
-	allowed := []string{"ingest", "research", "plan", "implement", "verify", "pr"}
-	for _, phase := range []Phase{
+// Phases returns the six phases in pipeline order.
+func Phases() []Phase {
+	return []Phase{
 		PhaseIngest, PhaseResearch, PhasePlan,
 		PhaseImplement, PhaseVerify, PhasePR,
-	} {
+	}
+}
+
+// ParsePhase returns the phase with the given name.
+func ParsePhase(name string) (Phase, error) {
+	phases := Phases()
+	allowed := make([]string, len(phases))
+	for i, phase := range phases {
 		if string(phase) == name {
 			return phase, nil
 		}
+		allowed[i] = string(phase)
 	}
 	return "", fmt.Errorf("unknown phase %q, want %s", name, joinOptions(allowed))
 }

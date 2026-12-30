@@ -112,13 +112,9 @@ func (d *Document) Sections() []TextSection {
 // error only when a file exists and pear cannot read it.
 func ReadDocuments(dir string) (Documents, error) {
 	docs := Documents{}
-	phases := []Phase{
-		PhaseIngest, PhaseResearch, PhasePlan,
-		PhaseImplement, PhaseVerify, PhasePR,
-	}
 	taskID := filepath.Base(filepath.Clean(dir))
 	var errs []error
-	for _, phase := range phases {
+	for _, phase := range Phases() {
 		file := string(phase) + ".md"
 		doc := &Document{phase: phase, file: file}
 		path := filepath.Join(dir, file)
