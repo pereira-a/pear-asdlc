@@ -2,7 +2,6 @@
 package pi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,13 +34,16 @@ func Skills(ctx context.Context, dir string) ([]string, error) {
 	cmd := exec.CommandContext(ctx, "pi", "--mode", "rpc", "--no-session")
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(`{"id":"1","type":"get_commands"}` + "\n")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, proc.CommandError("pi get_commands", err, stderr.String())
+	stdout, err := cmd.Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		stderr := ""
+		if errors.As(err, &exitErr) {
+			stderr = string(exitErr.Stderr)
+		}
+		return nil, proc.CommandError("pi get_commands", err, stderr)
 	}
-	return parseSkills(stdout.Bytes())
+	return parseSkills(stdout)
 }
 
 // commandResponse is one record of the RPC response of get_commands.
