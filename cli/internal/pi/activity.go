@@ -205,10 +205,7 @@ func toolTarget(dir string, raw json.RawMessage) string {
 			continue
 		}
 		if key == "path" && dir != "" {
-			prefix := dir + string(filepath.Separator)
-			if rest, cut := strings.CutPrefix(value, prefix); cut {
-				value = rest
-			}
+			value = strings.TrimPrefix(value, dir+string(filepath.Separator))
 		}
 		parts = append(parts, value)
 	}

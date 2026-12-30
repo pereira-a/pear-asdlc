@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
@@ -31,7 +33,7 @@ func (r *Runner) addPRUnverified(ctx context.Context, task artifact.Task, in *pr
 	if err != nil {
 		return err
 	}
-	in.Unverified = hasUnverifiedCommit(commits)
+	in.Unverified = slices.ContainsFunc(commits, func(c gateview.Commit) bool { return !c.Verified })
 	return nil
 }
 

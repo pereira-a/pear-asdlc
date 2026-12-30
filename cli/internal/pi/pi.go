@@ -81,8 +81,8 @@ func parseSkills(data []byte) ([]string, error) {
 		}
 		var skills []string
 		for _, c := range r.Data.Commands {
-			if c.Source == "skill" && strings.HasPrefix(c.Name, "skill:") {
-				skills = append(skills, strings.TrimPrefix(c.Name, "skill:"))
+			if name, ok := strings.CutPrefix(c.Name, "skill:"); ok && c.Source == "skill" {
+				skills = append(skills, name)
 			}
 		}
 		return skills, nil

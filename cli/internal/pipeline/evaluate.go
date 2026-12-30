@@ -75,7 +75,7 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 	return Status{Phases: phases, Next: next}
 }
 
-// phaseVersions returns the version of each artifact that exists, and 0 for the others.
+// phaseVersions returns the version of each artifact that exists.
 func phaseVersions(task artifact.Task) map[artifact.Phase]int {
 	versions := make(map[artifact.Phase]int, len(artifact.Phases()))
 	if task.Ingest != nil {
@@ -369,32 +369,13 @@ func (e evaluateEnv) evaluatePR() phaseResult {
 
 // input returns the inputRef of an earlier phase for outOfDateReason.
 func (e evaluateEnv) input(phase artifact.Phase, basedOn int) inputRef {
+	version, exists := e.versions[phase]
 	return inputRef{
 		file:    phase.File(),
-		exists:  e.exists(phase),
-		version: e.versions[phase],
+		exists:  exists,
+		version: version,
 		state:   e.states[phase],
 		basedOn: basedOn,
-	}
-}
-
-// exists reports whether the artifact of a phase exists.
-func (e evaluateEnv) exists(phase artifact.Phase) bool {
-	switch phase {
-	case artifact.PhaseIngest:
-		return e.task.Ingest != nil
-	case artifact.PhaseResearch:
-		return e.task.Research != nil
-	case artifact.PhasePlan:
-		return e.task.Plan != nil
-	case artifact.PhaseImplement:
-		return e.task.Implement != nil
-	case artifact.PhaseVerify:
-		return e.task.Verify != nil
-	case artifact.PhasePR:
-		return e.task.PR != nil
-	default:
-		return false
 	}
 }
 

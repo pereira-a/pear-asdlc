@@ -2,6 +2,7 @@ package run
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
@@ -78,11 +79,13 @@ func feedbackPrompt(taskID string, phase artifact.Phase, specPath, text string, 
 
 // prompt returns the prompt of a pi session.
 func prompt(in promptInput) string {
-	lines := []string{promptHead(in)}
-	lines = append(lines, promptSpec(in)...)
-	lines = append(lines, promptSession(in)...)
-	lines = append(lines, promptFeedbackText(in)...)
-	lines = append(lines, promptRequest(in)...)
+	lines := slices.Concat(
+		[]string{promptHead(in)},
+		promptSpec(in),
+		promptSession(in),
+		promptFeedbackText(in),
+		promptRequest(in),
+	)
 	return strings.Join(lines, "\n") + "\n"
 }
 

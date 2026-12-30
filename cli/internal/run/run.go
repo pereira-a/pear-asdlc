@@ -115,13 +115,7 @@ func (r *Runner) report(err error) error {
 // joinError returns err and writeErr together. It does not repeat writeErr
 // when err already carries it.
 func joinError(err, writeErr error) error {
-	if writeErr == nil {
-		return err
-	}
-	if err == nil {
-		return writeErr
-	}
-	if errors.Is(err, writeErr) {
+	if writeErr == nil || errors.Is(err, writeErr) {
 		return err
 	}
 	return errors.Join(err, writeErr)
@@ -348,28 +342,10 @@ func (r *Runner) addUserCommits(ctx context.Context, task artifact.Task, in *pro
 	if err != nil {
 		return err
 	}
-	in.UserCommits = hasUserCommit(commits)
+	in.UserCommits = slices.ContainsFunc(commits, func(c gateview.Commit) bool {
+		return c.Author == gateview.AuthorYou
+	})
 	return nil
-}
-
-// hasUserCommit reports whether one of the commits is from the user.
-func hasUserCommit(commits []gateview.Commit) bool {
-	for _, c := range commits {
-		if c.Author == gateview.AuthorYou {
-			return true
-		}
-	}
-	return false
-}
-
-// hasUnverifiedCommit reports whether one of the commits is not verified.
-func hasUnverifiedCommit(commits []gateview.Commit) bool {
-	for _, c := range commits {
-		if !c.Verified {
-			return true
-		}
-	}
-	return false
 }
 
 // readArtifact reads the bytes of the artifact of a phase. A missing file gives nil.

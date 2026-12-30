@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -41,15 +42,13 @@ func Load(root string) (Config, error) {
 		return Config{}, fmt.Errorf("read pear.yaml: %w", err)
 	}
 	var f file
-	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
 		return Config{}, fmt.Errorf("pear.yaml: %w", err)
 	}
-	if f.Harness != "" {
-		if f.Harness != DefaultHarness {
-			return Config{}, fmt.Errorf("pear.yaml: field %q: unknown value %q, want %s", "harness", f.Harness, DefaultHarness)
-		}
+	if f.Harness != "" && f.Harness != DefaultHarness {
+		return Config{}, fmt.Errorf("pear.yaml: field %q: unknown value %q, want %s", "harness", f.Harness, DefaultHarness)
 	}
 	for name, model := range f.Models {
 		phase := artifact.Phase(name)

@@ -1,7 +1,11 @@
 // Package markdown reads the Markdown blocks and inline text of artifacts.
 package markdown
 
-import "strings"
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
 
 // Kind names the kind of a Markdown block.
 type Kind string
@@ -150,30 +154,19 @@ func scanHeadings(lines []string) []headingAt {
 // section before it.
 func Sections(text string, maxLevel int) []Section {
 	lines := splitLines(text)
-	headings := scanHeadings(lines)
+	headings := slices.DeleteFunc(scanHeadings(lines), func(h headingAt) bool { return h.level > maxLevel })
+	// The end of the text closes the last section, as a heading would.
+	ends := append(headings, headingAt{index: len(lines)})
+	body := func(start, end int) string {
+		return strings.TrimSpace(strings.Join(lines[start:end], "\n"))
+	}
 	var sections []Section
-	start := 0
-	heading := ""
-	level := 0
-	hasHeading := false
-	flush := func(end int) {
-		body := strings.TrimSpace(strings.Join(lines[start:end], "\n"))
-		if !hasHeading && body == "" {
-			return
-		}
-		sections = append(sections, Section{Heading: heading, Level: level, Text: body})
+	if above := body(0, ends[0].index); above != "" {
+		sections = append(sections, Section{Text: above})
 	}
-	for _, h := range headings {
-		if h.level > maxLevel {
-			continue
-		}
-		flush(h.index)
-		start = h.index + 1
-		heading = h.text
-		level = h.level
-		hasHeading = true
+	for i, h := range headings {
+		sections = append(sections, Section{Heading: h.text, Level: h.level, Text: body(h.index+1, ends[i+1].index)})
 	}
-	flush(len(lines))
 	return sections
 }
 
@@ -195,24 +188,16 @@ func TrailingSection(text string, level int, heading string) (string, bool) {
 func Intro(text string) (intro string, headings []string) {
 	lines := splitLines(text)
 	found := scanHeadings(lines)
-	first := -1
-	for i, h := range found {
-		if h.level >= 3 {
-			first = i
-			break
-		}
-	}
+	first := slices.IndexFunc(found, func(h headingAt) bool { return h.level >= 3 })
 	if first < 0 {
 		return strings.TrimSpace(strings.Join(lines, "\n")), nil
 	}
-	intro = strings.TrimSpace(strings.Join(lines[:found[first].index], "\n"))
-	firstLevel := found[first].level
 	for _, h := range found[first:] {
-		if h.level == firstLevel {
+		if h.level == found[first].level {
 			headings = append(headings, h.text)
 		}
 	}
-	return intro, headings
+	return strings.TrimSpace(strings.Join(lines[:found[first].index], "\n")), headings
 }
 
 // isContinuation reports whether lines[i] continues a paragraph or list item.
@@ -271,39 +256,25 @@ func fenceEnd(line string, ch byte, length int) bool {
 
 // headingLine returns the level and text of an ATX heading line.
 func headingLine(line string) (int, string, bool) {
-	trimmed := strings.TrimLeft(line, " ")
-	level := 0
-	for level < len(trimmed) && trimmed[level] == '#' {
-		level++
-	}
-	if level == 0 || level > 6 || level == len(trimmed) {
+	line = strings.TrimLeft(line, " ")
+	text := strings.TrimLeft(line, "#")
+	level := len(line) - len(text)
+	if level == 0 || level > 6 || !strings.HasPrefix(text, " ") && !strings.HasPrefix(text, "\t") {
 		return 0, "", false
 	}
-	if trimmed[level] != ' ' && trimmed[level] != '\t' {
-		return 0, "", false
-	}
-	return level, strings.TrimSpace(trimmed[level:]), true
+	return level, strings.TrimSpace(text), true
 }
+
+// listMarker is the spaces, the marker and the text of a list item line.
+var listMarker = regexp.MustCompile(`^( *)([-*+]|[0-9]+\.) (.*)$`)
 
 // listItem returns the level, marker and text of a list item line.
 func listItem(line string) (int, string, string, bool) {
-	trimmed := strings.TrimLeft(line, " ")
-	level := len(line) - len(trimmed)
-	if trimmed == "" {
+	m := listMarker.FindStringSubmatch(line)
+	if m == nil {
 		return 0, "", "", false
 	}
-	if (trimmed[0] == '-' || trimmed[0] == '*' || trimmed[0] == '+') &&
-		len(trimmed) > 1 && trimmed[1] == ' ' {
-		return level, string(trimmed[0]), strings.TrimSpace(trimmed[2:]), true
-	}
-	j := 0
-	for j < len(trimmed) && trimmed[j] >= '0' && trimmed[j] <= '9' {
-		j++
-	}
-	if j > 0 && j+1 < len(trimmed) && trimmed[j] == '.' && trimmed[j+1] == ' ' {
-		return level, trimmed[:j+1], strings.TrimSpace(trimmed[j+2:]), true
-	}
-	return 0, "", "", false
+	return len(m[1]), m[2], strings.TrimSpace(m[3]), true
 }
 
 // isTableStart reports whether lines[i] starts a table with a valid delimiter row.
@@ -327,20 +298,12 @@ func isTableStart(lines []string, i int) bool {
 	return true
 }
 
+// delimiterCell is a cell such as "---" or ":---:".
+var delimiterCell = regexp.MustCompile(`^:?-+:?$`)
+
 // isDelimiterCell reports whether cell is a table delimiter cell.
 func isDelimiterCell(cell string) bool {
-	cell = strings.TrimSpace(cell)
-	cell = strings.TrimPrefix(cell, ":")
-	cell = strings.TrimSuffix(cell, ":")
-	if cell == "" {
-		return false
-	}
-	for i := 0; i < len(cell); i++ {
-		if cell[i] != '-' {
-			return false
-		}
-	}
-	return true
+	return delimiterCell.MatchString(strings.TrimSpace(cell))
 }
 
 // parseTableRow returns the cells of a table line.

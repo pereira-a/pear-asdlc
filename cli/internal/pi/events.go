@@ -62,12 +62,12 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 	}
 	w.buf = append(w.buf, p...)
 	for {
-		i := bytes.IndexByte(w.buf, '\n')
-		if i < 0 {
+		line, rest, ok := bytes.Cut(w.buf, []byte("\n"))
+		if !ok {
 			break
 		}
-		line := bytes.TrimSuffix(w.buf[:i], []byte("\r"))
-		w.buf = w.buf[i+1:]
+		w.buf = rest
+		line = bytes.TrimSuffix(line, []byte("\r"))
 		w.readRecord(line)
 		if w.reader != nil {
 			w.reader.read(line)

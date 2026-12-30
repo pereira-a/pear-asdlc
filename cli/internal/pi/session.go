@@ -27,26 +27,18 @@ type SavedSession struct {
 // in logDir that starts with a session header. A missing folder or no match
 // gives an empty SavedSession and no error.
 func LastSession(logDir, phase string) (SavedSession, error) {
-	entries, err := os.ReadDir(logDir)
+	entries, err := os.ReadDir(logDir) // sorted by name, so the newest log is last
 	if errors.Is(err, fs.ErrNotExist) {
 		return SavedSession{}, nil
 	}
 	if err != nil {
 		return SavedSession{}, fmt.Errorf("read log folder %s: %w", logDir, err)
 	}
-	prefix := phase + "-"
-	var names []string
-	for _, entry := range entries {
-		if entry.IsDir() {
+	for _, entry := range slices.Backward(entries) {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, phase+"-") || !strings.HasSuffix(name, ".jsonl") {
 			continue
 		}
-		name := entry.Name()
-		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".jsonl") {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-	for _, name := range slices.Backward(names) {
 		path := filepath.Join(logDir, name)
 		id, err := firstSessionID(path)
 		if err != nil {

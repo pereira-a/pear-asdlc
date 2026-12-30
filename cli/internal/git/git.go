@@ -2,6 +2,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,10 +20,7 @@ type Commit struct {
 
 // ShortHash returns the first 7 characters of a hash.
 func ShortHash(hash string) string {
-	if len(hash) < 7 {
-		return hash
-	}
-	return hash[:7]
+	return hash[:min(len(hash), 7)]
 }
 
 // Commits returns the commits in from..branch, oldest first.
@@ -30,12 +28,7 @@ func Commits(ctx context.Context, dir, from, branch string) ([]Commit, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "log", "--reverse", "--format=%H%x09%s", from+"..refs/heads/"+branch, "--")
 	stdout, err := cmd.Output()
 	if err != nil {
-		prefix := fmt.Sprintf("git log %s..%s", from, branch)
-		stderr := exitStderr(err)
-		if strings.TrimSpace(stderr) != "" {
-			return nil, proc.CommandError(prefix, nil, stderr)
-		}
-		return nil, proc.CommandError(prefix, err, "")
+		return nil, gitError(fmt.Sprintf("git log %s..%s", from, branch), err)
 	}
 	var commits []Commit
 	for line := range strings.SplitSeq(string(stdout), "\n") {
@@ -56,25 +49,19 @@ func Commits(ctx context.Context, dir, from, branch string) ([]Commit, error) {
 func BranchTip(ctx context.Context, dir, branch string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
 	stdout, err := cmd.Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(exitErr.Stderr) == 0 {
+		return "", nil
+	}
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && len(exitErr.Stderr) == 0 {
-			return "", nil
-		}
-		prefix := "git rev-parse " + branch
-		stderr := exitStderr(err)
-		if strings.TrimSpace(stderr) != "" {
-			return "", proc.CommandError(prefix, nil, stderr)
-		}
-		return "", proc.CommandError(prefix, err, "")
+		return "", gitError("git rev-parse "+branch, err)
 	}
 	return strings.TrimSpace(string(stdout)), nil
 }
 
-// exitStderr returns the stderr text of a failed command, or "".
-func exitStderr(err error) string {
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-		return string(exitErr.Stderr)
+// gitError names the command and gives its stderr text, or err without one.
+func gitError(command string, err error) error {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(bytes.TrimSpace(exitErr.Stderr)) > 0 {
+		return proc.CommandError(command, nil, string(exitErr.Stderr))
 	}
-	return ""
+	return proc.CommandError(command, err, "")
 }
