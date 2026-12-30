@@ -1,7 +1,6 @@
 package artifact
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -32,20 +31,6 @@ func newFields(file, taskID, phase string, data []byte) (*fields, error) {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	return &fields{file: file, taskID: taskID, phase: phase, fm: fm}, nil
-}
-
-// frontmatter returns the text between the first line "---" and a later line "---".
-func frontmatter(data []byte) ([]byte, error) {
-	lines := strings.Split(string(data), "\n")
-	if strings.TrimSuffix(lines[0], "\r") != "---" {
-		return nil, errors.New(`no frontmatter between two "---" lines`)
-	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSuffix(lines[i], "\r") == "---" {
-			return []byte(strings.Join(lines[1:i], "\n")), nil
-		}
-	}
-	return nil, errors.New(`no frontmatter between two "---" lines`)
 }
 
 // errf records one problem with the file and the field.

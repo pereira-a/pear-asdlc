@@ -45,32 +45,43 @@ func RejectApproval(dir string, before []byte) (bool, error) {
 // line of the field and writes the file with a temporary file and a rename.
 func SetReview(dir string, review Review) error {
 	path := filepath.Join(dir, "plan.md")
+	return updateFields(dir, path, []Field{{Name: "review", Value: string(review)}}, false)
+}
+
+// updateFields writes the fields in the file at path and checks the result.
+// It changes only the lines of the fields that it writes. A missing field is
+// added before the closing delimiter when insertMissing is true.
+func updateFields(dir, path string, updates []Field, insertMissing bool) error {
+	file := filepath.Base(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 	fm, err := NewFrontmatter(data)
 	if err != nil {
-		return fmt.Errorf("plan.md: %w", err)
+		return fmt.Errorf("%s: %w", file, err)
 	}
-	updated, err := fm.Update([]Field{{Name: "review", Value: string(review)}}, false)
+	updated, err := fm.Update(updates, insertMissing)
 	if err != nil {
-		return fmt.Errorf("plan.md: %w", err)
+		return fmt.Errorf("%s: %w", file, err)
 	}
-	if err := checkReview(updated, review); err != nil {
-		return err
+	if err := verifyFields(updated, updates); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
 	}
 	return writeFile(dir, path, updated)
 }
 
-// checkReview parses the new plan text and checks that review has the wanted value.
-func checkReview(data []byte, review Review) error {
+// verifyFields parses updated data again and checks that each update took effect.
+func verifyFields(data []byte, updates []Field) error {
 	fm, err := NewFrontmatter(data)
 	if err != nil {
-		return fmt.Errorf("plan.md: %w", err)
+		return err
 	}
-	if got := fm.Value("review"); got != string(review) {
-		return fmt.Errorf("plan.md: field %q: value %q after the write, want %q", "review", got, review)
+	for _, update := range updates {
+		if got := fm.Value(update.Name); got != update.Value {
+			return fmt.Errorf("field %q: value %q after the write, want %q",
+				update.Name, got, update.Value)
+		}
 	}
 	return nil
 }

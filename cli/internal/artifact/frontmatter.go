@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -128,6 +129,18 @@ func (f *Frontmatter) Without(names ...string) []byte {
 func continuationLine(line string) bool {
 	return strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") ||
 		strings.HasPrefix(line, "- ")
+}
+
+// fieldText returns the YAML text of an updated field value.
+func fieldText(update Field) (string, error) {
+	if update.Name == "failure" {
+		data, err := json.Marshal(update.Value)
+		if err != nil {
+			return "", err
+		}
+		return string(data), nil
+	}
+	return update.Value, nil
 }
 
 // Update returns the file with the given fields written on their own lines.
