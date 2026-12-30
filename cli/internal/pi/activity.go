@@ -63,11 +63,7 @@ func newActivityReader(dir string, report func(activity.Activity)) *activityRead
 
 // nextMessage starts a new message number and clears the text buffers.
 func (r *activityReader) nextMessage() {
-	if r.messageNumber == 0 {
-		r.messageNumber = 1
-	} else {
-		r.messageNumber++
-	}
+	r.messageNumber++
 	r.texts = map[int]string{}
 }
 
