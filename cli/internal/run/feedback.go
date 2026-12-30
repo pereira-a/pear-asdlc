@@ -82,6 +82,12 @@ func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase ar
 	if phase == artifact.PhaseIngest {
 		in.SpecPath = r.Spec
 	}
+	if phase == artifact.PhasePR {
+		in.PR = true
+		if err := r.addPRUnverified(ctx, task, &in); err != nil {
+			return promptInput{}, err
+		}
+	}
 	if in.Continue {
 		changed, err := changedFiles(r.Dir, last.LastRun)
 		if err != nil {
@@ -122,6 +128,10 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		}
 	}
 	runOnce := func(sessionID string, saved pi.SavedSession) (string, string, *ui.Phase, error) {
+		prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
+		if err != nil {
+			return "", "", nil, err
+		}
 		in, err := r.feedbackInput(ctx, task, phase, text, saved)
 		if err != nil {
 			return "", "", nil, err
@@ -130,7 +140,7 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		if err != nil {
 			return "", "", nil, fmt.Errorf("%s: %w", phase, err)
 		}
-		logPath := r.logPath(phase)
+		logPath := r.logPath(string(phase))
 		finalText, runErr := pi.Run(ctx, pi.Session{
 			Dir:       r.Root,
 			Model:     r.Config.Model(phase),
@@ -140,6 +150,15 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 			Activity:  ph.Activity,
 		})
 		ph.Stop()
+		prRejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, "")
+		if rejectErr != nil {
+			return finalText, logPath, ph, rejectErr
+		}
+		if prRejected {
+			if infoErr := r.UI.Info(prApprovalRejectedMessage); infoErr != nil {
+				return "", logPath, ph, infoErr
+			}
+		}
 		return finalText, logPath, ph, runErr
 	}
 	finalText, logPath, ph, runErr := runOnce(last.ID, last)

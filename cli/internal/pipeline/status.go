@@ -15,6 +15,7 @@ const (
 	StateNeedsReview State = "needs review"
 	StateFailed      State = "failed"
 	StateSkipped     State = "skipped"
+	StateApproved    State = "approved"
 	StateDone        State = "done"
 )
 
@@ -25,6 +26,7 @@ type ActionKind string
 const (
 	ActionRun  ActionKind = "run"  // an agent can do it
 	ActionAsk  ActionKind = "ask"  // the user must act
+	ActionOpen ActionKind = "open" // pear starts the open run
 	ActionDone ActionKind = "done" // nothing is left
 )
 

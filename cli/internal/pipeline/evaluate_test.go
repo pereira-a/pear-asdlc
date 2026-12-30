@@ -464,6 +464,201 @@ func TestEvaluateNextAction(t *testing.T) {
 			},
 		},
 		{
+			name: "row 16 PR complete with head commit is done",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = verifyGo()
+				task.PR = &artifact.PR{
+					Version: 1, BasedOnVerify: 1, Status: artifact.StatusComplete,
+					URL: prURL, HeadCommit: branchTipMatch, Head: "feat/finished-task",
+				}
+				return task
+			}(),
+			branchTip: branchTipMatch,
+			states: []pipeline.State{
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionDone, Phase: artifact.PhasePR,
+				Summary: "nothing, the task is done",
+				Reason:  "the pull request is open: " + prURL,
+			},
+		},
+		{
+			name: "row 17 PR head commit differs from branch tip",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = verifyGo()
+				task.PR = &artifact.PR{
+					Version: 1, BasedOnVerify: 1, Status: artifact.StatusPrepared,
+					Review: artifact.ReviewApproved, Approval: "sha256:test", Digest: "sha256:test",
+					HeadCommit: branchTipOther, Head: "feat/finished-task",
+				}
+				return task
+			}(),
+			branchTip: branchTipMatch,
+			states: []pipeline.State{
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateOutOfDate,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GateFinalReview,
+				Summary: "review the change, then prepare the pull request again",
+				Reason:  "the branch feat/finished-task is at f7a8b9c, but pr.md is for 1234567",
+			},
+		},
+		{
+			name: "row 17 PR head commit with missing branch",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = &artifact.Verify{
+					Version: 1, BasedOnPlan: 1, BasedOnImplement: 1, Status: artifact.StatusComplete,
+					Verdict: artifact.VerdictSkipped,
+				}
+				task.PR = &artifact.PR{
+					Version: 1, BasedOnVerify: 1, Status: artifact.StatusPrepared,
+					HeadCommit: branchTipMatch, Head: "feat/finished-task",
+				}
+				return task
+			}(),
+			branchTip: "",
+			states: []pipeline.State{
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+				pipeline.StateDone, pipeline.StateSkipped, pipeline.StateOutOfDate,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GateFinalReview,
+				Summary: "review the change, then prepare the pull request again",
+				Reason:  "the branch feat/finished-task does not exist",
+			},
+		},
+		{
+			name: "row 18 prepared PR waits for approval",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = verifyGo()
+				task.PR = &artifact.PR{
+					Version: 1, BasedOnVerify: 1, Status: artifact.StatusPrepared,
+					Review: artifact.ReviewPending, HeadCommit: branchTipMatch,
+					Head: "feat/finished-task",
+				}
+				return task
+			}(),
+			branchTip: branchTipMatch,
+			states: []pipeline.State{
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateNeedsReview,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GatePRReview,
+				Summary: "review the pull request, then approve it or give feedback with pear-pr",
+				Reason:  "pr.md version 1 is prepared and waits for your approval",
+			},
+		},
+		{
+			name: "row 19 failed open asks to try again",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = verifyGo()
+				task.PR = &artifact.PR{
+					Version: 1, BasedOnVerify: 1, Status: artifact.StatusFailed,
+					Review: artifact.ReviewApproved, Approval: "sha256:test", Digest: "sha256:test",
+					HeadCommit: branchTipMatch, Head: "feat/finished-task",
+					Failure: "the push failed",
+				}
+				return task
+			}(),
+			branchTip: branchTipMatch,
+			states: []pipeline.State{
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateFailed,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GateOpenFailed,
+				Summary: "read the failure, then try again or give feedback",
+				Reason:  "the pull request is not open: the push failed",
+			},
+		},
+		{
+			name: "row 20 approved prepared PR opens",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = verifyGo()
+				task.PR = &artifact.PR{
+					Version: 1, BasedOnVerify: 1, Status: artifact.StatusPrepared,
+					Review: artifact.ReviewApproved, Approval: "sha256:test", Digest: "sha256:test",
+					HeadCommit: branchTipMatch, Head: "feat/finished-task",
+				}
+				return task
+			}(),
+			branchTip: branchTipMatch,
+			states: []pipeline.State{
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateApproved,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionOpen, Phase: artifact.PhasePR,
+				Summary: "run pear-pr to push the branch and open the pull request",
+				Reason:  "you approved pr.md version 1, but the pull request is not open",
+			},
+		},
+		{
+			name: "row 21 skipped verify with a moved branch",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = &artifact.Verify{
+					Version: 1, BasedOnPlan: 1, BasedOnImplement: 1, Status: artifact.StatusComplete,
+					Verdict: artifact.VerdictSkipped,
+				}
+				task.PR = &artifact.PR{
+					Version: 1, BasedOnVerify: 1, Status: artifact.StatusPrepared,
+					Review: artifact.ReviewApproved, Approval: "sha256:test", Digest: "sha256:test",
+					HeadCommit: branchTipMatch, Head: "feat/finished-task",
+				}
+				return task
+			}(),
+			branchTip: branchTipOther,
+			states: []pipeline.State{
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+				pipeline.StateDone, pipeline.StateSkipped, pipeline.StateOutOfDate,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GateFinalReview,
+				Summary: "review the change, then prepare the pull request again",
+				Reason:  "the branch feat/finished-task is at 1234567, but pr.md is for f7a8b9c",
+			},
+		},
+		{
+			name: "row 22 prepared PR for a moved branch keeps verify done",
+			task: func() artifact.Task {
+				task := taskUntilVerify()
+				task.Verify = verifyGo()
+				task.PR = &artifact.PR{
+					Version: 1, BasedOnVerify: 1, Status: artifact.StatusPrepared,
+					Review: artifact.ReviewPending, HeadCommit: branchTipOther,
+					Head: "feat/finished-task",
+				}
+				return task
+			}(),
+			branchTip: branchTipOther,
+			states: []pipeline.State{
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateDone,
+				pipeline.StateDone, pipeline.StateDone, pipeline.StateNeedsReview,
+			},
+			next: pipeline.Action{
+				Kind: pipeline.ActionAsk, Phase: artifact.PhasePR,
+				Gate:    pipeline.GatePRReview,
+				Summary: "review the pull request, then approve it or give feedback with pear-pr",
+				Reason:  "pr.md version 1 is prepared and waits for your approval",
+			},
+		},
+		{
 			name: "row 15 done",
 			task: func() artifact.Task {
 				task := taskUntilVerify()

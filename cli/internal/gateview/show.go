@@ -127,6 +127,25 @@ func (b *builder) buildShowVerify() {
 
 // buildShowPR adds the groups of pr to a show view.
 func (b *builder) buildShowPR() {
+	if doc := b.in.Documents[artifact.PhasePR]; doc != nil {
+		if _, problem := doc.Text("Needs attention"); problem == "" {
+			needs := b.items(artifact.PhasePR, "Needs attention")
+			if needs.Problem != "" {
+				b.view.Needs = append(b.view.Needs, problemGroup(needs))
+			} else if len(needs.Items) > 0 {
+				var entries []Entry
+				for _, item := range needs.Items {
+					entries = append(entries, Entry{
+						ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
+						Fields: itemFields(item, "Needed"),
+					})
+				}
+				b.view.Needs = append(b.view.Needs, Group{
+					Title: "Needs attention", Agent: true, Entries: entries,
+				})
+			}
+		}
+	}
 	if g, ok := b.proseGroup(artifact.PhasePR, "Title"); ok {
 		b.view.More = append(b.view.More, g)
 	}
@@ -152,6 +171,12 @@ func (b *builder) descriptionGroup() (Group, bool) {
 	doc := b.in.Documents[artifact.PhasePR]
 	if doc == nil {
 		return textProblemGroup("Description", "pr.md does not exist"), true
+	}
+	if text, ok := doc.PRDescription(); ok {
+		if strings.TrimSpace(text) == "" {
+			return Group{}, false
+		}
+		return Group{Title: "Description", Agent: true, Text: text}, true
 	}
 	sections := doc.Sections()
 	start := -1
@@ -282,6 +307,7 @@ func resultFieldNames(phase artifact.Phase) []string {
 	case artifact.PhasePR:
 		return []string{
 			"version", "status", "pr_url", "pr_number", "state", "base", "head",
+			"review", "labels", "reviewers", "failure",
 		}
 	}
 	return nil

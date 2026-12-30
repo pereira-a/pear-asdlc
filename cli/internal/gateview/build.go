@@ -33,6 +33,8 @@ func Build(in Input) View {
 		b.buildNoGo()
 	case pipeline.GateFinalReview:
 		b.buildFinalReview()
+	case pipeline.GatePRReview, pipeline.GateOpenFailed, pipeline.GatePRFailed:
+		b.buildPR()
 	}
 	b.view.Artifact = b.artifactPath()
 	return b.view
@@ -205,6 +207,55 @@ func (b *builder) buildFinalReview() {
 		}
 		b.view.More = append(b.view.More, Group{Title: "Commits", Agent: false, Entries: entries})
 	}
+}
+
+// buildPR adds the groups for the pull request gates.
+func (b *builder) buildPR() {
+	if pr := b.in.Task.PR; pr != nil && strings.TrimSpace(pr.Failure) != "" {
+		b.view.Needs = append(b.view.Needs, Group{
+			Title: "Failure", Agent: true, Text: pr.Failure,
+		})
+	}
+	needs := b.items(artifact.PhasePR, "Needs attention")
+	if needs.Problem != "" {
+		b.view.Needs = append(b.view.Needs, problemGroup(needs))
+	} else if len(needs.Items) > 0 {
+		var entries []Entry
+		for _, item := range needs.Items {
+			entries = append(entries, Entry{
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
+				Fields: itemFields(item, "Needed"),
+			})
+		}
+		b.view.Needs = append(b.view.Needs, Group{
+			Title: "Needs attention", Agent: true, Entries: entries,
+		})
+	}
+	pr := b.in.Task.PR
+	if pr == nil || pr.HeadCommit == "" {
+		return
+	}
+	b.view.More = append(b.view.More, Group{
+		Title: "Pull request", Agent: false,
+		Entries: []Entry{{Fields: []Field{
+			{Label: "Base", Text: pr.Base},
+			{Label: "Head", Text: pr.Head},
+			{Label: "Commit", Text: pr.HeadCommit},
+			{Label: "State", Text: pr.State},
+			{Label: "Labels", Text: listText(pr.Labels)},
+			{Label: "Reviewers", Text: listText(pr.Reviewers)},
+		}}},
+	})
+	b.view.More = append(b.view.More, Group{Title: "Title", Agent: true, Text: pr.Title})
+	b.view.More = append(b.view.More, Group{Title: "Description", Agent: true, Text: pr.Description})
+}
+
+// listText returns the text of a list field.
+func listText(values []string) string {
+	if len(values) == 0 {
+		return "none"
+	}
+	return strings.Join(values, ", ")
 }
 
 // shortHash returns the first 7 characters of a hash.

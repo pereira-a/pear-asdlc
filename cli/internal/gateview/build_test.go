@@ -483,6 +483,113 @@ func TestBuildFinalReview(t *testing.T) {
 	})
 }
 
+func TestBuildPRGates(t *testing.T) {
+	const headCommit = "f7a8b9c0123456789abcdef0123456789abcdef0"
+	const prepared = "---\n" +
+		"task_id: pr-task\n" +
+		"phase: pr\n" +
+		"version: 1\n" +
+		"based_on_verify_version: 1\n" +
+		"status: prepared\n" +
+		"review: pending\n" +
+		"approval:\n" +
+		"head_commit: " + headCommit + "\n" +
+		"base: main\n" +
+		"head: feat/pr-task\n" +
+		"state: draft\n" +
+		"labels: []\n" +
+		"reviewers: []\n" +
+		"pr_url:\n" +
+		"pr_number:" + "\n" +
+		"failure:\n" +
+		"---\n\n" +
+		"# PR: Test\n\n" +
+		"## Needs attention\n\n" +
+		"| ID | Item | Needed |\n" +
+		"|----|------|--------|\n" +
+		"| NA-1 | Commit `f7a8b9c` does not follow the commit format. | Accept it. |\n\n" +
+		"## Title\n\n" +
+		"`feat: add thing (PROJ-123)`\n\n" +
+		"## Description\n\n" +
+		"The description.\n\n" +
+		"## Changes\n\n" +
+		"- One change.\n"
+
+	prDir := func(t *testing.T) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "pr-task")
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		return dir
+	}
+
+	t.Run("pr review", func(t *testing.T) {
+		dir := prDir(t)
+		writeFile(t, dir, "pr.md", prepared)
+		task, docs := loadFixture(t, dir)
+		view := gateview.Build(Input(t, dir, task, docs, pipeline.Action{
+			Kind: pipeline.ActionAsk, Phase: artifact.PhasePR, Gate: pipeline.GatePRReview,
+			Summary: "review the pull request", Reason: "pr.md version 1 is prepared and waits for your approval",
+		}))
+
+		assert.Equal(t, []string{"Needs attention"}, titles(view.Needs))
+		needs := group(t, view.Needs, "Needs attention")
+		require.Len(t, needs.Entries, 1)
+		assert.Equal(t, "NA-1", needs.Entries[0].ID)
+		assert.Equal(t, "Commit `f7a8b9c` does not follow the commit format.", needs.Entries[0].Text)
+		assert.Equal(t, []gateview.Field{{Label: "Needed", Text: "Accept it."}}, needs.Entries[0].Fields)
+
+		assert.Equal(t, []string{"Pull request", "Title", "Description"}, titles(view.More))
+		pr := group(t, view.More, "Pull request")
+		require.Len(t, pr.Entries, 1)
+		assert.Equal(t, []gateview.Field{
+			{Label: "Base", Text: "main"},
+			{Label: "Head", Text: "feat/pr-task"},
+			{Label: "Commit", Text: headCommit},
+			{Label: "State", Text: "draft"},
+			{Label: "Labels", Text: "none"},
+			{Label: "Reviewers", Text: "none"},
+		}, pr.Entries[0].Fields)
+		assert.Equal(t, "feat: add thing (PROJ-123)", group(t, view.More, "Title").Text)
+		assert.Equal(t, "The description.\n\n## Changes\n\n- One change.", group(t, view.More, "Description").Text)
+		assert.Equal(t, filepath.Join(dir, "pr.md"), view.Artifact)
+		assert.Empty(t, view.Warnings)
+	})
+
+	t.Run("open failed", func(t *testing.T) {
+		failed := strings.Replace(prepared, "status: prepared", "status: failed", 1)
+		failed = strings.Replace(failed, "review: pending", "review: approved", 1)
+		failed = strings.Replace(failed, "failure:", `failure: "the push failed"`, 1)
+		dir := prDir(t)
+		writeFile(t, dir, "pr.md", failed)
+		task, docs := loadFixture(t, dir)
+		view := gateview.Build(Input(t, dir, task, docs, pipeline.Action{
+			Kind: pipeline.ActionAsk, Phase: artifact.PhasePR, Gate: pipeline.GateOpenFailed,
+			Summary: "read the failure, then try again or give feedback", Reason: "the pull request is not open: the push failed",
+		}))
+
+		assert.Equal(t, []string{"Failure", "Needs attention"}, titles(view.Needs))
+		assert.Equal(t, "the push failed", group(t, view.Needs, "Failure").Text)
+		assert.Equal(t, []string{"Pull request", "Title", "Description"}, titles(view.More))
+		assert.Equal(t, filepath.Join(dir, "pr.md"), view.Artifact)
+	})
+
+	t.Run("old pr failed", func(t *testing.T) {
+		dir := prDir(t)
+		writeFile(t, dir, "pr.md", "---\n"+
+			"task_id: pr-task\nphase: pr\nversion: 1\nbased_on_verify_version: 1\nstatus: failed\n---\n")
+		task, docs := loadFixture(t, dir)
+		view := gateview.Build(Input(t, dir, task, docs, pipeline.Action{
+			Kind: pipeline.ActionAsk, Phase: artifact.PhasePR, Gate: pipeline.GatePRFailed,
+			Summary: "read pr.md, correct the problem, then run pear-pr", Reason: "pr.md has status failed",
+		}))
+
+		assert.Equal(t, []string{"Needs attention"}, titles(view.Needs))
+		assert.Equal(t, `pr.md has no section "Needs attention"`, group(t, view.Needs, "Needs attention").Problem)
+		assert.Empty(t, view.More)
+		assert.Equal(t, filepath.Join(dir, "pr.md"), view.Artifact)
+	})
+}
+
 func TestBuildKeepsUnreadableSection(t *testing.T) {
 	t.Run("not planned of failed-task", func(t *testing.T) {
 		dir := filepath.Join("..", "artifact", "testdata", "failed-task")

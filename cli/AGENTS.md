@@ -79,7 +79,8 @@ format (check only), lint and all tests. Every gate command must exit 0.
   - The logic that decides the next action is pure: no files, git, processes or clock. It gets
     the state as input and returns an action.
   - The state comes only from disk. `pear` has no database and no hidden state.
-  - `pear` writes one field in the artifacts: the plan approval. The skills write the rest.
+  - `pear` writes the plan approval and the pull request approval. It also removes an approval
+    or a result that an agent wrote without the user. The skills write the rest.
   - Code for one harness, such as pi, stays in its own package.
 - **Scope:** build for this pipeline. Do not add options, plugins or abstractions for other
   pipelines until a task asks for them.

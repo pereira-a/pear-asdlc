@@ -21,6 +21,7 @@ type fields struct {
 	file    string
 	taskID  string
 	phase   string
+	data    []byte
 	values  map[string]yaml.Node
 	ordered []Field
 	errs    []error
@@ -44,7 +45,7 @@ func newFields(file, taskID, phase string, data []byte) (*fields, error) {
 		return nil, fmt.Errorf("%s: read frontmatter: %w", file, err)
 	}
 	return &fields{
-		file: file, taskID: taskID, phase: phase, values: values,
+		file: file, taskID: taskID, phase: phase, data: data, values: values,
 		ordered: orderedFields(&root),
 	}, nil
 }
@@ -155,6 +156,29 @@ func (f *fields) integer(name string, min int, required bool) (int, bool) {
 		return 0, false
 	}
 	return n, true
+}
+
+// list returns the values of a list field. A missing field or a value that
+// is not a list records a problem.
+func (f *fields) list(name string) []string {
+	n, ok := f.values[name]
+	if !ok {
+		f.errf("field %q: missing value", name)
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		f.errf("field %q: invalid value %q, want a list", name, n.Value)
+		return nil
+	}
+	values := []string{}
+	for _, item := range n.Content {
+		if item.Kind != yaml.ScalarNode {
+			f.errf("field %q: invalid value, want a list of text values", name)
+			continue
+		}
+		values = append(values, item.Value)
+	}
+	return values
 }
 
 // commits returns the hashes of a list field. A missing field gives nil.

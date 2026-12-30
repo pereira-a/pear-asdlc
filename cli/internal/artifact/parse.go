@@ -116,11 +116,57 @@ func parsePR(f *fields) (*PR, []error) {
 	p := &PR{}
 	p.Version, _ = f.integer("version", 1, true)
 	p.BasedOnVerify, _ = f.integer("based_on_verify_version", 1, true)
-	status, _ := f.enum("status", []string{"complete", "failed"}, true)
+	status, _ := f.enum("status", []string{"prepared", "complete", "failed"}, true)
 	p.Status = Status(status)
+	_, hasHead := f.value("head_commit")
+	if status != string(StatusPrepared) && !hasHead {
+		switch status {
+		case string(StatusComplete):
+			p.URL, _ = f.text("pr_url", true)
+		case string(StatusFailed):
+			p.Failure, _ = f.text("failure", false)
+		}
+		return p, f.errs
+	}
+	review, _ := f.enum("review", []string{"pending", "approved"}, true)
+	p.Review = Review(review)
+	p.Approval, _ = f.text("approval", false)
+	commit, ok := f.text("head_commit", true)
+	if ok {
+		if len(commit) < 40 || !isCommit(commit) {
+			f.errf("field %q: invalid value %q, want 40 to 64 lowercase hexadecimal characters", "head_commit", commit)
+		} else {
+			p.HeadCommit = commit
+		}
+	}
+	p.Base, _ = f.text("base", true)
+	p.Head, _ = f.text("head", true)
+	if p.Base != "" && p.Head != "" && p.Base == p.Head {
+		f.errf("field %q: value %q is equal to base, want a different branch", "head", p.Head)
+	}
+	state, _ := f.enum("state", []string{"draft", "ready"}, true)
+	p.State = state
 	if status == string(StatusComplete) {
 		p.URL, _ = f.text("pr_url", true)
 	}
+	p.Failure, _ = f.text("failure", false)
+	p.Labels = f.list("labels")
+	p.Reviewers = f.list("reviewers")
+	title, err := prTitle(f.data)
+	if err != nil {
+		f.errf("section %q: %s", "Title", err.Error())
+	} else {
+		p.Title = title
+	}
+	description, ok := prDescriptionSection(f.data)
+	if !ok {
+		f.errf("section %q: missing", "Description")
+	} else if description == "" {
+		f.errf("section %q: empty text", "Description")
+	} else {
+		p.Description = description
+	}
+	p.Digest = prDigest(p)
 	return p, f.errs
 }
 

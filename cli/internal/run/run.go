@@ -96,6 +96,10 @@ func (r *Runner) run(ctx context.Context) error {
 			if err := r.gate(ctx, in, task, status.Next); err != nil {
 				return err
 			}
+		case pipeline.ActionOpen:
+			if err := r.openPR(ctx, task); err != nil {
+				return err
+			}
 		case pipeline.ActionRun:
 			if skipVerify && status.Next.Phase == artifact.PhaseVerify {
 				skipVerify = false
@@ -171,16 +175,24 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	if err != nil {
 		return err
 	}
-	return r.runHeadless(ctx, phase, prompt(in), note)
+	return r.runHeadless(ctx, phase, prompt(in), note, "")
 }
 
 // runHeadless runs one phase in a new headless pi session and checks its result.
-func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note string) error {
+func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note, approved string) error {
 	before, err := readArtifact(r.Dir, phase)
 	if err != nil {
 		return err
 	}
-	logPath := r.logPath(phase)
+	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
+	if err != nil {
+		return err
+	}
+	logName := string(phase)
+	if approved != "" {
+		logName = "open-pr"
+	}
+	logPath := r.logPath(logName)
 	ph, err := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
 	if err != nil {
 		return fmt.Errorf("%s: %w", phase, err)
@@ -194,13 +206,25 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 		Activity: ph.Activity,
 	})
 	ph.Stop()
+	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
+	if rejectErr != nil {
+		if failErr := ph.Fail(rejectErr.Error(), existingLogPath(logPath), text); failErr != nil {
+			return failErr
+		}
+		return shownError{fmt.Errorf("%s: %w", phase, rejectErr)}
+	}
+	if rejected {
+		if infoErr := r.UI.Info(prApprovalRejectedMessage); infoErr != nil {
+			return infoErr
+		}
+	}
 	if runErr != nil {
 		if failErr := ph.Fail(runErr.Error(), existingLogPath(logPath), text); failErr != nil {
 			return failErr
 		}
 		return shownError{fmt.Errorf("%s: %w", phase, runErr)}
 	}
-	if err := r.checkResult(ctx, phase, before); err != nil {
+	if err := r.checkResult(ctx, phase, before, approved); err != nil {
 		if failErr := ph.Fail(err.Error(), existingLogPath(logPath), text); failErr != nil {
 			return failErr
 		}
@@ -211,7 +235,7 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 
 // checkResult checks that the phase changed its artifact and that the next
 // action is not the same phase.
-func (r *Runner) checkResult(ctx context.Context, phase artifact.Phase, before []byte) error {
+func (r *Runner) checkResult(ctx context.Context, phase artifact.Phase, before []byte, approved string) error {
 	after, err := readArtifact(r.Dir, phase)
 	if err != nil {
 		return err
@@ -225,6 +249,14 @@ func (r *Runner) checkResult(ctx context.Context, phase artifact.Phase, before [
 	}
 	if status.Next.Kind == pipeline.ActionRun && status.Next.Phase == phase {
 		return fmt.Errorf("%s: the next action is still a run of pear-%s", phase, phase)
+	}
+	if phase == artifact.PhasePR && approved == "" {
+		if status.Next.Kind != pipeline.ActionAsk || status.Next.Gate != pipeline.GatePRReview {
+			return fmt.Errorf("pr: the next action is not the pr review gate: %s", status.Next.Reason)
+		}
+	}
+	if phase == artifact.PhasePR && approved != "" && status.Next.Kind != pipeline.ActionDone {
+		return fmt.Errorf("pr: the next action is not done: %s", status.Next.Reason)
 	}
 	return nil
 }
@@ -301,8 +333,8 @@ func readArtifact(dir string, phase artifact.Phase) ([]byte, error) {
 	return data, nil
 }
 
-// logPath returns the path of the event log of a phase.
-func (r *Runner) logPath(phase artifact.Phase) string {
-	name := fmt.Sprintf("%s-%s.jsonl", phase, time.Now().UTC().Format("20060102T150405.000Z"))
+// logPath returns the path of the event log with the given name prefix.
+func (r *Runner) logPath(prefix string) string {
+	name := fmt.Sprintf("%s-%s.jsonl", prefix, time.Now().UTC().Format("20060102T150405.000Z"))
 	return filepath.Join(r.Dir, "logs", name)
 }

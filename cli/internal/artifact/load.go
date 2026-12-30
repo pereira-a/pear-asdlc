@@ -110,5 +110,8 @@ func compareVersions(task *Task) []error {
 	if task.PR != nil && task.Verify != nil {
 		check("pr.md", "based_on_verify_version", task.PR.BasedOnVerify, task.Verify.Version, "verify.md")
 	}
+	if task.PR != nil && task.PR.HeadCommit != "" && task.Implement != nil && task.PR.Head != task.Implement.Branch {
+		errs = append(errs, fmt.Errorf("%s: field %q: value %q, want %q", "pr.md", "head", task.PR.Head, task.Implement.Branch))
+	}
 	return errs
 }

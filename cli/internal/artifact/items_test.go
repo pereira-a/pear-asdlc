@@ -63,6 +63,9 @@ func TestItemsReadsTemplates(t *testing.T) {
 		},
 		{
 			skill: "pear-pr", file: "pr.md", phase: artifact.PhasePR,
+			sections: []sectionCase{
+				{heading: "Needs attention", ids: []string{"NA-1"}},
+			},
 		},
 	}
 
