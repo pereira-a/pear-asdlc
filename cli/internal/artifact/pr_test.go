@@ -214,6 +214,12 @@ func TestLoadReadsPreparedPR(t *testing.T) {
 			wantErr: `section "Title"`,
 		},
 		{
+			name:    "title with two code spans",
+			old:     "`feat: add thing (PROJ-123)`",
+			new:     "`feat` and `thing`",
+			wantErr: `section "Title"`,
+		},
+		{
 			name:    "empty description",
 			old:     "The description.\n\n## Changes\n\n- One change.\n",
 			new:     "",

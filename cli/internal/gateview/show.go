@@ -112,45 +112,18 @@ func (b *builder) proseGroups(phase artifact.Phase, heading string) []Group {
 // descriptionGroups joins the submitted description and the sections below it.
 func (b *builder) descriptionGroups() []Group {
 	doc := b.in.Documents[artifact.PhasePR]
-	if text, ok := doc.PRDescription(); ok {
-		if strings.TrimSpace(text) == "" {
-			return nil
-		}
-		return []Group{{Title: titleDescription, Agent: true, Text: text}}
+	text, ok := doc.PRDescription()
+	if !ok {
+		text, ok = doc.SubmittedDescription()
 	}
-	sections := doc.Sections()
-	start := slices.IndexFunc(sections, func(s artifact.TextSection) bool {
-		return s.Heading == "Description (as submitted)"
-	})
-	if start < 0 {
+	if !ok {
 		_, problem := doc.Text("Description (as submitted)")
 		return []Group{textProblemGroup(titleDescription, problem)}
 	}
-	end := len(sections)
-	if end > start+1 && sections[end-1].Heading == "Changelog" {
-		end--
-	}
-	var parts []string
-	for i := start; i < end; i++ {
-		section := sections[i]
-		text := strings.TrimSpace(section.Text)
-		if i == start {
-			if text != "" {
-				parts = append(parts, text)
-			}
-			continue
-		}
-		part := "## " + section.Heading
-		if text != "" {
-			part += "\n\n" + text
-		}
-		parts = append(parts, part)
-	}
-	joined := strings.Join(parts, "\n\n")
-	if strings.TrimSpace(joined) == "" {
+	if text == "" {
 		return nil
 	}
-	return []Group{{Title: titleDescription, Agent: true, Text: joined}}
+	return []Group{{Title: titleDescription, Agent: true, Text: text}}
 }
 
 // frontmatterGroups returns the Result and Details groups of a phase.

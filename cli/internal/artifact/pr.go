@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/markdown"
@@ -63,15 +64,34 @@ func (d *Document) PRDescription() (string, bool) {
 	return prDescriptionSection(d.data)
 }
 
+// SubmittedDescription returns the description of an older pr.md: the text from
+// "Description (as submitted)" up to the changelog at the end of the file.
+func (d *Document) SubmittedDescription() (string, bool) {
+	sections := documentSections(d.data)
+	start := slices.IndexFunc(sections, func(s markdown.Section) bool {
+		return s.Heading == "Description (as submitted)"
+	})
+	if start < 0 {
+		return "", false
+	}
+	parts := []string{sections[start].Text}
+	for i, s := range sections[start+1:] {
+		if s.Heading == "Changelog" && start+1+i == len(sections)-1 {
+			break
+		}
+		parts = append(parts, s.Source)
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n\n")), true
+}
+
 // prTitle returns the title from the section Title.
 func prTitle(data []byte) (string, error) {
 	text, ok := findSection(data, "Title")
 	if !ok {
 		return "", errors.New("missing")
 	}
-	title, opened := strings.CutPrefix(text, "`")
-	title, closed := strings.CutSuffix(title, "`")
-	if !opened || !closed || title == "" || strings.Contains(title, "\n") {
+	title, ok := markdown.CodeSpan(text)
+	if !ok {
 		return "", errors.New("want one line in a code span")
 	}
 	return title, nil
