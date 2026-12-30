@@ -144,16 +144,9 @@ func runInput(m inputModel, input io.Reader, options ...tea.ProgramOption) (stri
 // ReadText reads one text from the user in terminal or plain mode.
 func (p *Printer) ReadText(in *bufio.Reader, source io.Reader) (string, error) {
 	if p.terminal {
-		if file, ok := source.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-			text, err := runInput(newInputModel(p), source)
-			if err != nil {
-				return "", err
-			}
-			p.Info(text)
-			if err := p.Err(); err != nil {
-				return "", err
-			}
-			return text, nil
+		text, ok, err := p.readTerminalText(source)
+		if ok {
+			return text, err
 		}
 	}
 	p.Info(keyTextNoTerminal)
@@ -170,4 +163,19 @@ func (p *Printer) ReadText(in *bufio.Reader, source io.Reader) (string, error) {
 	line = strings.TrimSuffix(line, "\n")
 	line = strings.TrimSuffix(line, "\r")
 	return line, nil
+}
+
+// readTerminalText reads one text in the terminal input area.
+// It reports whether the terminal input was used.
+func (p *Printer) readTerminalText(source io.Reader) (string, bool, error) {
+	file, ok := source.(*os.File)
+	if !ok || !term.IsTerminal(int(file.Fd())) {
+		return "", false, nil
+	}
+	text, err := runInput(newInputModel(p), source)
+	if err != nil {
+		return "", true, err
+	}
+	p.Info(text)
+	return text, true, p.Err()
 }

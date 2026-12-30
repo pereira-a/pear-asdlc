@@ -186,21 +186,11 @@ func parsePhaseHeading(text string) (id, remark, goal string, ok bool) {
 	id = "P-" + rest[:j]
 	rest = rest[j:]
 	if strings.HasPrefix(rest, " (v") {
-		end := strings.Index(rest, "): ")
-		if end < 0 {
+		var valid bool
+		remark, goal, valid = parsePhaseVersion(rest)
+		if !valid {
 			return "", "", "", false
 		}
-		inside := rest[2:end]
-		if len(inside) < 2 || inside[0] != 'v' {
-			return "", "", "", false
-		}
-		for k := 1; k < len(inside); k++ {
-			if inside[k] < '0' || inside[k] > '9' {
-				return "", "", "", false
-			}
-		}
-		remark = inside
-		goal = strings.TrimSpace(rest[end+3:])
 	} else if strings.HasPrefix(rest, ": ") {
 		goal = strings.TrimSpace(rest[2:])
 	} else {
@@ -210,6 +200,24 @@ func parsePhaseHeading(text string) (id, remark, goal string, ok bool) {
 		return "", "", "", false
 	}
 	return id, remark, goal, true
+}
+
+// parsePhaseVersion returns the remark and goal of rest when it starts with a version.
+func parsePhaseVersion(rest string) (remark, goal string, ok bool) {
+	end := strings.Index(rest, "): ")
+	if end < 0 {
+		return "", "", false
+	}
+	inside := rest[2:end]
+	if len(inside) < 2 || inside[0] != 'v' {
+		return "", "", false
+	}
+	for k := 1; k < len(inside); k++ {
+		if inside[k] < '0' || inside[k] > '9' {
+			return "", "", false
+		}
+	}
+	return inside, strings.TrimSpace(rest[end+3:]), true
 }
 
 // isNoneText reports whether a section has no text or a none marker.
