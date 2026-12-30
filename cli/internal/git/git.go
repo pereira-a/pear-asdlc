@@ -15,6 +15,14 @@ type Commit struct {
 	Subject string
 }
 
+// ShortHash returns the first 7 characters of a hash.
+func ShortHash(hash string) string {
+	if len(hash) < 7 {
+		return hash
+	}
+	return hash[:7]
+}
+
 // Commits returns the commits in from..branch, oldest first.
 func Commits(ctx context.Context, dir, from, branch string) ([]Commit, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "log", "--reverse", "--format=%H%x09%s", from+"..refs/heads/"+branch, "--")

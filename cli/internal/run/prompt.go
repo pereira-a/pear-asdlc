@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 )
 
 // promptInput holds what the lines of a prompt depend on.
@@ -66,11 +67,7 @@ func prompt(in promptInput) string {
 			lines = append(lines, fmt.Sprintf("These files in .agents/work/%s/ changed after this session last ran: %s. Read them again before you use them.", in.TaskID, strings.Join(in.Changed, ", ")))
 		}
 		if in.Continue && in.BranchTip != "" {
-			tip := in.BranchTip
-			if len(tip) > 7 {
-				tip = tip[:7]
-			}
-			lines = append(lines, fmt.Sprintf("The branch %s is at %s. It can have changed after this session last ran.", in.Branch, tip))
+			lines = append(lines, fmt.Sprintf("The branch %s is at %s. It can have changed after this session last ran.", in.Branch, git.ShortHash(in.BranchTip)))
 		}
 		lines = append(lines,
 			fmt.Sprintf("Apply the feedback as a re-run of pear-%s. If it only asks a question, answer in your final message and change no file.", in.Phase),

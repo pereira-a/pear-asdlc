@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 )
 
 // repeatedNoGoSummary is the summary shown for a repeated NO_GO.
@@ -200,7 +201,7 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 		reason := fmt.Sprintf("the branch %s does not exist", task.PR.Head)
 		if branchTip != "" {
 			reason = fmt.Sprintf("the branch %s is at %s, but pr.md is for %s",
-				task.PR.Head, firstSeven(branchTip), firstSeven(task.PR.HeadCommit))
+				task.PR.Head, git.ShortHash(branchTip), git.ShortHash(task.PR.HeadCommit))
 		}
 		record(artifact.PhasePR, task.PR.Version, StateOutOfDate, Action{
 			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
@@ -288,7 +289,7 @@ func recordVerify(task artifact.Task, branchTip string, record func(artifact.Pha
 				Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateFinalReview,
 				Summary: "review the new commits, then run pear-verify",
 				Reason: fmt.Sprintf("the branch %s is at %s, but verify checked %s",
-					branch, firstSeven(branchTip), v.VerifiedCommit),
+					branch, git.ShortHash(branchTip), v.VerifiedCommit),
 			})
 			return
 		}
@@ -341,12 +342,4 @@ func prCurrent(task artifact.Task, branchTip string) bool {
 // isOpen reports whether a status is a work in progress.
 func isOpen(status artifact.Status) bool {
 	return status == artifact.StatusDraft || status == artifact.StatusInProgress
-}
-
-// firstSeven returns the first 7 characters of s.
-func firstSeven(s string) string {
-	if len(s) < 7 {
-		return s
-	}
-	return s[:7]
 }

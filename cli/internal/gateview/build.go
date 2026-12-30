@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/markdown"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
@@ -154,7 +155,7 @@ func (b *builder) buildFinalReview() {
 			continue
 		}
 		unverified = append(unverified, Entry{
-			ID:   shortHash(commit.Hash),
+			ID:   git.ShortHash(commit.Hash),
 			Text: fmt.Sprintf("%s (%s)", commit.Subject, commit.Author),
 		})
 	}
@@ -191,7 +192,7 @@ func (b *builder) buildFinalReview() {
 				state = "verified"
 			}
 			entries = append(entries, Entry{
-				ID:   shortHash(commit.Hash),
+				ID:   git.ShortHash(commit.Hash),
 				Text: fmt.Sprintf("%s, %s: %s", commit.Author, state, commit.Subject),
 			})
 		}
@@ -246,14 +247,6 @@ func listText(values []string) string {
 		return "none"
 	}
 	return strings.Join(values, ", ")
-}
-
-// shortHash returns the first 7 characters of a hash.
-func shortHash(hash string) string {
-	if len(hash) < 7 {
-		return hash
-	}
-	return hash[:7]
 }
 
 // Retry gives the blockers and warnings for the run after a NO_GO.
