@@ -97,6 +97,8 @@ func contractOf(heading string) (contract, bool) {
 			file: "verify.md", columns: []string{"ID", "Severity", "Finding", "Evidence", "Returns to"},
 			values: map[string][]string{"Severity": {"blocker", "note"}},
 		}, true
+	case "Needs attention":
+		return contract{file: "pr.md", columns: []string{"ID", "Item", "Needed"}}, true
 	default:
 		return contract{}, false
 	}

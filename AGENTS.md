@@ -100,6 +100,7 @@ Documentation:
 | `Deviations` | `implement.md` | `ID`, `Step`, `What happened`, `Needed` | free text |
 | `Acceptance criteria` | `verify.md` | `AC`, `Verdict`, `Notes` | `Verdict`: `met`, `partial`, `not met`, `gone`, `not gone` |
 | `Findings` | `verify.md` | `ID`, `Severity`, `Finding`, `Evidence`, `Returns to` | `Severity`: `blocker`, `note` |
+| `Needs attention` | `pr.md` | `ID`, `Item`, `Needed` | free text |
 
 ## Off-limits paths
 

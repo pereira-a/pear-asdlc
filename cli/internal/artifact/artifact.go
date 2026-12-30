@@ -39,6 +39,7 @@ const (
 	StatusInProgress Status = "in_progress"
 	StatusComplete   Status = "complete"
 	StatusFailed     Status = "failed"
+	StatusPrepared   Status = "prepared"
 )
 
 // Gate is the gate result of an artifact.
@@ -132,6 +133,18 @@ type PR struct {
 	BasedOnVerify int
 	Status        Status
 	URL           string
+	Review        Review
+	Approval      string
+	HeadCommit    string
+	Base          string
+	Head          string
+	State         string
+	Failure       string
+	Title         string
+	Description   string
+	Digest        string
+	Labels        []string
+	Reviewers     []string
 }
 
 // Task holds the artifacts of one task. A nil artifact does not exist on disk.
