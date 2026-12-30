@@ -22,14 +22,12 @@ func TestPrinterMarksEachStyle(t *testing.T) {
 	for _, p := range []*Printer{plain, terminal} {
 		require.NoError(t, p.Info("info line"))
 		require.NoError(t, p.Agent("agent line"))
-		require.NoError(t, p.NeedsUser("need line"))
 		require.NoError(t, p.Stopped("stopped: the task waits for you"))
 		require.NoError(t, p.Failure("pi failed"))
 	}
 
 	assert.Contains(t, plainOut.String(), "  info line")
 	assert.Contains(t, plainOut.String(), "  ┃ agent line")
-	assert.Contains(t, plainOut.String(), "▶ need line")
 	assert.Contains(t, plainErr.String(), "▶ stopped: the task waits for you")
 	assert.Contains(t, plainErr.String(), "✗ pi failed")
 

@@ -121,11 +121,6 @@ func (p *Printer) Agent(text string) error {
 	return nil
 }
 
-// NeedsUser writes pear text that needs the user to stdout.
-func (p *Printer) NeedsUser(text string) error {
-	return p.needsUser(p.out, text)
-}
-
 // Stopped writes the stopped message to stderr with the needs-user style.
 func (p *Printer) Stopped(text string) error {
 	return p.needsUser(p.errOut, text)
