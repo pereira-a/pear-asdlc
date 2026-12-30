@@ -138,13 +138,13 @@ func parsePR(f *fields) (*PR, []error) {
 	p.Failure, _ = f.text("failure", false)
 	p.Labels = f.list("labels")
 	p.Reviewers = f.list("reviewers")
-	title, err := prTitle(f.data)
+	title, err := prTitle(f.fm.Body)
 	if err != nil {
 		f.errf("section %q: %s", "Title", err.Error())
 	} else {
 		p.Title = title
 	}
-	description, ok := prDescriptionSection(f.data)
+	description, ok := prDescriptionSection(f.fm.Body)
 	if !ok {
 		f.errf("section %q: missing", "Description")
 	} else if description == "" {

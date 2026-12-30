@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Document is one artifact file of a task.
@@ -37,7 +36,7 @@ func (d *Document) Fields() []Field {
 	if d.fields == nil {
 		return nil
 	}
-	return append([]Field(nil), d.fields.ordered...)
+	return append([]Field(nil), d.fields.fm.Order...)
 }
 
 // Sections returns the sections of the document in file order.
@@ -45,65 +44,10 @@ func (d *Document) Sections() []TextSection {
 	if !d.exists {
 		return nil
 	}
-	lines := strings.Split(string(d.data), "\n")
-	start := 0
-	if len(lines) > 0 && strings.TrimSuffix(lines[0], "\r") == "---" {
-		for i := 1; i < len(lines); i++ {
-			if strings.TrimSuffix(lines[i], "\r") == "---" {
-				start = i + 1
-				break
-			}
-		}
-	}
-
 	var sections []TextSection
-	var heading string
-	var sectionLines []string
-	hasHeading := false
-	flush := func() {
-		text := strings.TrimSpace(strings.Join(sectionLines, "\n"))
-		if !hasHeading && text == "" {
-			return
-		}
-		sections = append(sections, TextSection{Heading: heading, Text: text})
+	for _, section := range documentSections(d.data) {
+		sections = append(sections, TextSection{Heading: section.Heading, Text: section.Text})
 	}
-
-	inFence := false
-	var fenceCh byte
-	fenceLen := 0
-	for _, raw := range lines[start:] {
-		line := strings.TrimSuffix(raw, "\r")
-		if inFence {
-			if sectionFenceEnd(line, fenceCh, fenceLen) {
-				inFence = false
-			}
-			sectionLines = append(sectionLines, line)
-			continue
-		}
-		if ch, n, ok := sectionFenceStart(line); ok {
-			inFence = true
-			fenceCh = ch
-			fenceLen = n
-			sectionLines = append(sectionLines, line)
-			continue
-		}
-		if strings.HasPrefix(line, "## ") {
-			flush()
-			heading = strings.TrimSpace(line[3:])
-			sectionLines = nil
-			hasHeading = true
-			continue
-		}
-		if strings.HasPrefix(line, "# ") {
-			flush()
-			heading = strings.TrimSpace(line[2:])
-			sectionLines = nil
-			hasHeading = true
-			continue
-		}
-		sectionLines = append(sectionLines, line)
-	}
-	flush()
 	return sections
 }
 
@@ -146,39 +90,13 @@ func ReadDocuments(dir string) (Documents, error) {
 }
 
 // Text returns the text of a section and why pear cannot read the section.
-func (d *Document) Text(heading string) (text, problem string) {
+func (d *Document) Text(heading string) (text string, err error) {
 	if !d.exists {
-		return "", d.file + " does not exist"
+		return "", fmt.Errorf("%s does not exist", d.file)
 	}
-	if !sectionExists(d.data, heading) {
-		return "", fmt.Sprintf("%s has no section %q", d.file, heading)
+	text, ok := findSection(d.data, heading)
+	if !ok {
+		return "", fmt.Errorf("%s has no section %q", d.file, heading)
 	}
-	return Section(d.data, heading), ""
-}
-
-// sectionExists reports whether data has the second-level heading outside a fence.
-func sectionExists(data []byte, heading string) bool {
-	lines := strings.Split(string(data), "\n")
-	inFence := false
-	var fenceCh byte
-	fenceLen := 0
-	for _, line := range lines {
-		line = strings.TrimSuffix(line, "\r")
-		if inFence {
-			if sectionFenceEnd(line, fenceCh, fenceLen) {
-				inFence = false
-			}
-			continue
-		}
-		if ch, n, ok := sectionFenceStart(line); ok {
-			inFence = true
-			fenceCh = ch
-			fenceLen = n
-			continue
-		}
-		if line == "## "+heading {
-			return true
-		}
-	}
-	return false
+	return text, nil
 }

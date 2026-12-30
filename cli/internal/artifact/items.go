@@ -25,17 +25,41 @@ func (i Item) Value(column string) (value, remark string) {
 	return splitValue(raw)
 }
 
+// Blocking returns the value of the Blocking column.
+func (i Item) Blocking() string {
+	value, _ := i.Value(ColumnBlocking)
+	return value
+}
+
+// Severity returns the value of the Severity column.
+func (i Item) Severity() string {
+	value, _ := i.Value(ColumnSeverity)
+	return value
+}
+
+// Status returns the value of the Status column.
+func (i Item) Status() string {
+	value, _ := i.Value(ColumnStatus)
+	return value
+}
+
+// Verdict returns the value of the Verdict column.
+func (i Item) Verdict() string {
+	value, _ := i.Value(ColumnVerdict)
+	return value
+}
+
 // Decided reports whether a decision is already made.
 func (i Item) Decided() bool {
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(i.Remark)), "decided") {
 		return true
 	}
-	return strings.HasPrefix(strings.TrimSpace(i.Fields["Proposal"]), "Decided:")
+	return strings.HasPrefix(strings.TrimSpace(i.Fields[ColumnProposal]), "Decided:")
 }
 
 // Resolved reports whether a question is resolved.
 func (i Item) Resolved() bool {
-	_, remark := i.Value("Blocking")
+	_, remark := i.Value(ColumnBlocking)
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(remark)), "resolved")
 }
 
@@ -44,63 +68,8 @@ type ItemSection struct {
 	File    string
 	Heading string
 	Items   []Item
-	Problem string // why pear cannot read the section, or ""
-	Raw     string // original text of the section when Problem is not ""
-}
-
-// contract is the shape of one contract section.
-type contract struct {
-	columns []string
-	values  map[string][]string
-}
-
-// contractOf returns the contract of a section heading.
-func contractOf(heading string) (contract, bool) {
-	switch heading {
-	case "Dependencies and blockers":
-		return contract{
-			columns: []string{"ID", "Depends on", "Status", "Blocking"},
-			values:  map[string][]string{"Blocking": {"yes", "no"}},
-		}, true
-	case "Open questions":
-		return contract{
-			columns: []string{"ID", "Question", "Blocking", "Who can answer"},
-			values:  map[string][]string{"Blocking": {"yes", "no"}},
-		}, true
-	case "Assumptions":
-		return contract{columns: []string{"ID", "Assumption", "Risk if wrong"}}, true
-	case "Assumptions check":
-		return contract{
-			columns: []string{"Ingest ID", "Status", "Evidence"},
-			values:  map[string][]string{"Status": {"confirmed", "contradicted", "unverified"}},
-		}, true
-	case "Decisions for review":
-		return contract{columns: []string{"ID", "Decision", "Proposal", "Reason"}}, true
-	case "Phases and steps":
-		return contract{columns: []string{"Step", "Instruction"}}, true
-	case "Not planned":
-		return contract{columns: []string{"Item", "Reason"}}, true
-	case "Phase verification":
-		return contract{columns: []string{"Phase", "Command", "Result"}}, true
-	case "Gate":
-		return contract{columns: []string{"Check", "Command", "Exit code", "Result"}}, true
-	case "Deviations":
-		return contract{columns: []string{"ID", "Step", "What happened", "Needed"}}, true
-	case "Acceptance criteria":
-		return contract{
-			columns: []string{"AC", "Verdict", "Notes"},
-			values:  map[string][]string{"Verdict": {"met", "partial", "not met", "gone", "not gone"}},
-		}, true
-	case "Findings":
-		return contract{
-			columns: []string{"ID", "Severity", "Finding", "Evidence", "Returns to"},
-			values:  map[string][]string{"Severity": {"blocker", "note"}},
-		}, true
-	case "Needs attention":
-		return contract{columns: []string{"ID", "Item", "Needed"}}, true
-	default:
-		return contract{}, false
-	}
+	Problem error  // why pear cannot read the section, or nil
+	Raw     string // original text of the section when Problem is not nil
 }
 
 // Items reads the contract items of a section.
@@ -108,12 +77,12 @@ func (d *Document) Items(heading string) ItemSection {
 	file := d.file
 	section := ItemSection{File: file, Heading: heading}
 	if !d.exists {
-		section.Problem = file + " does not exist"
+		section.Problem = fmt.Errorf("%s does not exist", file)
 		return section
 	}
-	text, problem := d.Text(heading)
-	if problem != "" {
-		section.Problem = problem
+	text, err := d.Text(heading)
+	if err != nil {
+		section.Problem = err
 		return section
 	}
 	if isNoneText(text) {
@@ -122,19 +91,19 @@ func (d *Document) Items(heading string) ItemSection {
 	if heading == "Phases and steps" {
 		return d.itemsPhases(text, section)
 	}
-	c, ok := contractOf(heading)
+	rule, ok := sectionRuleFor(d.phase, heading)
 	if !ok {
 		return section
 	}
 	blocks := markdown.Blocks(text)
 	found := false
 	for _, block := range blocks {
-		if block.Kind != markdown.KindTable || !hasColumns(block.Columns, c.columns) {
+		if block.Kind != markdown.KindTable || !hasColumns(block.Columns, rule.columns) {
 			continue
 		}
 		found = true
-		items, itemProblem := parseItemTable(block, c, file, heading)
-		if itemProblem != "" {
+		items, itemProblem := parseItemTable(block, rule, file, heading)
+		if itemProblem != nil {
 			section.Problem = itemProblem
 			section.Raw = text
 			return section
@@ -142,8 +111,8 @@ func (d *Document) Items(heading string) ItemSection {
 		section.Items = append(section.Items, items...)
 	}
 	if !found {
-		section.Problem = fmt.Sprintf(`%s: section %q: no table with the columns %s`,
-			file, heading, strings.Join(c.columns, ", "))
+		section.Problem = fmt.Errorf(`%s: section %q: no table with the columns %s`,
+			file, heading, strings.Join(rule.columns, ", "))
 		section.Raw = text
 	}
 	return section
@@ -151,7 +120,7 @@ func (d *Document) Items(heading string) ItemSection {
 
 // itemsPhases reads the phases and their step tables.
 func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
-	c, _ := contractOf("Phases and steps")
+	rule, _ := sectionRuleFor(d.phase, "Phases and steps")
 	blocks := markdown.Blocks(text)
 	var phases []Item
 	var hasTable []bool
@@ -160,21 +129,21 @@ func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
 		if block.Kind == markdown.KindHeading && block.Level == 3 {
 			id, remark, goal, ok := parsePhaseHeading(block.Text)
 			if !ok {
-				section.Problem = fmt.Sprintf(`%s: section %q: heading %q, want "P-<number>: <goal>"`,
+				section.Problem = fmt.Errorf(`%s: section %q: heading %q, want "P-<number>: <goal>"`,
 					section.File, section.Heading, block.Text)
 				section.Raw = text
 				return section
 			}
 			phases = append(phases, Item{
-				ID: id, Remark: remark, Fields: map[string]string{"Goal": goal},
+				ID: id, Remark: remark, Fields: map[string]string{ColumnGoal: goal},
 			})
 			hasTable = append(hasTable, false)
 			current = len(phases) - 1
 			continue
 		}
-		if block.Kind == markdown.KindTable && current >= 0 && hasColumns(block.Columns, c.columns) {
-			items, problem := parseItemTable(block, c, section.File, section.Heading)
-			if problem != "" {
+		if block.Kind == markdown.KindTable && current >= 0 && hasColumns(block.Columns, rule.columns) {
+			items, problem := parseItemTable(block, rule, section.File, section.Heading)
+			if problem != nil {
 				section.Problem = problem
 				section.Raw = text
 				return section
@@ -184,15 +153,15 @@ func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
 		}
 	}
 	if len(phases) == 0 {
-		section.Problem = fmt.Sprintf(`%s: section %q: no heading, want "### P-<number>: <goal>"`,
+		section.Problem = fmt.Errorf(`%s: section %q: no heading, want "### P-<number>: <goal>"`,
 			section.File, section.Heading)
 		section.Raw = text
 		return section
 	}
 	for i, phase := range phases {
 		if !hasTable[i] {
-			section.Problem = fmt.Sprintf(`%s: section %q: %s has no table with the columns %s`,
-				section.File, section.Heading, phase.ID, strings.Join(c.columns, ", "))
+			section.Problem = fmt.Errorf(`%s: section %q: %s has no table with the columns %s`,
+				section.File, section.Heading, phase.ID, strings.Join(rule.columns, ", "))
 			section.Raw = text
 			return section
 		}
@@ -260,7 +229,7 @@ func hasColumns(header, columns []string) bool {
 }
 
 // parseItemTable reads the rows of one contract table.
-func parseItemTable(block markdown.Block, c contract, file, heading string) ([]Item, string) {
+func parseItemTable(block markdown.Block, c sectionRule, file, heading string) ([]Item, error) {
 	index := make(map[string]int, len(c.columns))
 	for _, column := range c.columns {
 		for i, header := range block.Columns {
@@ -283,7 +252,7 @@ func parseItemTable(block markdown.Block, c contract, file, heading string) ([]I
 			label = strings.TrimSpace(markdown.Plain(row[0]))
 		}
 		if len(row) != len(block.Columns) {
-			return nil, fmt.Sprintf(`%s: section %q: row %q has %d cells, want %d`,
+			return nil, fmt.Errorf(`%s: section %q: row %q has %d cells, want %d`,
 				file, heading, label, len(row), len(block.Columns))
 		}
 		item := Item{Fields: map[string]string{}}
@@ -305,13 +274,13 @@ func parseItemTable(block markdown.Block, c contract, file, heading string) ([]I
 			}
 			value, _ := splitValue(raw)
 			if !slices.Contains(allowed, value) {
-				return nil, fmt.Sprintf(`%s: section %q: row %q: column %q: unknown value %q, want %s`,
+				return nil, fmt.Errorf(`%s: section %q: row %q: column %q: unknown value %q, want %s`,
 					file, heading, item.ID, column, value, joinOptions(allowed))
 			}
 		}
 		items = append(items, item)
 	}
-	return items, ""
+	return items, nil
 }
 
 // allEmpty reports whether every cell is empty.

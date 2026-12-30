@@ -7,9 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // RejectApproval sets the review field of plan.md in dir back to pending when
@@ -31,15 +28,11 @@ func RejectApproval(dir string, before []byte) (bool, error) {
 	if bytes.Equal(data, before) {
 		return false, nil
 	}
-	block, err := frontmatter(data)
+	fm, err := NewFrontmatter(data)
 	if err != nil {
 		return false, fmt.Errorf("plan.md: %w", err)
 	}
-	var values map[string]yaml.Node
-	if err := yaml.Unmarshal(block, &values); err != nil {
-		return false, fmt.Errorf("plan.md: read frontmatter: %w", err)
-	}
-	if values["review"].Value != string(ReviewApproved) {
+	if fm.Value("review") != string(ReviewApproved) {
 		return false, nil
 	}
 	if err := SetReview(dir, ReviewPending); err != nil {
@@ -48,50 +41,48 @@ func RejectApproval(dir string, before []byte) (bool, error) {
 	return true, nil
 }
 
-// SetReview writes the review field in plan.md in dir. It replaces only the
-// line of the field and writes the file with a temporary file and a rename.
+// SetReview writes the review field in plan.md in dir. It edits only the line
+// of the field, because writing the YAML again would lose comments and field
+// order, and writes the file with a temporary file and a rename.
 func SetReview(dir string, review Review) error {
 	path := filepath.Join(dir, "plan.md")
+	return updateFields(dir, path, []Field{{Name: "review", Value: string(review)}}, false)
+}
+
+// updateFields writes the fields in the file at path and checks the result.
+// It changes only the lines of the fields that it writes. A missing field is
+// added before the closing delimiter when insertMissing is true.
+func updateFields(dir, path string, updates []Field, insertMissing bool) error {
+	file := filepath.Base(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
-	block, err := frontmatter(data)
+	fm, err := NewFrontmatter(data)
 	if err != nil {
-		return fmt.Errorf("plan.md: %w", err)
+		return fmt.Errorf("%s: %w", file, err)
 	}
-	var values map[string]yaml.Node
-	if err := yaml.Unmarshal(block, &values); err != nil {
-		return fmt.Errorf("plan.md: read frontmatter: %w", err)
+	updated, err := fm.Update(updates, insertMissing)
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
 	}
-	node, ok := values["review"]
-	if !ok {
-		return fmt.Errorf("plan.md: field %q: missing field", "review")
-	}
-	lines := strings.Split(string(data), "\n")
-	if node.Line < 1 || node.Line >= len(lines) {
-		return fmt.Errorf("plan.md: field %q: invalid line %d", "review", node.Line)
-	}
-	lines[node.Line] = "review: " + string(review)
-	updated := []byte(strings.Join(lines, "\n"))
-	if err := checkReview(updated, review); err != nil {
-		return err
+	if err := verifyFields(updated, updates); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
 	}
 	return writeFile(dir, path, updated)
 }
 
-// checkReview parses the new plan text and checks that review has the wanted value.
-func checkReview(data []byte, review Review) error {
-	block, err := frontmatter(data)
+// verifyFields parses updated data again and checks that each update took effect.
+func verifyFields(data []byte, updates []Field) error {
+	fm, err := NewFrontmatter(data)
 	if err != nil {
-		return fmt.Errorf("plan.md: %w", err)
+		return err
 	}
-	var values map[string]yaml.Node
-	if err := yaml.Unmarshal(block, &values); err != nil {
-		return fmt.Errorf("plan.md: read frontmatter: %w", err)
-	}
-	if got := values["review"].Value; got != string(review) {
-		return fmt.Errorf("plan.md: field %q: value %q after the write, want %q", "review", got, review)
+	for _, update := range updates {
+		if got := fm.Value(update.Name); got != update.Value {
+			return fmt.Errorf("field %q: value %q after the write, want %q",
+				update.Name, got, update.Value)
+		}
 	}
 	return nil
 }

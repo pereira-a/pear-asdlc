@@ -98,7 +98,7 @@ func (b *builder) buildShowVerify() {
 	}
 	findings := b.items(artifact.PhaseVerify, "Findings")
 	var notes []Entry
-	if findings.Problem != "" {
+	if findings.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(findings))
 	} else {
 		var blockers []Entry
@@ -124,22 +124,8 @@ func (b *builder) buildShowVerify() {
 
 // buildShowPR adds the groups of pr to a show view.
 func (b *builder) buildShowPR() {
-	if _, problem := b.in.Documents[artifact.PhasePR].Text("Needs attention"); problem == "" {
-		needs := b.items(artifact.PhasePR, "Needs attention")
-		if needs.Problem != "" {
-			b.view.Needs = append(b.view.Needs, problemGroup(needs))
-		} else if len(needs.Items) > 0 {
-			var entries []Entry
-			for _, item := range needs.Items {
-				entries = append(entries, Entry{
-					ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
-					Fields: itemFields(item, "Needed"),
-				})
-			}
-			b.view.Needs = append(b.view.Needs, Group{
-				Title: "Needs attention", Agent: true, Entries: entries,
-			})
-		}
+	if _, problem := b.in.Documents[artifact.PhasePR].Text("Needs attention"); problem == nil {
+		b.view.Needs = append(b.view.Needs, b.needsAttentionGroups()...)
 	}
 	if g, ok := b.proseGroup(artifact.PhasePR, "Title"); ok {
 		b.view.More = append(b.view.More, g)
@@ -152,7 +138,7 @@ func (b *builder) buildShowPR() {
 // proseGroup returns a group of prose, a problem group, or nothing.
 func (b *builder) proseGroup(phase artifact.Phase, heading string) (Group, bool) {
 	text, problem := b.sectionText(phase, heading)
-	if problem != "" {
+	if problem != nil {
 		return textProblemGroup(heading, problem), true
 	}
 	if strings.TrimSpace(text) == "" {
