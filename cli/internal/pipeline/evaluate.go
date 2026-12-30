@@ -24,211 +24,46 @@ type inputRef struct {
 	basedOn int
 }
 
+// phaseResult is the result of evaluating one phase.
+type phaseResult struct {
+	version int
+	state   State
+	action  Action
+}
+
+// evaluateEnv holds the task and the results of the phases already evaluated.
+type evaluateEnv struct {
+	task      artifact.Task
+	branchTip string
+	states    map[artifact.Phase]State
+	versions  map[artifact.Phase]int
+}
+
 // Evaluate gets the tip commit of the task branch, or "" when the branch does not exist.
 func Evaluate(task artifact.Task, branchTip string) Status {
-	states := map[artifact.Phase]State{}
-	phases := make([]PhaseStatus, 0, 6)
+	env := evaluateEnv{
+		task:      task,
+		branchTip: branchTip,
+		states:    map[artifact.Phase]State{},
+		versions:  phaseVersions(task),
+	}
+	phases := make([]PhaseStatus, 0, len(artifact.Phases()))
 	var next Action
 
-	record := func(phase artifact.Phase, version int, state State, action Action) {
-		states[phase] = state
-		phases = append(phases, PhaseStatus{Phase: phase, Version: version, State: state, Reason: action.Reason})
-		if next.Kind == "" && state != StateDone && state != StateSkipped {
-			next = action
+	record := func(phase artifact.Phase, r phaseResult) {
+		env.states[phase] = r.state
+		phases = append(phases, PhaseStatus{Phase: phase, Version: r.version, State: r.state, Reason: r.action.Reason})
+		if next.Kind == "" && r.state != StateDone && r.state != StateSkipped {
+			next = r.action
 		}
 	}
 
-	ingestVersion := 0
-	if task.Ingest != nil {
-		ingestVersion = task.Ingest.Version
-	}
-	researchVersion := 0
-	if task.Research != nil {
-		researchVersion = task.Research.Version
-	}
-	planVersion := 0
-	if task.Plan != nil {
-		planVersion = task.Plan.Version
-	}
-	implementVersion := 0
-	if task.Implement != nil {
-		implementVersion = task.Implement.Version
-	}
-
-	// Ingest.
-	if task.Ingest == nil {
-		record(artifact.PhaseIngest, 0, StateNotStarted, runAction(artifact.PhaseIngest, "ingest.md does not exist"))
-	} else if task.SpecChanged {
-		record(artifact.PhaseIngest, ingestVersion, StateOutOfDate, runAction(artifact.PhaseIngest, "the task spec differs from spec.md"))
-	} else if isOpen(task.Ingest.Status) {
-		record(artifact.PhaseIngest, ingestVersion, StateInProgress, runAction(artifact.PhaseIngest, "ingest.md is not complete"))
-	} else if task.Ingest.Gate == artifact.GateBlock {
-		record(artifact.PhaseIngest, ingestVersion, StateBlocked, Action{
-			Kind: ActionAsk, Phase: artifact.PhaseIngest, Gate: GateQuestions,
-			Summary: "answer the questions in ingest.md, then run pear-ingest",
-			Reason:  fmt.Sprintf("%d blocking questions", task.Ingest.BlockingQuestions),
-		})
-	} else {
-		record(artifact.PhaseIngest, ingestVersion, StateDone, Action{})
-	}
-
-	// Research.
-	if task.Research == nil {
-		record(artifact.PhaseResearch, 0, StateNotStarted, runAction(artifact.PhaseResearch, "research.md does not exist"))
-	} else if reason, out := outOfDateReason("research.md", []inputRef{{
-		file: "ingest.md", exists: task.Ingest != nil, version: ingestVersion,
-		state: states[artifact.PhaseIngest], basedOn: task.Research.BasedOnIngest,
-	}}); out {
-		record(artifact.PhaseResearch, researchVersion, StateOutOfDate, runAction(artifact.PhaseResearch, reason))
-	} else if isOpen(task.Research.Status) {
-		record(artifact.PhaseResearch, researchVersion, StateInProgress, runAction(artifact.PhaseResearch, "research.md is not complete"))
-	} else if task.Research.Gate == artifact.GateBlock {
-		record(artifact.PhaseResearch, researchVersion, StateBlocked, Action{
-			Kind: ActionAsk, Phase: artifact.PhaseResearch, Gate: GateQuestions,
-			Summary: "answer the questions in research.md, then run pear-research",
-			Reason: fmt.Sprintf("%d blocking questions, %d contradicted assumptions",
-				task.Research.BlockingQuestions, task.Research.ContradictedAssumptions),
-		})
-	} else {
-		record(artifact.PhaseResearch, researchVersion, StateDone, Action{})
-	}
-
-	// Plan.
-	if task.Plan == nil {
-		record(artifact.PhasePlan, 0, StateNotStarted, runAction(artifact.PhasePlan, "plan.md does not exist"))
-	} else if reason, out := outOfDateReason("plan.md", []inputRef{
-		{
-			file: "ingest.md", exists: task.Ingest != nil, version: ingestVersion,
-			state: states[artifact.PhaseIngest], basedOn: task.Plan.BasedOnIngest,
-		},
-		{
-			file: "research.md", exists: task.Research != nil, version: researchVersion,
-			state: states[artifact.PhaseResearch], basedOn: task.Plan.BasedOnResearch,
-		},
-	}); out {
-		record(artifact.PhasePlan, planVersion, StateOutOfDate, runAction(artifact.PhasePlan, reason))
-	} else if isOpen(task.Plan.Status) {
-		record(artifact.PhasePlan, planVersion, StateInProgress, runAction(artifact.PhasePlan, "plan.md is not complete"))
-	} else if task.Plan.Review == artifact.ReviewPending {
-		record(artifact.PhasePlan, planVersion, StateNeedsReview, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePlan, Gate: GatePlanReview,
-			Summary: "review plan.md, then approve it or give feedback with pear-plan",
-			Reason: fmt.Sprintf("plan.md version %d waits for approval, with %d decisions for review",
-				task.Plan.Version, task.Plan.DecisionsForReview),
-		})
-	} else {
-		record(artifact.PhasePlan, planVersion, StateDone, Action{})
-	}
-
-	// Implement.
-	if task.Implement == nil {
-		record(artifact.PhaseImplement, 0, StateNotStarted, runAction(artifact.PhaseImplement, "implement.md does not exist"))
-	} else if reason, out := outOfDateReason("implement.md", []inputRef{{
-		file: "plan.md", exists: task.Plan != nil, version: planVersion,
-		state: states[artifact.PhasePlan], basedOn: task.Implement.BasedOnPlan,
-	}}); out {
-		record(artifact.PhaseImplement, implementVersion, StateOutOfDate, runAction(artifact.PhaseImplement, reason))
-	} else if isOpen(task.Implement.Status) {
-		record(artifact.PhaseImplement, implementVersion, StateInProgress, runAction(artifact.PhaseImplement, "implement.md is not complete"))
-	} else if task.Implement.Status == artifact.StatusFailed || task.Implement.Gate != artifact.GatePass {
-		record(artifact.PhaseImplement, implementVersion, StateFailed, Action{
-			Kind: ActionAsk, Phase: artifact.PhaseImplement, Gate: GateFailed,
-			Summary: "read implement.md and decide how to continue",
-			Reason: fmt.Sprintf("implement has status %s and gate %s, with %d of %d steps done",
-				task.Implement.Status, task.Implement.Gate, task.Implement.StepsDone, task.Implement.StepsTotal),
-		})
-	} else {
-		record(artifact.PhaseImplement, implementVersion, StateDone, Action{})
-	}
-
-	// Verify.
-	if task.Verify == nil {
-		record(artifact.PhaseVerify, 0, StateNotStarted, runAction(artifact.PhaseVerify, "verify.md does not exist"))
-	} else if reason, out := outOfDateReason("verify.md", []inputRef{
-		{
-			file: "plan.md", exists: task.Plan != nil, version: planVersion,
-			state: states[artifact.PhasePlan], basedOn: task.Verify.BasedOnPlan,
-		},
-		{
-			file: "implement.md", exists: task.Implement != nil, version: implementVersion,
-			state: states[artifact.PhaseImplement], basedOn: task.Verify.BasedOnImplement,
-		},
-	}); out {
-		record(artifact.PhaseVerify, task.Verify.Version, StateOutOfDate, runAction(artifact.PhaseVerify, reason))
-	} else if isOpen(task.Verify.Status) {
-		record(artifact.PhaseVerify, task.Verify.Version, StateInProgress, runAction(artifact.PhaseVerify, "verify.md is not complete"))
-	} else {
-		recordVerify(task, branchTip, record)
-	}
-
-	// PR.
-	if task.PR == nil {
-		verdict := ""
-		if task.Verify != nil {
-			verdict = string(task.Verify.Verdict)
-		}
-		record(artifact.PhasePR, 0, StateNotStarted, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
-			Summary: "review the change, then run pear-pr",
-			Reason:  fmt.Sprintf("verify gave %s, and there is no pull request", verdict),
-		})
-	} else if task.Verify == nil || states[artifact.PhaseVerify] == StateOutOfDate {
-		reason := "verify.md is out of date"
-		if task.Verify == nil {
-			reason = "verify.md does not exist"
-		}
-		record(artifact.PhasePR, task.PR.Version, StateOutOfDate, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
-			Summary: "review the change, then update the pull request",
-			Reason:  reason,
-		})
-	} else if task.PR.BasedOnVerify < task.Verify.Version {
-		record(artifact.PhasePR, task.PR.Version, StateOutOfDate, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
-			Summary: "review the change, then update the pull request",
-			Reason: fmt.Sprintf("pr.md is based on verify version %d, but verify.md is at version %d",
-				task.PR.BasedOnVerify, task.Verify.Version),
-		})
-	} else if task.PR.Status == artifact.StatusComplete {
-		record(artifact.PhasePR, task.PR.Version, StateDone, Action{})
-	} else if task.PR.Status == artifact.StatusFailed && task.PR.HeadCommit == "" {
-		record(artifact.PhasePR, task.PR.Version, StateFailed, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GatePRFailed,
-			Summary: "read pr.md, correct the problem, then run pear-pr",
-			Reason:  "pr.md has status failed",
-		})
-	} else if task.PR.HeadCommit != branchTip {
-		reason := fmt.Sprintf("the branch %s does not exist", task.PR.Head)
-		if branchTip != "" {
-			reason = fmt.Sprintf("the branch %s is at %s, but pr.md is for %s",
-				task.PR.Head, git.ShortHash(branchTip), git.ShortHash(task.PR.HeadCommit))
-		}
-		record(artifact.PhasePR, task.PR.Version, StateOutOfDate, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
-			Summary: "review the change, then prepare the pull request again",
-			Reason:  reason,
-		})
-	} else if !task.PR.Approved() {
-		record(artifact.PhasePR, task.PR.Version, StateNeedsReview, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GatePRReview,
-			Summary: "review the pull request, then approve it or give feedback with pear-pr",
-			Reason:  fmt.Sprintf("pr.md version %d is prepared and waits for your approval", task.PR.Version),
-		})
-	} else if task.PR.Status == artifact.StatusFailed {
-		record(artifact.PhasePR, task.PR.Version, StateFailed, Action{
-			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateOpenFailed,
-			Summary: "read the failure, then try again or give feedback",
-			Reason:  fmt.Sprintf("the pull request is not open: %s", task.PR.Failure),
-		})
-	} else if task.PR.Status == artifact.StatusPrepared {
-		record(artifact.PhasePR, task.PR.Version, StateApproved, Action{
-			Kind: ActionOpen, Phase: artifact.PhasePR,
-			Summary: "run pear-pr to push the branch and open the pull request",
-			Reason:  fmt.Sprintf("you approved pr.md version %d, but the pull request is not open", task.PR.Version),
-		})
-	} else {
-		record(artifact.PhasePR, task.PR.Version, StateDone, Action{})
-	}
+	record(artifact.PhaseIngest, env.evaluateIngest())
+	record(artifact.PhaseResearch, env.evaluateResearch())
+	record(artifact.PhasePlan, env.evaluatePlan())
+	record(artifact.PhaseImplement, env.evaluateImplement())
+	record(artifact.PhaseVerify, env.evaluateVerify())
+	record(artifact.PhasePR, env.evaluatePR())
 
 	if next.Kind == "" {
 		next = Action{
@@ -240,64 +75,326 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 	return Status{Phases: phases, Next: next}
 }
 
-// recordVerify records the state of a complete verify artifact.
-func recordVerify(task artifact.Task, branchTip string, record func(artifact.Phase, int, State, Action)) {
-	v := task.Verify
+// phaseVersions returns the version of each artifact that exists, and 0 for the others.
+func phaseVersions(task artifact.Task) map[artifact.Phase]int {
+	versions := make(map[artifact.Phase]int, len(artifact.Phases()))
+	if task.Ingest != nil {
+		versions[artifact.PhaseIngest] = task.Ingest.Version
+	}
+	if task.Research != nil {
+		versions[artifact.PhaseResearch] = task.Research.Version
+	}
+	if task.Plan != nil {
+		versions[artifact.PhasePlan] = task.Plan.Version
+	}
+	if task.Implement != nil {
+		versions[artifact.PhaseImplement] = task.Implement.Version
+	}
+	if task.Verify != nil {
+		versions[artifact.PhaseVerify] = task.Verify.Version
+	}
+	if task.PR != nil {
+		versions[artifact.PhasePR] = task.PR.Version
+	}
+	return versions
+}
+
+// evaluateIngest returns the state of ingest.
+func (e evaluateEnv) evaluateIngest() phaseResult {
+	ingest := e.task.Ingest
+	version := e.versions[artifact.PhaseIngest]
+	switch {
+	case ingest == nil:
+		return phaseResult{state: StateNotStarted, action: runAction(artifact.PhaseIngest, "ingest.md does not exist")}
+	case e.task.SpecChanged:
+		return phaseResult{version: version, state: StateOutOfDate,
+			action: runAction(artifact.PhaseIngest, "the task spec differs from spec.md")}
+	case isOpen(ingest.Status):
+		return phaseResult{version: version, state: StateInProgress,
+			action: runAction(artifact.PhaseIngest, "ingest.md is not complete")}
+	case ingest.Gate == artifact.GateBlock:
+		return phaseResult{version: version, state: StateBlocked, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhaseIngest, Gate: GateQuestions,
+			Summary: "answer the questions in ingest.md, then run pear-ingest",
+			Reason:  fmt.Sprintf("%d blocking questions", ingest.BlockingQuestions),
+		}}
+	default:
+		return phaseResult{version: version, state: StateDone}
+	}
+}
+
+// evaluateResearch returns the state of research.
+func (e evaluateEnv) evaluateResearch() phaseResult {
+	r := e.task.Research
+	version := e.versions[artifact.PhaseResearch]
+	if r == nil {
+		return phaseResult{state: StateNotStarted, action: runAction(artifact.PhaseResearch, "research.md does not exist")}
+	}
+	reason, out := outOfDateReason("research.md", []inputRef{e.input(artifact.PhaseIngest, r.BasedOnIngest)})
+	switch {
+	case out:
+		return phaseResult{version: version, state: StateOutOfDate, action: runAction(artifact.PhaseResearch, reason)}
+	case isOpen(r.Status):
+		return phaseResult{version: version, state: StateInProgress,
+			action: runAction(artifact.PhaseResearch, "research.md is not complete")}
+	case r.Gate == artifact.GateBlock:
+		return phaseResult{version: version, state: StateBlocked, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhaseResearch, Gate: GateQuestions,
+			Summary: "answer the questions in research.md, then run pear-research",
+			Reason: fmt.Sprintf("%d blocking questions, %d contradicted assumptions",
+				r.BlockingQuestions, r.ContradictedAssumptions),
+		}}
+	default:
+		return phaseResult{version: version, state: StateDone}
+	}
+}
+
+// evaluatePlan returns the state of plan.
+func (e evaluateEnv) evaluatePlan() phaseResult {
+	p := e.task.Plan
+	version := e.versions[artifact.PhasePlan]
+	if p == nil {
+		return phaseResult{state: StateNotStarted, action: runAction(artifact.PhasePlan, "plan.md does not exist")}
+	}
+	reason, out := outOfDateReason("plan.md", []inputRef{
+		e.input(artifact.PhaseIngest, p.BasedOnIngest),
+		e.input(artifact.PhaseResearch, p.BasedOnResearch),
+	})
+	switch {
+	case out:
+		return phaseResult{version: version, state: StateOutOfDate, action: runAction(artifact.PhasePlan, reason)}
+	case isOpen(p.Status):
+		return phaseResult{version: version, state: StateInProgress,
+			action: runAction(artifact.PhasePlan, "plan.md is not complete")}
+	case p.Review == artifact.ReviewPending:
+		return phaseResult{version: version, state: StateNeedsReview, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhasePlan, Gate: GatePlanReview,
+			Summary: "review plan.md, then approve it or give feedback with pear-plan",
+			Reason: fmt.Sprintf("plan.md version %d waits for approval, with %d decisions for review",
+				p.Version, p.DecisionsForReview),
+		}}
+	default:
+		return phaseResult{version: version, state: StateDone}
+	}
+}
+
+// evaluateImplement returns the state of implement.
+func (e evaluateEnv) evaluateImplement() phaseResult {
+	impl := e.task.Implement
+	version := e.versions[artifact.PhaseImplement]
+	if impl == nil {
+		return phaseResult{state: StateNotStarted, action: runAction(artifact.PhaseImplement, "implement.md does not exist")}
+	}
+	reason, out := outOfDateReason("implement.md", []inputRef{e.input(artifact.PhasePlan, impl.BasedOnPlan)})
+	switch {
+	case out:
+		return phaseResult{version: version, state: StateOutOfDate, action: runAction(artifact.PhaseImplement, reason)}
+	case isOpen(impl.Status):
+		return phaseResult{version: version, state: StateInProgress,
+			action: runAction(artifact.PhaseImplement, "implement.md is not complete")}
+	case impl.Status == artifact.StatusFailed || impl.Gate != artifact.GatePass:
+		return phaseResult{version: version, state: StateFailed, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhaseImplement, Gate: GateFailed,
+			Summary: "read implement.md and decide how to continue",
+			Reason: fmt.Sprintf("implement has status %s and gate %s, with %d of %d steps done",
+				impl.Status, impl.Gate, impl.StepsDone, impl.StepsTotal),
+		}}
+	default:
+		return phaseResult{version: version, state: StateDone}
+	}
+}
+
+// evaluateVerify returns the state of verify.
+func (e evaluateEnv) evaluateVerify() phaseResult {
+	v := e.task.Verify
+	if v == nil {
+		return phaseResult{state: StateNotStarted, action: runAction(artifact.PhaseVerify, "verify.md does not exist")}
+	}
+	reason, out := outOfDateReason("verify.md", []inputRef{
+		e.input(artifact.PhasePlan, v.BasedOnPlan),
+		e.input(artifact.PhaseImplement, v.BasedOnImplement),
+	})
+	switch {
+	case out:
+		return phaseResult{version: v.Version, state: StateOutOfDate, action: runAction(artifact.PhaseVerify, reason)}
+	case isOpen(v.Status):
+		return phaseResult{version: v.Version, state: StateInProgress,
+			action: runAction(artifact.PhaseVerify, "verify.md is not complete")}
+	default:
+		return e.evaluateVerifyVerdict()
+	}
+}
+
+// evaluateVerifyVerdict returns the state of a complete verify artifact.
+func (e evaluateEnv) evaluateVerifyVerdict() phaseResult {
+	v := e.task.Verify
 	switch v.Verdict {
 	case artifact.VerdictNoGo:
 		if v.ReturnsTo != artifact.PhaseImplement {
-			record(artifact.PhaseVerify, v.Version, StateFailed, Action{
+			return phaseResult{version: v.Version, state: StateFailed, action: Action{
 				Kind: ActionAsk, Phase: v.ReturnsTo, Gate: GateNoGo,
 				Summary: fmt.Sprintf("read the blockers in verify.md, then run pear-%s with your feedback", v.ReturnsTo),
 				Reason:  fmt.Sprintf("verify gave NO_GO with %d blockers that return to %s", v.Blockers, v.ReturnsTo),
-			})
-			return
+			}}
 		}
 		if v.NoGoCount >= 2 {
-			record(artifact.PhaseVerify, v.Version, StateFailed, Action{
+			return phaseResult{version: v.Version, state: StateFailed, action: Action{
 				Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateRepeatedNoGo,
 				Summary: repeatedNoGoSummary,
 				Reason: fmt.Sprintf("verify gave NO_GO %d times in a row for plan version %d, now with %d blockers",
 					v.NoGoCount, v.BasedOnPlan, v.Blockers),
-			})
-			return
+			}}
 		}
-		record(artifact.PhaseVerify, v.Version, StateFailed, Action{
+		return phaseResult{version: v.Version, state: StateFailed, action: Action{
 			Kind: ActionRun, Phase: artifact.PhaseImplement, Retry: true,
 			Summary: "run pear-implement with the blockers in verify.md as feedback",
 			Reason:  fmt.Sprintf("verify gave NO_GO with %d blockers", v.Blockers),
-		})
+		}}
 	case artifact.VerdictGo:
-		if prCurrent(task, branchTip) {
-			record(artifact.PhaseVerify, v.Version, StateDone, Action{})
-			return
-		}
-		branch := ""
-		if task.Implement != nil {
-			branch = task.Implement.Branch
-		}
-		if branchTip == "" {
-			record(artifact.PhaseVerify, v.Version, StateOutOfDate, Action{
-				Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateBranchMissing,
-				Summary: fmt.Sprintf("restore the branch %s, or correct implement.md", branch),
-				Reason:  fmt.Sprintf("the branch %s in implement.md does not exist", branch),
-			})
-			return
-		}
-		if !strings.HasPrefix(branchTip, v.VerifiedCommit) {
-			record(artifact.PhaseVerify, v.Version, StateOutOfDate, Action{
-				Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateFinalReview,
-				Summary: "review the new commits, then run pear-verify",
-				Reason: fmt.Sprintf("the branch %s is at %s, but verify checked %s",
-					branch, git.ShortHash(branchTip), v.VerifiedCommit),
-			})
-			return
-		}
-		record(artifact.PhaseVerify, v.Version, StateDone, Action{})
+		return e.evaluateVerifyGo()
 	case artifact.VerdictSkipped:
-		record(artifact.PhaseVerify, v.Version, StateSkipped, Action{})
+		return phaseResult{version: v.Version, state: StateSkipped}
 	default:
-		record(artifact.PhaseVerify, v.Version, StateDone, Action{})
+		return phaseResult{version: v.Version, state: StateDone}
+	}
+}
+
+// evaluateVerifyGo returns the state of verify when the verdict is GO.
+func (e evaluateEnv) evaluateVerifyGo() phaseResult {
+	v := e.task.Verify
+	if prCurrent(e.task, e.branchTip) {
+		return phaseResult{version: v.Version, state: StateDone}
+	}
+	branch := ""
+	if e.task.Implement != nil {
+		branch = e.task.Implement.Branch
+	}
+	if e.branchTip == "" {
+		return phaseResult{version: v.Version, state: StateOutOfDate, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateBranchMissing,
+			Summary: fmt.Sprintf("restore the branch %s, or correct implement.md", branch),
+			Reason:  fmt.Sprintf("the branch %s in implement.md does not exist", branch),
+		}}
+	}
+	if !strings.HasPrefix(e.branchTip, v.VerifiedCommit) {
+		return phaseResult{version: v.Version, state: StateOutOfDate, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhaseVerify, Gate: GateFinalReview,
+			Summary: "review the new commits, then run pear-verify",
+			Reason: fmt.Sprintf("the branch %s is at %s, but verify checked %s",
+				branch, git.ShortHash(e.branchTip), v.VerifiedCommit),
+		}}
+	}
+	return phaseResult{version: v.Version, state: StateDone}
+}
+
+// evaluatePR returns the state of pr.
+func (e evaluateEnv) evaluatePR() phaseResult {
+	pr := e.task.PR
+	version := e.versions[artifact.PhasePR]
+	if pr == nil {
+		verdict := ""
+		if e.task.Verify != nil {
+			verdict = string(e.task.Verify.Verdict)
+		}
+		return phaseResult{state: StateNotStarted, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
+			Summary: "review the change, then run pear-pr",
+			Reason:  fmt.Sprintf("verify gave %s, and there is no pull request", verdict),
+		}}
+	}
+	if e.task.Verify == nil || e.states[artifact.PhaseVerify] == StateOutOfDate {
+		reason := "verify.md is out of date"
+		if e.task.Verify == nil {
+			reason = "verify.md does not exist"
+		}
+		return phaseResult{version: version, state: StateOutOfDate, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
+			Summary: "review the change, then update the pull request",
+			Reason:  reason,
+		}}
+	}
+	if pr.BasedOnVerify < e.task.Verify.Version {
+		return phaseResult{version: version, state: StateOutOfDate, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
+			Summary: "review the change, then update the pull request",
+			Reason: fmt.Sprintf("pr.md is based on verify version %d, but verify.md is at version %d",
+				pr.BasedOnVerify, e.task.Verify.Version),
+		}}
+	}
+	if pr.Status == artifact.StatusComplete {
+		return phaseResult{version: version, state: StateDone}
+	}
+	if pr.Status == artifact.StatusFailed && pr.HeadCommit == "" {
+		return phaseResult{version: version, state: StateFailed, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GatePRFailed,
+			Summary: "read pr.md, correct the problem, then run pear-pr",
+			Reason:  "pr.md has status failed",
+		}}
+	}
+	if pr.HeadCommit != e.branchTip {
+		reason := fmt.Sprintf("the branch %s does not exist", pr.Head)
+		if e.branchTip != "" {
+			reason = fmt.Sprintf("the branch %s is at %s, but pr.md is for %s",
+				pr.Head, git.ShortHash(e.branchTip), git.ShortHash(pr.HeadCommit))
+		}
+		return phaseResult{version: version, state: StateOutOfDate, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
+			Summary: "review the change, then prepare the pull request again",
+			Reason:  reason,
+		}}
+	}
+	if !pr.Approved() {
+		return phaseResult{version: version, state: StateNeedsReview, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GatePRReview,
+			Summary: "review the pull request, then approve it or give feedback with pear-pr",
+			Reason:  fmt.Sprintf("pr.md version %d is prepared and waits for your approval", pr.Version),
+		}}
+	}
+	if pr.Status == artifact.StatusFailed {
+		return phaseResult{version: version, state: StateFailed, action: Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateOpenFailed,
+			Summary: "read the failure, then try again or give feedback",
+			Reason:  fmt.Sprintf("the pull request is not open: %s", pr.Failure),
+		}}
+	}
+	if pr.Status == artifact.StatusPrepared {
+		return phaseResult{version: version, state: StateApproved, action: Action{
+			Kind: ActionOpen, Phase: artifact.PhasePR,
+			Summary: "run pear-pr to push the branch and open the pull request",
+			Reason:  fmt.Sprintf("you approved pr.md version %d, but the pull request is not open", pr.Version),
+		}}
+	}
+	return phaseResult{version: version, state: StateDone}
+}
+
+// input returns the inputRef of an earlier phase for outOfDateReason.
+func (e evaluateEnv) input(phase artifact.Phase, basedOn int) inputRef {
+	return inputRef{
+		file:    phase.File(),
+		exists:  e.exists(phase),
+		version: e.versions[phase],
+		state:   e.states[phase],
+		basedOn: basedOn,
+	}
+}
+
+// exists reports whether the artifact of a phase exists.
+func (e evaluateEnv) exists(phase artifact.Phase) bool {
+	switch phase {
+	case artifact.PhaseIngest:
+		return e.task.Ingest != nil
+	case artifact.PhaseResearch:
+		return e.task.Research != nil
+	case artifact.PhasePlan:
+		return e.task.Plan != nil
+	case artifact.PhaseImplement:
+		return e.task.Implement != nil
+	case artifact.PhaseVerify:
+		return e.task.Verify != nil
+	case artifact.PhasePR:
+		return e.task.PR != nil
+	default:
+		return false
 	}
 }
 
