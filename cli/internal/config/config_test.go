@@ -17,7 +17,6 @@ func TestLoad(t *testing.T) {
 		cfg, err := config.Load(t.TempDir())
 
 		require.NoError(t, err)
-		assert.Equal(t, "pi", cfg.Harness)
 		assert.Equal(t, "deepseek/deepseek-flash", cfg.Model(artifact.PhaseIngest))
 		assert.Equal(t, "deepseek/deepseek-flash", cfg.Model(artifact.PhaseResearch))
 		assert.Equal(t, "anthropic/claude-opus-5-6", cfg.Model(artifact.PhasePlan))
@@ -30,7 +29,6 @@ func TestLoad(t *testing.T) {
 		cfg, err := config.Load(writeConfig(t, ""))
 
 		require.NoError(t, err)
-		assert.Equal(t, "pi", cfg.Harness)
 		assert.Equal(t, "anthropic/claude-opus-5-6", cfg.Model(artifact.PhasePlan))
 	})
 

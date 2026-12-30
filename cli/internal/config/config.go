@@ -20,8 +20,7 @@ const DefaultHarness = "pi"
 
 // Config holds the settings of pear for one project.
 type Config struct {
-	Harness string
-	Models  map[artifact.Phase]string
+	Models map[artifact.Phase]string
 }
 
 // file is the shape of pear.yaml. A missing key keeps its default.
@@ -32,7 +31,7 @@ type file struct {
 
 // Load reads pear.yaml in root. A missing or empty file gives the defaults.
 func Load(root string) (Config, error) {
-	cfg := Config{Harness: DefaultHarness, Models: defaultModels()}
+	cfg := Config{Models: defaultModels()}
 	path := filepath.Join(root, "pear.yaml")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -51,7 +50,6 @@ func Load(root string) (Config, error) {
 		if f.Harness != DefaultHarness {
 			return Config{}, fmt.Errorf("pear.yaml: field %q: unknown value %q, want %s", "harness", f.Harness, DefaultHarness)
 		}
-		cfg.Harness = f.Harness
 	}
 	for name, model := range f.Models {
 		phase := artifact.Phase(name)
