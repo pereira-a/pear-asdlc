@@ -131,17 +131,19 @@ func (f *fields) text(name string, required bool) (string, bool) {
 	return v, true
 }
 
-// enum returns the value of a field when it is one of the allowed values.
-func (f *fields) enum(name string, allowed []string) (string, bool) {
+// enumValue returns the value of a field when it is one of the allowed values.
+func enumValue[T ~string](f *fields, name string, allowed []T) (T, bool) {
 	v, ok := f.text(name, true)
 	if !ok {
-		return "", false
+		var zero T
+		return zero, false
 	}
-	if slices.Contains(allowed, v) {
-		return v, true
+	if slices.Contains(allowed, T(v)) {
+		return T(v), true
 	}
+	var zero T
 	f.errf("field %q: unknown value %q, want %s", name, v, joinOptions(allowed))
-	return "", false
+	return zero, false
 }
 
 // integer returns the value of a numeric field that is at least min.
@@ -215,9 +217,13 @@ func (f *fields) identity() {
 }
 
 // joinOptions gives the list of allowed values for an error text.
-func joinOptions(allowed []string) string {
-	if len(allowed) == 1 {
-		return allowed[0]
+func joinOptions[T ~string](allowed []T) string {
+	parts := make([]string, len(allowed))
+	for i, value := range allowed {
+		parts[i] = string(value)
 	}
-	return strings.Join(allowed[:len(allowed)-1], ", ") + " or " + allowed[len(allowed)-1]
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " or " + parts[len(parts)-1]
 }
