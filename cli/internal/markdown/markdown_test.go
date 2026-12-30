@@ -79,6 +79,52 @@ func TestBlocks(t *testing.T) {
 	})
 }
 
+func TestBlocksKeepText(t *testing.T) {
+	paragraph := func(text string) markdown.Block {
+		return markdown.Block{Kind: markdown.KindParagraph, Text: text}
+	}
+	cases := []struct {
+		name string
+		in   string
+		want []markdown.Block
+	}{
+		{name: "dashes below a line", in: "Title\n---\nText", want: []markdown.Block{
+			paragraph("Title"), paragraph("---"), paragraph("Text"),
+		}},
+		{name: "two dashes below a line", in: "Title\n--\nText", want: []markdown.Block{{
+			Kind: markdown.KindTable, Columns: []string{"Title"}, Rows: [][]string{{"Text"}},
+		}}},
+		{name: "two dashes with a colon below a line", in: "Title\n:--\n", want: []markdown.Block{{
+			Kind: markdown.KindTable, Columns: []string{"Title"},
+		}}},
+		{name: "indented line", in: "    indented", want: []markdown.Block{{
+			Kind: markdown.KindCode, Text: "indented",
+		}}},
+		{name: "indented line after a paragraph", in: "Text\n    indented", want: []markdown.Block{
+			paragraph("Text indented"),
+		}},
+		{name: "HTML comment", in: "<!-- note -->\nText", want: []markdown.Block{
+			paragraph("<!-- note --> Text"),
+		}},
+		{name: "link definition", in: "[a]: https://example.com", want: []markdown.Block{
+			paragraph("[a]: https://example.com"),
+		}},
+		{name: "quote", in: "> quote", want: []markdown.Block{paragraph("> quote")}},
+		{name: "text below a table", in: "| A | B |\n|---|---|\n| 1 | 2 |\nMore text", want: []markdown.Block{{
+			Kind: markdown.KindTable, Columns: []string{"A", "B"},
+			Rows: [][]string{{"1", "2"}, {"More text"}},
+		}}},
+		{name: "row with one cell", in: "| A | B |\n|---|---|\n| 1 |", want: []markdown.Block{{
+			Kind: markdown.KindTable, Columns: []string{"A", "B"}, Rows: [][]string{{"1"}},
+		}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, markdown.Blocks(tc.in))
+		})
+	}
+}
+
 func TestPlain(t *testing.T) {
 	cases := []struct {
 		name string
@@ -99,7 +145,7 @@ func TestPlain(t *testing.T) {
 		{name: "snake_case stays", in: "snake_case", want: "snake_case"},
 		{name: "glob stays", in: "*.go", want: "*.go"},
 		{name: "angle text stays", in: "<task-id>", want: "<task-id>"},
-		{name: "opening after a letter stays", in: "a*b*", want: "a*b*"},
+		{name: "star after a letter is emphasis", in: "a*b*", want: "ab"},
 		{name: "space after opening stays", in: "* x*", want: "* x*"},
 		{name: "space before closing stays", in: "*x *", want: "*x *"},
 		{name: "mixed markers", in: "The **bold** and *it*", want: "The bold and it"},
@@ -107,11 +153,59 @@ func TestPlain(t *testing.T) {
 		{name: "link after array index", in: "arr[0] and [docs](u)", want: "arr[0] and docs (u)"},
 		{name: "emphasis across a code span", in: "**a `**` b**", want: "a ** b"},
 		{name: "link with brackets in a label", in: "[a [b] c](u)", want: "a [b] c (u)"},
+		{name: "indented text", in: "    indented", want: "indented"},
+		{name: "indented text after a blank line", in: "a\n\n    b", want: "a\n\nb"},
+		{name: "angle text with a branch name", in: "<branch>", want: "<branch>"},
+		{name: "link definition stays", in: "[a]: url", want: "[a]: url"},
+		{name: "heading marker stays", in: "# x", want: "# x"},
+		{name: "escaped brackets in code spans", in: "`[` and `](`", want: "[ and ]("},
+		{name: "stars between digits", in: "2*3*4", want: "234"},
+		{name: "bold italic", in: "***x***", want: "x"},
+		{name: "spaces in a code span", in: "` x `", want: "x"},
+		{name: "link with a title", in: "[a](url \"title\")", want: "a (url)"},
+		{name: "image", in: "![a](url)", want: "a (url)"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, markdown.Plain(tc.in))
+		})
+	}
+}
+
+func TestSections(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want []markdown.Section
+	}{
+		{
+			name: "heading with closing hashes",
+			in:   "## Title ##\n\nText.",
+			want: []markdown.Section{{
+				Heading: "Title", Level: 2, Text: "Text.", Source: "## Title ##\n\nText.",
+			}},
+		},
+		{
+			name: "text above a heading with CRLF",
+			in:   "Above.\r\n\r\n# Top\r\n\r\nText.",
+			want: []markdown.Section{
+				{Text: "Above.", Source: "Above."},
+				{Heading: "Top", Level: 1, Text: "Text.", Source: "# Top\n\nText."},
+			},
+		},
+		{
+			name: "heading in a list item",
+			in:   "## A\n\n- item\n\n  ## B\n\nEnd.",
+			want: []markdown.Section{{
+				Heading: "A", Level: 2, Text: "- item\n\n  ## B\n\nEnd.",
+				Source: "## A\n\n- item\n\n  ## B\n\nEnd.",
+			}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, markdown.Sections(tc.in, 2))
 		})
 	}
 }
