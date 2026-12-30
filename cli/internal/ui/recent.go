@@ -86,11 +86,8 @@ func activityRows(a activity.Activity, width, contentWidth int, p *Printer) []st
 			limit = 200
 		}
 		if a.Failed {
-			truncated := ansi.Truncate(clean(failureMarker+"failed: "+text), limit, "")
-			if rest, ok := strings.CutPrefix(truncated, failureMarker); ok {
-				return []string{p.agentBase() + p.styled(p.styles.red, failureMarker) + rest}
-			}
-			return []string{p.agentBase() + truncated}
+			text = p.styled(p.styles.red, failureMarker) + "failed: " + clean(text)
+			return []string{p.agentBase() + ansi.Truncate(text, limit, "")}
 		}
 		text = ansi.Truncate(clean(text), limit, "")
 		return []string{p.agentBase() + text}

@@ -76,13 +76,8 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 	}
 	if g.Problem != "" {
 		const sentence = "pear cannot read this section."
-		problemLines := hanging("  ", "  ", sentence+" "+g.Problem, contentWidth)
-		if len(problemLines) > 0 {
-			if rest, ok := strings.CutPrefix(problemLines[0], "  "+sentence); ok {
-				problemLines[0] = "  " + p.styled(p.styles.warning, sentence) + rest
-			}
-		}
-		lines = append(lines, problemLines...)
+		problem := p.styled(p.styles.warning, sentence) + " " + clean(g.Problem)
+		lines = append(lines, prefixLines("  ", "  ", wrapWords(problem, contentWidth))...)
 		if g.Raw != "" {
 			lines = append(lines, "  The original text:")
 			for _, rawLine := range splitLines(clean(g.Raw)) {
@@ -372,33 +367,23 @@ func hanging(first, rest, text string, width int) []string {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	if width <= 0 {
-		var lines []string
-		for i, line := range splitLines(text) {
-			if line == "" {
-				lines = append(lines, "")
-				continue
-			}
-			if i == 0 {
-				lines = append(lines, first+line)
-			} else {
-				lines = append(lines, rest+line)
-			}
-		}
-		return lines
+	lines := splitLines(text)
+	if width > 0 {
+		lines = wrapWords(text, max(width-max(0, ansi.StringWidth(first)-4), 1))
 	}
-	available := max(width-max(0, ansi.StringWidth(first)-4), 1)
-	wrapped := wrapWords(text, available)
-	var lines []string
-	for i, line := range wrapped {
-		if line == "" {
-			lines = append(lines, "")
-			continue
-		}
-		if i == 0 {
-			lines = append(lines, first+line)
-		} else {
-			lines = append(lines, rest+line)
+	return prefixLines(first, rest, lines)
+}
+
+// prefixLines puts first before the first line and rest before the others.
+// Empty lines stay empty.
+func prefixLines(first, rest string, lines []string) []string {
+	for i, line := range lines {
+		switch {
+		case line == "":
+		case i == 0:
+			lines[i] = first + line
+		default:
+			lines[i] = rest + line
 		}
 	}
 	return lines
