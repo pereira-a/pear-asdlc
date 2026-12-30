@@ -9,6 +9,9 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/markdown"
 )
 
+// minColumns is the width of text below which a long prefix moves to its own line.
+const minColumns = 20
+
 // View writes a gate view to stdout in one write. It ends with an empty line.
 func (p *Printer) View(v gateview.View) {
 	contentWidth := 0
@@ -21,7 +24,7 @@ func (p *Printer) View(v gateview.View) {
 	if clean(v.Title) != "" {
 		lines = append(lines, "  "+p.colored(styleBold, clean(v.Title)))
 	}
-	for i, line := range renderWrapped(v.Summary, needsMarker, "  ", contentWidth) {
+	for i, line := range hanging(needsMarker, "  ", v.Summary, contentWidth) {
 		if line == "" {
 			lines = append(lines, line)
 			continue
@@ -34,11 +37,11 @@ func (p *Printer) View(v gateview.View) {
 	}
 	if v.Reason != "" {
 		reasonLabel := "  " + p.colored(styleBold, "Reason:") + " "
-		lines = append(lines, renderWrapped(v.Reason, reasonLabel, "          ", contentWidth)...)
+		lines = append(lines, hanging(reasonLabel, "          ", v.Reason, contentWidth)...)
 	}
 	for _, warning := range v.Warnings {
 		warningLabel := "  " + p.colored(styleWarning, "Warning:") + " "
-		lines = append(lines, renderWrapped(warning, warningLabel, "           ", contentWidth)...)
+		lines = append(lines, hanging(warningLabel, "           ", warning, contentWidth)...)
 	}
 	for _, group := range v.Fields {
 		lines = append(lines, "")
@@ -55,7 +58,7 @@ func (p *Printer) View(v gateview.View) {
 	if v.Artifact != "" {
 		lines = append(lines, "")
 		artifactLabel := "  " + p.colored(styleBold, "Artifact:") + " "
-		lines = append(lines, renderWrapped(v.Artifact, artifactLabel, "            ", contentWidth)...)
+		lines = append(lines, hanging(artifactLabel, "            ", v.Artifact, contentWidth)...)
 	}
 	lines = append(lines, "")
 
@@ -92,7 +95,7 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 		lines = append(lines, "  "+p.colored(styleMoreTitle, title))
 	}
 	if g.Problem != "" {
-		problemLines := renderWrapped("pear cannot read this section. "+g.Problem, "  ", "  ", contentWidth)
+		problemLines := hanging("  ", "  ", "pear cannot read this section. "+g.Problem, contentWidth)
 		const sentence = "pear cannot read this section."
 		if len(problemLines) > 0 {
 			if idx := strings.Index(problemLines[0], sentence); idx >= 0 {
@@ -120,7 +123,7 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 		lines = append(lines, p.renderEntries(g.Entries, g.Agent, inNeeds, g.LongFields, contentWidth)...)
 	}
 	if g.Note != "" {
-		lines = append(lines, renderWrapped(g.Note, "  ", "  ", contentWidth)...)
+		lines = append(lines, hanging("  ", "  ", g.Note, contentWidth)...)
 	}
 	return lines
 }
@@ -132,7 +135,7 @@ func renderProse(text string, agent bool, contentWidth int) []string {
 		base = agentMarker
 	}
 	if !agent {
-		return renderWrapped(text, base, base, contentWidth)
+		return hanging(base, base, text, contentWidth)
 	}
 	blocks := markdown.Blocks(text)
 	var lines []string
@@ -146,7 +149,7 @@ func renderProse(text string, agent bool, contentWidth int) []string {
 		}
 		switch block.Kind {
 		case markdown.KindParagraph, markdown.KindHeading:
-			lines = append(lines, renderWrapped(markdown.Plain(block.Text), base, base, contentWidth)...)
+			lines = append(lines, hanging(base, base, markdown.Plain(block.Text), contentWidth)...)
 		case markdown.KindListItem:
 			marker := block.Marker
 			if marker == "" {
@@ -154,7 +157,7 @@ func renderProse(text string, agent bool, contentWidth int) []string {
 			}
 			firstPrefix := base + marker + " "
 			restPrefix := base + strings.Repeat(" ", ansi.StringWidth(marker)+1)
-			lines = append(lines, renderWrapped(markdown.Plain(block.Text), firstPrefix, restPrefix, contentWidth)...)
+			lines = append(lines, hanging(firstPrefix, restPrefix, markdown.Plain(block.Text), contentWidth)...)
 		case markdown.KindCode:
 			for _, codeLine := range splitLines(clean(block.Text)) {
 				lines = append(lines, base+"  "+codeLine)
@@ -177,7 +180,7 @@ func renderProse(text string, agent bool, contentWidth int) []string {
 				}
 				firstPrefix := base + "- "
 				restPrefix := base + "  "
-				lines = append(lines, renderWrapped(strings.Join(parts, "; "), firstPrefix, restPrefix, contentWidth)...)
+				lines = append(lines, hanging(firstPrefix, restPrefix, strings.Join(parts, "; "), contentWidth)...)
 			}
 		}
 		prevList = isList
@@ -228,7 +231,15 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 
 	var lines []string
 	if text != "" {
-		lines = append(lines, renderEntryText(base, idPart, text, contentWidth)...)
+		indent := ansi.StringWidth(idPart)
+		if contentWidth > 0 && contentWidth-indent < minColumns {
+			if idPart != "" {
+				lines = append(lines, strings.TrimRight(base+idPart, " "))
+			}
+			lines = append(lines, hanging(base+"  ", base+"  ", text, contentWidth)...)
+		} else {
+			lines = append(lines, hanging(base+idPart, base+strings.Repeat(" ", indent), text, contentWidth)...)
+		}
 	}
 	if longFields {
 		if text == "" && idPart != "" {
@@ -244,7 +255,18 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 			if value == "" {
 				continue
 			}
-			lines = append(lines, p.renderLongField(base, indent, field.Label, value, contentWidth)...)
+			label := clean(field.Label)
+			styledLabel := label
+			if label != "" {
+				styledLabel = p.colored(styleLabel, label)
+			}
+			indentText := strings.Repeat(" ", indent)
+			if contentWidth > 0 && contentWidth-indent < minColumns {
+				indentText = "  "
+			}
+			lines = append(lines, strings.TrimRight(base, " "))
+			lines = append(lines, base+indentText+styledLabel)
+			lines = append(lines, hanging(base+indentText, base+indentText, value, contentWidth)...)
 		}
 		if len(lines) == 0 && idPart != "" {
 			lines = append(lines, base+strings.TrimRight(idPart, " "))
@@ -272,7 +294,20 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 		if firstFieldOnID && i == 0 {
 			prefixBeforeLabel = idPart
 		}
-		lines = append(lines, p.renderField(base, prefixBeforeLabel, field.Label, labelWidth, value, contentWidth)...)
+		label := clean(field.Label)
+		pad := max(labelWidth-ansi.StringWidth(label), 0)
+		styledLabel := label
+		if label != "" {
+			styledLabel = p.colored(styleLabel, label)
+		}
+		labelPart := prefixBeforeLabel + styledLabel + strings.Repeat(" ", pad) + "  "
+		indent := ansi.StringWidth(labelPart)
+		if contentWidth > 0 && contentWidth-indent < minColumns {
+			lines = append(lines, strings.TrimRight(base+labelPart, " "))
+			lines = append(lines, hanging(base+"  ", base+"  ", value, contentWidth)...)
+		} else {
+			lines = append(lines, hanging(base+labelPart, base+strings.Repeat(" ", indent), value, contentWidth)...)
+		}
 	}
 	if len(lines) == 0 && idPart != "" {
 		lines = append(lines, base+strings.TrimRight(idPart, " "))
@@ -280,140 +315,29 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 	return lines
 }
 
-// renderEntryText returns the lines of the text of an entry.
-func renderEntryText(base, idPart, text string, contentWidth int) []string {
-	indent := ansi.StringWidth(idPart)
-	if contentWidth <= 0 {
-		rawLines := splitLines(text)
-		var lines []string
-		for i, line := range rawLines {
-			if i == 0 {
-				lines = append(lines, base+idPart+line)
-			} else {
-				lines = append(lines, base+strings.Repeat(" ", indent)+line)
-			}
-		}
-		return lines
-	}
-	available := contentWidth - indent
-	if available < 20 {
-		var lines []string
-		if idPart != "" {
-			lines = append(lines, strings.TrimRight(base+idPart, " "))
-		}
-		for _, line := range wrapWords(text, max(1, contentWidth-2)) {
-			lines = append(lines, base+"  "+line)
-		}
-		return lines
-	}
-	wrapped := wrapWords(text, available)
-	var lines []string
-	for i, line := range wrapped {
-		if i == 0 {
-			lines = append(lines, base+idPart+line)
-		} else {
-			lines = append(lines, base+strings.Repeat(" ", indent)+line)
-		}
-	}
-	return lines
-}
-
-// renderLongField returns the lines of one field when its label is on its own line.
-func (p *Printer) renderLongField(base string, indent int, label, text string, contentWidth int) []string {
-	label = clean(label)
-	styledLabel := label
-	if label != "" {
-		styledLabel = p.colored(styleLabel, label)
-	}
-
-	lines := []string{strings.TrimRight(base, " ")}
-	indentText := strings.Repeat(" ", indent)
-	if contentWidth > 0 && contentWidth-indent < 20 {
-		indentText = "  "
-		lines = append(lines, base+indentText+styledLabel)
-		for _, line := range wrapWords(text, max(1, contentWidth-2)) {
-			lines = append(lines, base+indentText+line)
-		}
-		return lines
-	}
-	lines = append(lines, base+indentText+styledLabel)
-	if contentWidth <= 0 {
-		for _, line := range splitLines(text) {
-			lines = append(lines, base+indentText+line)
-		}
-		return lines
-	}
-	for _, line := range wrapWords(text, max(1, contentWidth-indent)) {
-		lines = append(lines, base+indentText+line)
-	}
-	return lines
-}
-
-// renderField returns the lines of one field of an entry.
-func (p *Printer) renderField(base, prefixBeforeLabel, label string, labelWidth int, text string, contentWidth int) []string {
-	label = clean(label)
-	pad := max(labelWidth-ansi.StringWidth(label), 0)
-	styledLabel := label
-	if label != "" {
-		styledLabel = p.colored(styleLabel, label)
-	}
-	labelPart := prefixBeforeLabel + styledLabel + strings.Repeat(" ", pad) + "  "
-	indent := ansi.StringWidth(labelPart)
-	if contentWidth <= 0 {
-		rawLines := splitLines(text)
-		var lines []string
-		for i, line := range rawLines {
-			if i == 0 {
-				lines = append(lines, base+labelPart+line)
-			} else {
-				lines = append(lines, base+strings.Repeat(" ", indent)+line)
-			}
-		}
-		return lines
-	}
-	available := contentWidth - indent
-	if available < 20 {
-		lines := []string{strings.TrimRight(base+labelPart, " ")}
-		for _, line := range wrapWords(text, max(1, contentWidth-2)) {
-			lines = append(lines, base+"  "+line)
-		}
-		return lines
-	}
-	wrapped := wrapWords(text, available)
-	var lines []string
-	for i, line := range wrapped {
-		if i == 0 {
-			lines = append(lines, base+labelPart+line)
-		} else {
-			lines = append(lines, base+strings.Repeat(" ", indent)+line)
-		}
-	}
-	return lines
-}
-
-// renderWrapped returns the lines of text with a prefix and optional wrap.
-func renderWrapped(text, firstPrefix, restPrefix string, contentWidth int) []string {
+// hanging returns the lines of text with first before the first line and rest
+// before the other lines. Width 0 means no wrap.
+func hanging(first, rest, text string, width int) []string {
 	text = clean(text)
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	if contentWidth <= 0 {
-		rawLines := splitLines(text)
+	if width <= 0 {
 		var lines []string
-		for i, line := range rawLines {
+		for i, line := range splitLines(text) {
 			if line == "" {
 				lines = append(lines, "")
 				continue
 			}
 			if i == 0 {
-				lines = append(lines, firstPrefix+line)
+				lines = append(lines, first+line)
 			} else {
-				lines = append(lines, restPrefix+line)
+				lines = append(lines, rest+line)
 			}
 		}
 		return lines
 	}
-	available := max(contentWidth-max(0, ansi.StringWidth(firstPrefix)-4), 1)
+	available := max(width-max(0, ansi.StringWidth(first)-4), 1)
 	wrapped := wrapWords(text, available)
 	var lines []string
 	for i, line := range wrapped {
@@ -422,9 +346,9 @@ func renderWrapped(text, firstPrefix, restPrefix string, contentWidth int) []str
 			continue
 		}
 		if i == 0 {
-			lines = append(lines, firstPrefix+line)
+			lines = append(lines, first+line)
 		} else {
-			lines = append(lines, restPrefix+line)
+			lines = append(lines, rest+line)
 		}
 	}
 	return lines
