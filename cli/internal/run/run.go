@@ -292,6 +292,7 @@ func (r *Runner) checkResult(ctx context.Context, phase artifact.Phase, before [
 	if err != nil {
 		return err
 	}
+	// An unchanged artifact would make the loop run this phase again, forever.
 	if bytes.Equal(before, after) {
 		return fmt.Errorf("%s: pi did not change %s.md", phase, phase)
 	}

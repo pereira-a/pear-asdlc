@@ -112,6 +112,7 @@ func (r *Runner) runVerifyChoice(ctx context.Context, in promptInput) error {
 
 // approve writes the plan approval when the next action did not change.
 func (r *Runner) approve(ctx context.Context, action pipeline.Action) error {
+	// Read the state again, because it can change while the user thinks.
 	_, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 	if err != nil {
 		return err
