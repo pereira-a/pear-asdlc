@@ -107,16 +107,21 @@ func splitLines(text string) []string {
 	return lines
 }
 
+// writeLines writes the lines of text to w with marker before each line.
+func (p *Printer) writeLines(w io.Writer, marker, text string) {
+	text = clean(text)
+	if text == "" {
+		return
+	}
+	for _, line := range splitLines(text) {
+		p.write(w, marker+line+"\n")
+	}
+}
+
 // Info writes pear lines to stdout with a 2-space indent and no marker.
 func (p *Printer) Info(lines ...string) {
 	for _, text := range lines {
-		text = clean(text)
-		if text == "" {
-			continue
-		}
-		for _, line := range splitLines(text) {
-			p.write(p.out, "  "+line+"\n")
-		}
+		p.writeLines(p.out, "  ", text)
 	}
 }
 
@@ -131,10 +136,7 @@ func (p *Printer) Agent(text string) {
 		width = max(width-5, 1)
 		text = wrapLines(text, width)
 	}
-	marker := p.colored(colorMagenta, agentMarker)
-	for _, line := range splitLines(text) {
-		p.write(p.out, marker+line+"\n")
-	}
+	p.writeLines(p.out, p.colored(colorMagenta, agentMarker), text)
 }
 
 // Stopped writes the stopped message to stderr with the needs-user style.
@@ -144,24 +146,10 @@ func (p *Printer) Stopped(text string) {
 
 // needsUser writes text with the needs-user marker.
 func (p *Printer) needsUser(w io.Writer, text string) {
-	text = clean(text)
-	if text == "" {
-		return
-	}
-	marker := p.colored(colorYellow, needsMarker)
-	for _, line := range splitLines(text) {
-		p.write(w, marker+line+"\n")
-	}
+	p.writeLines(w, p.colored(colorYellow, needsMarker), text)
 }
 
 // Failure writes failed pear text to stderr with the failure marker.
 func (p *Printer) Failure(text string) {
-	text = clean(text)
-	if text == "" {
-		return
-	}
-	marker := p.colored(colorRed, failureMarker)
-	for _, line := range splitLines(text) {
-		p.write(p.errOut, marker+line+"\n")
-	}
+	p.writeLines(p.errOut, p.colored(colorRed, failureMarker), text)
 }

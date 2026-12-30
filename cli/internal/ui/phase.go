@@ -196,21 +196,26 @@ func eraseSequence(frame []string, width int) string {
 	return "\r" + ansi.CursorUp(n) + ansi.EraseScreenBelow
 }
 
+// statusLine returns the result line of a phase that finished or failed.
+func (ph *Phase) statusLine(marker, color, verb string, elapsed time.Duration) string {
+	line := marker + ph.name + "  " + verb + "  " + formatElapsed(elapsed)
+	if ph.note != "" {
+		line += "  " + ph.note
+	}
+	if ph.p.terminal {
+		line = ph.p.colored(color, marker) + strings.TrimPrefix(line, marker)
+	}
+	return line
+}
+
 // Done erases the live area, prints the result to stderr and the message to stdout.
 func (ph *Phase) Done(message string) {
 	ph.Stop()
 	ph.mu.Lock()
 	elapsed := ph.elapsed
 	ph.mu.Unlock()
-	line := doneMarker + ph.name + "  done  " + formatElapsed(elapsed)
-	if ph.note != "" {
-		line += "  " + ph.note
-	}
-	result := line
-	if ph.p.terminal {
-		result = ph.p.colored(colorCyan, doneMarker) + strings.TrimPrefix(line, doneMarker)
-	}
-	ph.p.write(ph.p.errOut, result+"\n")
+	line := ph.statusLine(doneMarker, colorCyan, "done", elapsed)
+	ph.p.write(ph.p.errOut, line+"\n")
 	ph.p.Agent(message)
 }
 
@@ -222,15 +227,8 @@ func (ph *Phase) Fail(reason, logPath, message string) {
 	ph.mu.Lock()
 	elapsed := ph.elapsed
 	ph.mu.Unlock()
-	line := failureMarker + ph.name + "  failed  " + formatElapsed(elapsed)
-	if ph.note != "" {
-		line += "  " + ph.note
-	}
-	result := line
-	if ph.p.terminal {
-		result = ph.p.colored(colorRed, failureMarker) + strings.TrimPrefix(line, failureMarker)
-	}
-	ph.p.write(ph.p.errOut, result+"\n")
+	line := ph.statusLine(failureMarker, colorRed, "failed", elapsed)
+	ph.p.write(ph.p.errOut, line+"\n")
 	ph.p.write(ph.p.errOut, "  Reason: "+reason+"\n")
 	ph.mu.Lock()
 	rows := ph.recent.rows(0, 10)
