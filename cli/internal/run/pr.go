@@ -44,7 +44,8 @@ func (r *Runner) approvePR(task artifact.Task) error {
 	}
 	err := artifact.ApprovePR(r.Dir, task.PR.Digest)
 	if errors.Is(err, artifact.ErrPRChanged) {
-		return r.UI.Info("pr.md changed. Review it again.")
+		r.UI.Info("pr.md changed. Review it again.")
+		return r.UI.Err()
 	}
 	return err
 }
@@ -98,9 +99,8 @@ func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
 		if url == "" && current.PR != nil {
 			url = current.PR.URL
 		}
-		if infoErr := r.UI.Info(fmt.Sprintf("The pull request is open: %s", url)); infoErr != nil {
-			return infoErr
-		}
+		r.UI.Info(fmt.Sprintf("The pull request is open: %s", url))
+		return r.UI.Err()
 	}
 	return nil
 }

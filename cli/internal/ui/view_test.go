@@ -39,7 +39,8 @@ func TestViewShowsTitleAndFieldsFirst(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	plain := New(&out, &errOut)
-	require.NoError(t, plain.View(view))
+	plain.View(view)
+	require.NoError(t, plain.Err())
 	text := out.String()
 	order := []string{
 		"  plan: done\n",
@@ -60,7 +61,8 @@ func TestViewShowsTitleAndFieldsFirst(t *testing.T) {
 
 	var termOut, termErr bytes.Buffer
 	terminal := NewTerminal(&termOut, &termErr, func() (int, int, error) { return 80, 24, nil })
-	require.NoError(t, terminal.View(view))
+	terminal.View(view)
+	require.NoError(t, terminal.Err())
 	assert.Contains(t, termOut.String(), "  \x1b[1mplan: done\x1b[m\n")
 }
 
@@ -104,7 +106,8 @@ func TestViewStylesTerminalOutput(t *testing.T) {
 
 	var termOut, termErr bytes.Buffer
 	terminal := NewTerminal(&termOut, &termErr, func() (int, int, error) { return 80, 24, nil })
-	require.NoError(t, terminal.View(view))
+	terminal.View(view)
+	require.NoError(t, terminal.Err())
 
 	const reset = "\x1b[m"
 	cases := []struct {
@@ -166,7 +169,8 @@ func TestViewStylesTerminalOutput(t *testing.T) {
 
 	var plainOut, plainErr bytes.Buffer
 	plain := New(&plainOut, &plainErr)
-	require.NoError(t, plain.View(view))
+	plain.View(view)
+	require.NoError(t, plain.Err())
 	assert.NotContains(t, plainOut.String(), "\x1b")
 }
 
@@ -200,7 +204,8 @@ func TestViewStacksLongFields(t *testing.T) {
 	t.Run("plain mode", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := New(&out, &errOut)
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		expected := []string{
 			"▶ review plan.md",
 			"",
@@ -224,7 +229,8 @@ func TestViewStacksLongFields(t *testing.T) {
 	t.Run("80 columns", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 80, 24, nil })
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		expected := []string{
 			"▶ review plan.md",
 			"",
@@ -249,7 +255,8 @@ func TestViewStacksLongFields(t *testing.T) {
 	t.Run("20 columns", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 20, 24, nil })
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		expected := []string{
 			"▶ review plan.md",
 			"",
@@ -303,7 +310,8 @@ func TestViewAlignsLongItem(t *testing.T) {
 	t.Run("80 columns", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 80, 24, nil })
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		plain := ansi.Strip(out.String())
 		lines := strings.Split(plain, "\n")
 		for _, line := range lines {
@@ -341,7 +349,8 @@ func TestViewAlignsLongItem(t *testing.T) {
 	t.Run("20 columns", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 20, 24, nil })
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		plain := ansi.Strip(out.String())
 		for line := range strings.SplitSeq(plain, "\n") {
 			assert.LessOrEqual(t, ansi.StringWidth(line), 20, line)
@@ -366,7 +375,8 @@ func TestViewShowsNoMarkdownTable(t *testing.T) {
 				view := fixtureView(t, fixture, gate)
 				var out, errOut bytes.Buffer
 				p := New(&out, &errOut)
-				require.NoError(t, p.View(view))
+				p.View(view)
+				require.NoError(t, p.Err())
 				hasRaw := viewHasRaw(view)
 				rawFound := false
 				for line := range strings.SplitSeq(out.String(), "\n") {
@@ -398,11 +408,13 @@ func TestViewHasSameContentInPlainMode(t *testing.T) {
 				view := fixtureView(t, fixture, gate)
 				var plainOut, plainErr bytes.Buffer
 				plain := New(&plainOut, &plainErr)
-				require.NoError(t, plain.View(view))
+				plain.View(view)
+				require.NoError(t, plain.Err())
 
 				var termOut, termErr bytes.Buffer
 				terminal := NewTerminal(&termOut, &termErr, func() (int, int, error) { return 80, 24, nil })
-				require.NoError(t, terminal.View(view))
+				terminal.View(view)
+				require.NoError(t, terminal.Err())
 
 				assert.NotContains(t, plainOut.String(), "\x1b")
 				assert.NotContains(t, plainOut.String(), "\r")

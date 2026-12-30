@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,10 +21,11 @@ func TestPrinterMarksEachStyle(t *testing.T) {
 	terminal := NewTerminal(&termOut, &termErr, size)
 
 	for _, p := range []*Printer{plain, terminal} {
-		require.NoError(t, p.Info("info line"))
-		require.NoError(t, p.Agent("agent line"))
-		require.NoError(t, p.Stopped("stopped: the task waits for you"))
-		require.NoError(t, p.Failure("pi failed"))
+		p.Info("info line")
+		p.Agent("agent line")
+		p.Stopped("stopped: the task waits for you")
+		p.Failure("pi failed")
+		require.NoError(t, p.Err())
 	}
 
 	assert.Contains(t, plainOut.String(), "  info line")
@@ -38,6 +40,34 @@ func TestPrinterMarksEachStyle(t *testing.T) {
 
 	assert.Equal(t, plainOut.String(), ansi.Strip(termOut.String()))
 	assert.Equal(t, plainErr.String(), ansi.Strip(termErr.String()))
+}
+
+type failingWriter struct {
+	err   error
+	calls int
+}
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	w.calls++
+	if w.calls > 1 {
+		return 0, w.err
+	}
+	return len(p), nil
+}
+
+func TestPrinterKeepsFirstWriteError(t *testing.T) {
+	first := errors.New("first write failed")
+	writer := &failingWriter{err: first}
+	p := New(writer, writer)
+
+	p.Info("first line")
+	require.NoError(t, p.Err())
+
+	p.Info("second line")
+	p.Agent("agent line")
+	p.Stopped("stopped")
+	p.Failure("failed")
+	require.ErrorIs(t, p.Err(), first)
 }
 
 func TestNewUsesPlainOutputWithoutTerminal(t *testing.T) {

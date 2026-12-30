@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -32,7 +31,7 @@ type Phase struct {
 }
 
 // StartPhase starts the display of one phase.
-func (p *Printer) StartPhase(name, model, note string) (*Phase, error) {
+func (p *Printer) StartPhase(name, model, note string) *Phase {
 	name = clean(name)
 	model = clean(model)
 	note = clean(note)
@@ -48,16 +47,14 @@ func (p *Printer) StartPhase(name, model, note string) (*Phase, error) {
 		if note != "" {
 			line += "  " + note
 		}
-		if _, err := io.WriteString(p.errOut, line+"\n"); err != nil {
-			return nil, err
-		}
-		return ph, nil
+		p.write(p.errOut, line+"\n")
+		return ph
 	}
 	ph.stopCh = make(chan struct{})
 	ph.doneCh = make(chan struct{})
 	ph.paint()
 	go ph.loop()
-	return ph, nil
+	return ph
 }
 
 // loop paints every 100 ms while the frame, the elapsed time or the width changed.
@@ -111,7 +108,7 @@ func (ph *Phase) Stop() {
 		return
 	}
 	width, _ := ph.p.dimensions()
-	_, _ = io.WriteString(ph.p.errOut, eraseSequence(ph.lastFrame, width))
+	ph.p.write(ph.p.errOut, eraseSequence(ph.lastFrame, width))
 	ph.lastFrame = nil
 	ph.hasFrame = false
 }
@@ -142,7 +139,7 @@ func (ph *Phase) paint() {
 	ph.lastWidth = width
 	ph.hasFrame = true
 	ph.mu.Unlock()
-	_, _ = io.WriteString(ph.p.errOut, b.String())
+	ph.p.write(ph.p.errOut, b.String())
 }
 
 // frameLocked returns the lines of one frame, without color.
@@ -200,7 +197,7 @@ func eraseSequence(frame []string, width int) string {
 }
 
 // Done erases the live area, prints the result to stderr and the message to stdout.
-func (ph *Phase) Done(message string) error {
+func (ph *Phase) Done(message string) {
 	ph.Stop()
 	ph.mu.Lock()
 	elapsed := ph.elapsed
@@ -213,14 +210,12 @@ func (ph *Phase) Done(message string) error {
 	if ph.p.terminal {
 		result = ph.p.colored(colorCyan, doneMarker) + strings.TrimPrefix(line, doneMarker)
 	}
-	if _, err := io.WriteString(ph.p.errOut, result+"\n"); err != nil {
-		return err
-	}
-	return ph.p.Agent(message)
+	ph.p.write(ph.p.errOut, result+"\n")
+	ph.p.Agent(message)
 }
 
 // Fail erases the live area, prints the failure to stderr and the message to stdout.
-func (ph *Phase) Fail(reason, logPath, message string) error {
+func (ph *Phase) Fail(reason, logPath, message string) {
 	ph.Stop()
 	reason = clean(reason)
 	logPath = clean(logPath)
@@ -235,29 +230,19 @@ func (ph *Phase) Fail(reason, logPath, message string) error {
 	if ph.p.terminal {
 		result = ph.p.colored(colorRed, failureMarker) + strings.TrimPrefix(line, failureMarker)
 	}
-	if _, err := io.WriteString(ph.p.errOut, result+"\n"); err != nil {
-		return err
-	}
-	if _, err := io.WriteString(ph.p.errOut, "  Reason: "+reason+"\n"); err != nil {
-		return err
-	}
+	ph.p.write(ph.p.errOut, result+"\n")
+	ph.p.write(ph.p.errOut, "  Reason: "+reason+"\n")
 	ph.mu.Lock()
 	rows := ph.recent.rows(0, 10)
 	ph.mu.Unlock()
 	if len(rows) > 0 {
-		if _, err := io.WriteString(ph.p.errOut, "  Last activity:\n"); err != nil {
-			return err
-		}
+		ph.p.write(ph.p.errOut, "  Last activity:\n")
 		for _, row := range rows {
-			if _, err := io.WriteString(ph.p.errOut, ph.colorFrameLine(row)+"\n"); err != nil {
-				return err
-			}
+			ph.p.write(ph.p.errOut, ph.colorFrameLine(row)+"\n")
 		}
 	}
 	if logPath != "" {
-		if _, err := io.WriteString(ph.p.errOut, "  Log: "+logPath+"\n"); err != nil {
-			return err
-		}
+		ph.p.write(ph.p.errOut, "  Log: "+logPath+"\n")
 	}
-	return ph.p.Agent(message)
+	ph.p.Agent(message)
 }

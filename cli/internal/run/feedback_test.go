@@ -11,6 +11,25 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
+type failingWriter struct {
+	err error
+}
+
+func (w failingWriter) Write([]byte) (int, error) {
+	return 0, w.err
+}
+
+func TestReportJoinsWriteError(t *testing.T) {
+	writeErr := errors.New("terminal write failed")
+	mainErr := errors.New("main failed")
+	r := &Runner{UI: ui.New(failingWriter{err: writeErr}, failingWriter{err: writeErr})}
+
+	err := r.report(mainErr)
+	require.ErrorIs(t, err, mainErr)
+	require.ErrorIs(t, err, writeErr)
+	require.ErrorIs(t, r.report(nil), writeErr)
+}
+
 func TestCheckFeedback(t *testing.T) {
 	otherErr := errors.New("read failed")
 	cases := []struct {

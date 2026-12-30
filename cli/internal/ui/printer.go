@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
@@ -29,11 +30,35 @@ const (
 )
 
 // Printer writes the output of pear run in terminal or plain mode.
+// It remembers its first write error, so a broken terminal stops the loop
+// without the caller checking every write.
 type Printer struct {
 	out      io.Writer
 	errOut   io.Writer
 	terminal bool
 	size     func() (width, height int, err error)
+
+	mu  sync.Mutex
+	err error
+}
+
+// write writes text to w and keeps the first write error.
+func (p *Printer) write(w io.Writer, text string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.err != nil {
+		return
+	}
+	if _, err := io.WriteString(w, text); err != nil {
+		p.err = err
+	}
+}
+
+// Err returns the first write error of the printer, or nil.
+func (p *Printer) Err() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.err
 }
 
 // New returns a printer in terminal mode only when out and errOut are both terminals.
@@ -83,26 +108,23 @@ func splitLines(text string) []string {
 }
 
 // Info writes pear lines to stdout with a 2-space indent and no marker.
-func (p *Printer) Info(lines ...string) error {
+func (p *Printer) Info(lines ...string) {
 	for _, text := range lines {
 		text = clean(text)
 		if text == "" {
 			continue
 		}
 		for _, line := range splitLines(text) {
-			if _, err := io.WriteString(p.out, "  "+line+"\n"); err != nil {
-				return err
-			}
+			p.write(p.out, "  "+line+"\n")
 		}
 	}
-	return nil
 }
 
 // Agent writes agent text to stdout with the agent marker.
-func (p *Printer) Agent(text string) error {
+func (p *Printer) Agent(text string) {
 	text = clean(text)
 	if text == "" {
-		return nil
+		return
 	}
 	if p.terminal {
 		width, _ := p.dimensions()
@@ -111,44 +133,35 @@ func (p *Printer) Agent(text string) error {
 	}
 	marker := p.colored(colorMagenta, agentMarker)
 	for _, line := range splitLines(text) {
-		if _, err := io.WriteString(p.out, marker+line+"\n"); err != nil {
-			return err
-		}
+		p.write(p.out, marker+line+"\n")
 	}
-	return nil
 }
 
 // Stopped writes the stopped message to stderr with the needs-user style.
-func (p *Printer) Stopped(text string) error {
-	return p.needsUser(p.errOut, text)
+func (p *Printer) Stopped(text string) {
+	p.needsUser(p.errOut, text)
 }
 
 // needsUser writes text with the needs-user marker.
-func (p *Printer) needsUser(w io.Writer, text string) error {
+func (p *Printer) needsUser(w io.Writer, text string) {
 	text = clean(text)
 	if text == "" {
-		return nil
+		return
 	}
 	marker := p.colored(colorYellow, needsMarker)
 	for _, line := range splitLines(text) {
-		if _, err := io.WriteString(w, marker+line+"\n"); err != nil {
-			return err
-		}
+		p.write(w, marker+line+"\n")
 	}
-	return nil
 }
 
 // Failure writes failed pear text to stderr with the failure marker.
-func (p *Printer) Failure(text string) error {
+func (p *Printer) Failure(text string) {
 	text = clean(text)
 	if text == "" {
-		return nil
+		return
 	}
 	marker := p.colored(colorRed, failureMarker)
 	for _, line := range splitLines(text) {
-		if _, err := io.WriteString(p.errOut, marker+line+"\n"); err != nil {
-			return err
-		}
+		p.write(p.errOut, marker+line+"\n")
 	}
-	return nil
 }

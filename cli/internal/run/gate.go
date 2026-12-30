@@ -32,7 +32,8 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 			lines = append(lines, "o) open "+filepath.Base(artifactPath)+" in your editor")
 		}
 		lines = append(lines, "q) quit")
-		if err := r.UI.Info(lines...); err != nil {
+		r.UI.Info(lines...)
+		if err := r.UI.Err(); err != nil {
 			return err
 		}
 		line, err := readLine(in)
@@ -45,9 +46,7 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 		}
 		if text == "o" && artifactPath != "" {
 			if err := editor.Open(ctx, artifactPath); err != nil {
-				if failErr := r.UI.Failure(err.Error()); failErr != nil {
-					return failErr
-				}
+				r.UI.Failure(err.Error())
 			}
 			return nil
 		}
@@ -143,9 +142,7 @@ func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeli
 	view := gateview.Build(gateview.Input{
 		Dir: r.Dir, Task: task, Action: action, Documents: docs, Commits: commits,
 	})
-	if err := r.UI.View(view); err != nil {
-		return "", err
-	}
+	r.UI.View(view)
 	return view.Artifact, nil
 }
 

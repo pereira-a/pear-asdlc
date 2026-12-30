@@ -21,7 +21,8 @@ const approvalMessage = "The agent approved plan.md. pear set the review back to
 
 // readFeedback reads the feedback text of the user.
 func (r *Runner) readFeedback(in *bufio.Reader, phase artifact.Phase) (string, bool, error) {
-	if err := r.UI.Info(fmt.Sprintf("Write your feedback for pear-%s.", phase)); err != nil {
+	r.UI.Info(fmt.Sprintf("Write your feedback for pear-%s.", phase))
+	if err := r.UI.Err(); err != nil {
 		return "", false, err
 	}
 	text, err := r.UI.ReadText(in, r.In)
@@ -39,9 +40,7 @@ func (r *Runner) checkFeedback(text string, err error) (string, bool, error) {
 		return "", false, err
 	}
 	if strings.TrimSpace(text) == "" {
-		if infoErr := r.UI.Info("The feedback is empty. Nothing was sent."); infoErr != nil {
-			return "", false, infoErr
-		}
+		r.UI.Info("The feedback is empty. Nothing was sent.")
 		return "", false, nil
 	}
 	return text, true, nil
@@ -123,11 +122,12 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		return err
 	}
 	if last.ID == "" {
-		if infoErr := r.UI.Info(fmt.Sprintf("pear has no pi session of %s for this task. Your feedback goes to a new session.", phase)); infoErr != nil {
-			return infoErr
-		}
+		r.UI.Info(fmt.Sprintf("pear has no pi session of %s for this task. Your feedback goes to a new session.", phase))
 	}
 	runOnce := func(sessionID string, saved pi.SavedSession) (string, string, *ui.Phase, error) {
+		if err := r.UI.Err(); err != nil {
+			return "", "", nil, err
+		}
 		prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
 		if err != nil {
 			return "", "", nil, err
@@ -136,10 +136,7 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		if err != nil {
 			return "", "", nil, err
 		}
-		ph, err := r.UI.StartPhase(string(phase), r.Config.Model(phase), "feedback")
-		if err != nil {
-			return "", "", nil, fmt.Errorf("%s: %w", phase, err)
-		}
+		ph := r.UI.StartPhase(string(phase), r.Config.Model(phase), "feedback")
 		logPath := r.logPath(string(phase))
 		finalText, runErr := pi.Run(ctx, pi.Session{
 			Dir:       r.Root,
@@ -155,9 +152,7 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 			return finalText, logPath, ph, rejectErr
 		}
 		if prRejected {
-			if infoErr := r.UI.Info(prApprovalRejectedMessage); infoErr != nil {
-				return "", logPath, ph, infoErr
-			}
+			r.UI.Info(prApprovalRejectedMessage)
 		}
 		return finalText, logPath, ph, runErr
 	}
@@ -166,9 +161,7 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		return runErr
 	}
 	if errors.Is(runErr, pi.ErrSessionNotFound) {
-		if infoErr := r.UI.Info(fmt.Sprintf("The pi session of %s does not exist any more. Your feedback goes to a new session.", phase)); infoErr != nil {
-			return infoErr
-		}
+		r.UI.Info(fmt.Sprintf("The pi session of %s does not exist any more. Your feedback goes to a new session.", phase))
 		finalText, logPath, ph, runErr = runOnce("", pi.SavedSession{})
 		if runErr != nil && ph == nil {
 			return runErr
@@ -189,23 +182,15 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		failErr = stateErr
 	}
 	if failErr != nil {
-		if fail := ph.Fail(failErr.Error(), existingLogPath(logPath), finalText); fail != nil {
-			return fail
-		}
+		ph.Fail(failErr.Error(), existingLogPath(logPath), finalText)
 		if rejected {
-			if infoErr := r.UI.Info(approvalMessage); infoErr != nil {
-				return infoErr
-			}
+			r.UI.Info(approvalMessage)
 		}
 		return shownError{fmt.Errorf("%s: %w", phase, failErr)}
 	}
-	if err := ph.Done(finalText); err != nil {
-		return err
-	}
+	ph.Done(finalText)
 	if rejected {
-		if infoErr := r.UI.Info(approvalMessage); infoErr != nil {
-			return infoErr
-		}
+		r.UI.Info(approvalMessage)
 	}
 	return nil
 }
@@ -225,18 +210,17 @@ func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifa
 			return nil
 		}
 		if _, ok := errors.AsType[shownError](err); !ok {
-			if fail := r.UI.Failure(err.Error()); fail != nil {
-				return fail
-			}
+			r.UI.Failure(err.Error())
 		}
 	choices:
 		for {
-			if infoErr := r.UI.Info(
+			r.UI.Info(
 				"1) send the same text again",
 				"2) go back without this text",
 				"q) quit",
-			); infoErr != nil {
-				return infoErr
+			)
+			if writeErr := r.UI.Err(); writeErr != nil {
+				return joinError(err, writeErr)
 			}
 			line, readErr := readLine(in)
 			if readErr != nil {

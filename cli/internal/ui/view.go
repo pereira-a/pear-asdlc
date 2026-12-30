@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"io"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -11,7 +10,7 @@ import (
 )
 
 // View writes a gate view to stdout in one write. It ends with an empty line.
-func (p *Printer) View(v gateview.View) error {
+func (p *Printer) View(v gateview.View) {
 	contentWidth := 0
 	if p.terminal {
 		width, _ := p.dimensions()
@@ -63,8 +62,7 @@ func (p *Printer) View(v gateview.View) error {
 	for i, line := range lines {
 		lines[i] = p.colorViewLine(line)
 	}
-	_, err := io.WriteString(p.out, strings.Join(lines, "\n")+"\n")
-	return err
+	p.write(p.out, strings.Join(lines, "\n")+"\n")
 }
 
 // colorViewLine adds color to the marker at the start of a line in terminal mode.

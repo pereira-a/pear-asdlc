@@ -149,13 +149,15 @@ func (p *Printer) ReadText(in *bufio.Reader, source io.Reader) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			if infoErr := p.Info(text); infoErr != nil {
-				return "", infoErr
+			p.Info(text)
+			if err := p.Err(); err != nil {
+				return "", err
 			}
 			return text, nil
 		}
 	}
-	if err := p.Info(keyTextNoTerminal); err != nil {
+	p.Info(keyTextNoTerminal)
+	if err := p.Err(); err != nil {
 		return "", err
 	}
 	line, err := in.ReadString('\n')
