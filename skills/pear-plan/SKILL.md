@@ -135,6 +135,9 @@ stop, write nothing, and report:
      files. Cite the AC, T-n or C-n that the step serves.
    - Verify every path and symbol with a read or search in this session.
      Research can be out of date. Mark files the plan creates as `NEW`.
+   - Before you plan a new helper or type, search the code for one that
+     already does the job. Name in the step what already exists and why
+     the new one is needed.
    - Verify every external API, option and config key that a step uses
      against the code or an E-n source. Do not plan from memory.
    - Put a test step before the code step that makes the test pass.
@@ -157,6 +160,8 @@ stop, write nothing, and report:
    - [ ] Every `removed` AC that is implemented has removal steps
    - [ ] Every step that is `done` in `implement.md` is unchanged
    - [ ] Every step names its files and cites an AC, T-n or C-n
+   - [ ] Every new helper or type names what already exists and why it
+         does not fit
    - [ ] Every phase has a verify command and an expected result
    - [ ] Every high-risk assumption and risk from research is
          handled by a step or listed for review
