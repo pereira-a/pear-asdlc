@@ -258,6 +258,45 @@ func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifa
 	}
 }
 
+// Feedback sends feedback to one phase and starts no other phase.
+// When ask is true, it reads the text from the user and ignores text.
+func (r *Runner) Feedback(ctx context.Context, phase artifact.Phase, text string, ask bool) error {
+	return r.report(r.feedback(ctx, phase, text, ask))
+}
+
+// feedback sends feedback to one phase and starts no other phase.
+func (r *Runner) feedback(ctx context.Context, phase artifact.Phase, text string, ask bool) error {
+	switch phase {
+	case artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan, artifact.PhaseImplement, artifact.PhaseVerify:
+	default:
+		return fmt.Errorf("unknown feedback phase %q, want ingest, research, plan, implement or verify", phase)
+	}
+	if err := checkArtifact(filepath.Join(r.Dir, string(phase)+".md")); err != nil {
+		return err
+	}
+	if err := r.checkSkills(ctx); err != nil {
+		return err
+	}
+	task, _, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
+	if err != nil {
+		return err
+	}
+	var sent bool
+	if ask {
+		text, sent, err = r.readFeedback(bufio.NewReader(r.In), phase)
+	} else {
+		text, sent, err = r.checkFeedback(text, nil)
+	}
+	if err != nil {
+		return err
+	}
+	if !sent {
+		return errNotSent
+	}
+	_, err = r.deliverFeedback(ctx, task, phase, text)
+	return err
+}
+
 // feedbackFrom takes feedback for the From phase before the loop.
 func (r *Runner) feedbackFrom(ctx context.Context, in *bufio.Reader) error {
 	phase := r.From
