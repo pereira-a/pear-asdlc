@@ -15,14 +15,6 @@ linters:
       min-complexity: 20
   exclusions:
     rules:
-      - path: internal/baseline
-        linters:
-          - gocognit
-          - modernize
-          - goconst
-          - dupl
-          - unparam
-          - nestif
       - path: _test\.go
         linters:
           - goconst
