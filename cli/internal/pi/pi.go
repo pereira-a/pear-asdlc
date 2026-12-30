@@ -92,7 +92,8 @@ func parseSkills(data []byte) ([]string, error) {
 
 // Run runs one headless phase in JSON mode and returns the text of the last
 // assistant message, together with any error. It fails when the stream does
-// not settle with a stop.
+// not settle with a stop. pi can exit with code 0 after a failed response, so
+// the event stream decides the result.
 func Run(ctx context.Context, s Session) (string, error) {
 	var log io.Writer
 	if s.LogPath != "" {

@@ -52,7 +52,8 @@ func newStreamWriter(log io.Writer, reader *activityReader) *streamWriter {
 	return &streamWriter{log: log, reader: reader}
 }
 
-// Write writes p to the log and reads the complete records in p.
+// Write writes p to the log and reads the complete records in p. A pipe can
+// deliver half a record, so it keeps the rest in a buffer.
 func (w *streamWriter) Write(p []byte) (int, error) {
 	if w.log != nil {
 		if _, err := w.log.Write(p); err != nil {
