@@ -346,6 +346,8 @@ func parseTableRow(line string) []string {
 	tickLen := 0
 	endedWithPipe := false
 	for i := 0; i < len(s); {
+		// Accept an escaped pipe inside a code span too, because models often
+		// forget the backslash rules for code spans.
 		if s[i] == '\\' && i+1 < len(s) && s[i+1] == '|' {
 			cur.WriteByte('|')
 			i += 2

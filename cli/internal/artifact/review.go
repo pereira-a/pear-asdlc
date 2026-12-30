@@ -41,8 +41,9 @@ func RejectApproval(dir string, before []byte) (bool, error) {
 	return true, nil
 }
 
-// SetReview writes the review field in plan.md in dir. It replaces only the
-// line of the field and writes the file with a temporary file and a rename.
+// SetReview writes the review field in plan.md in dir. It edits only the line
+// of the field, because writing the YAML again would lose comments and field
+// order, and writes the file with a temporary file and a rename.
 func SetReview(dir string, review Review) error {
 	path := filepath.Join(dir, "plan.md")
 	return updateFields(dir, path, []Field{{Name: "review", Value: string(review)}}, false)
