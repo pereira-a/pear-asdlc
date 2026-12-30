@@ -303,7 +303,7 @@ func (r *Runner) addUserCommits(ctx context.Context, task artifact.Task, in *pro
 // hasUserCommit reports whether one of the commits is from the user.
 func hasUserCommit(commits []taskCommit) bool {
 	for _, c := range commits {
-		if c.Author == "you" {
+		if c.Author == gateview.AuthorYou {
 			return true
 		}
 	}

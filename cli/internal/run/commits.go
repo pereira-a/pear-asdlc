@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 )
 
@@ -12,7 +13,7 @@ import (
 type taskCommit struct {
 	Hash     string
 	Subject  string
-	Author   string // agent, you or unknown
+	Author   gateview.Author
 	Verified bool
 }
 
@@ -40,11 +41,11 @@ func taskCommits(ctx context.Context, root string, task artifact.Task) ([]taskCo
 	}
 	result := make([]taskCommit, 0, len(commits))
 	for _, c := range commits {
-		author := "you"
+		author := gateview.AuthorYou
 		if impl.Commits == nil {
-			author = "unknown"
+			author = gateview.AuthorUnknown
 		} else if hasCommit(impl.Commits, c.Hash) {
-			author = "agent"
+			author = gateview.AuthorAgent
 		}
 		result = append(result, taskCommit{
 			Hash:     c.Hash,
