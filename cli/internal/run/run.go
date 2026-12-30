@@ -204,11 +204,7 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	note := ""
 	if action.Retry {
 		note = "retry after NO_GO"
-		docs, err := artifact.ReadDocuments(r.Dir)
-		if err != nil {
-			return err
-		}
-		r.UI.View(gateview.Retry(docs))
+		r.UI.View(gateview.Retry(task.Documents))
 	}
 	in, err := r.promptInput(ctx, task, action)
 	if err != nil {

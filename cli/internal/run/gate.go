@@ -125,19 +125,16 @@ func (r *Runner) approve(ctx context.Context, action pipeline.Action) error {
 
 // showGate writes the summary, the reason, the path and the view of the gate.
 func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeline.Action) (string, error) {
-	docs, err := artifact.ReadDocuments(r.Dir)
-	if err != nil {
-		return "", err
-	}
 	var commits []gateview.Commit
 	if action.Gate == pipeline.GateFinalReview {
+		var err error
 		commits, err = taskCommits(ctx, r.Root, task)
 		if err != nil {
 			return "", err
 		}
 	}
 	view := gateview.Build(gateview.Input{
-		Dir: r.Dir, Task: task, Action: action, Documents: docs, Commits: commits,
+		Dir: r.Dir, Task: task, Action: action, Documents: task.Documents, Commits: commits,
 	})
 	r.UI.View(view)
 	return view.Artifact, nil

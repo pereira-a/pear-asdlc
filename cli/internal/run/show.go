@@ -24,12 +24,8 @@ func Show(ctx context.Context, root, dir string, phase artifact.Phase, full bool
 	if err := checkArtifact(path); err != nil {
 		return gateview.View{}, err
 	}
-	docs, err := artifact.ReadDocuments(dir)
-	if err != nil {
-		return gateview.View{}, err
-	}
 	phaseStatus := findPhaseStatus(status, phase)
-	in := gateview.Input{Dir: dir, Task: task, Documents: docs}
+	in := gateview.Input{Dir: dir, Task: task, Documents: task.Documents}
 	if full {
 		return gateview.Full(in, phaseStatus), nil
 	}
