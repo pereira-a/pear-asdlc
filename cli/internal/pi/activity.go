@@ -41,6 +41,9 @@ type activityUpdate struct {
 	Content      string `json:"content"`
 }
 
+// roleAssistant is the message role that carries assistant text.
+const roleAssistant = "assistant"
+
 // activityReader maps pi events to activities that do not name pi.
 type activityReader struct {
 	dir           string
@@ -83,7 +86,7 @@ func (r *activityReader) read(line []byte) {
 	}
 	switch ev.Type {
 	case "message_start":
-		if ev.Message != nil && ev.Message.Role == "assistant" {
+		if ev.Message != nil && ev.Message.Role == roleAssistant {
 			r.nextMessage()
 		}
 	case "message_update":
@@ -135,7 +138,7 @@ func (r *activityReader) readMessageUpdate(update *activityUpdate) {
 
 // readMessageEnd reads one completed message.
 func (r *activityReader) readMessageEnd(message *activityMessage) {
-	if message == nil || message.Role != "assistant" {
+	if message == nil || message.Role != roleAssistant {
 		return
 	}
 	if r.messageNumber == 0 {

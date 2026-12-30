@@ -32,7 +32,7 @@ func RejectApproval(dir string, before []byte) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("plan.md: %w", err)
 	}
-	if fm.Value("review") != string(ReviewApproved) {
+	if fm.Value(fieldReview) != string(ReviewApproved) {
 		return false, nil
 	}
 	if err := SetReview(dir, ReviewPending); err != nil {
@@ -46,7 +46,7 @@ func RejectApproval(dir string, before []byte) (bool, error) {
 // order, and writes the file with a temporary file and a rename.
 func SetReview(dir string, review Review) error {
 	path := filepath.Join(dir, "plan.md")
-	return updateFields(dir, path, []Field{{Name: "review", Value: string(review)}}, false)
+	return updateFields(dir, path, []Field{{Name: fieldReview, Value: string(review)}}, false)
 }
 
 // updateFields writes the fields in the file at path and checks the result.

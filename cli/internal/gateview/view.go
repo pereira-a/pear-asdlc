@@ -6,6 +6,13 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
+// The titles of the groups that appear more than once in a view.
+const (
+	titleBlockers    = "Blockers"
+	titleNotes       = "Notes"
+	titleDescription = "Description"
+)
+
 // View is what one gate shows.
 type View struct {
 	Title    string // first line of a pear show view

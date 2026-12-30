@@ -69,15 +69,18 @@ func (c Config) Model(phase artifact.Phase) string {
 	return c.Models[phase]
 }
 
+// defaultDeepSeekModel is the default model of the phases that run with DeepSeek.
+const defaultDeepSeekModel = "deepseek/deepseek-flash"
+
 // defaultModels returns the model of each phase when pear.yaml names none.
 func defaultModels() map[artifact.Phase]string {
 	return map[artifact.Phase]string{
-		artifact.PhaseIngest:    "deepseek/deepseek-flash",
-		artifact.PhaseResearch:  "deepseek/deepseek-flash",
+		artifact.PhaseIngest:    defaultDeepSeekModel,
+		artifact.PhaseResearch:  defaultDeepSeekModel,
 		artifact.PhasePlan:      "anthropic/claude-opus-5-6",
-		artifact.PhaseImplement: "deepseek/deepseek-flash",
+		artifact.PhaseImplement: defaultDeepSeekModel,
 		artifact.PhaseVerify:    "anthropic/claude-opus-5-6",
-		artifact.PhasePR:        "deepseek/deepseek-flash",
+		artifact.PhasePR:        defaultDeepSeekModel,
 	}
 }
 

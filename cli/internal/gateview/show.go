@@ -105,7 +105,7 @@ func (b *builder) buildShowVerify() {
 		blockers, notes = findingGroups(findings.Items)
 		if len(blockers) > 0 {
 			b.view.Needs = append(b.view.Needs, Group{
-				Title: "Blockers", Agent: true, Entries: blockers,
+				Title: titleBlockers, Agent: true, Entries: blockers,
 			})
 		}
 	}
@@ -115,7 +115,7 @@ func (b *builder) buildShowVerify() {
 	b.view.More = append(b.view.More,
 		b.criteriaGroups("Acceptance criteria", func(string) bool { return true })...)
 	if len(notes) > 0 {
-		b.view.More = append(b.view.More, Group{Title: "Notes", Agent: true, Entries: notes})
+		b.view.More = append(b.view.More, Group{Title: titleNotes, Agent: true, Entries: notes})
 	}
 	if g, ok := b.proseGroup(artifact.PhaseVerify, "Gate (re-run)"); ok {
 		b.view.More = append(b.view.More, g)
@@ -154,7 +154,7 @@ func (b *builder) descriptionGroup() (Group, bool) {
 		if strings.TrimSpace(text) == "" {
 			return Group{}, false
 		}
-		return Group{Title: "Description", Agent: true, Text: text}, true
+		return Group{Title: titleDescription, Agent: true, Text: text}, true
 	}
 	sections := doc.Sections()
 	start := -1
@@ -166,7 +166,7 @@ func (b *builder) descriptionGroup() (Group, bool) {
 	}
 	if start < 0 {
 		_, problem := doc.Text("Description (as submitted)")
-		return textProblemGroup("Description", problem), true
+		return textProblemGroup(titleDescription, problem), true
 	}
 	end := len(sections)
 	if end > start+1 && sections[end-1].Heading == "Changelog" {
@@ -192,7 +192,7 @@ func (b *builder) descriptionGroup() (Group, bool) {
 	if strings.TrimSpace(joined) == "" {
 		return Group{}, false
 	}
-	return Group{Title: "Description", Agent: true, Text: joined}, true
+	return Group{Title: titleDescription, Agent: true, Text: joined}, true
 }
 
 // frontmatterGroups returns the Result and Details groups of a phase.
@@ -251,37 +251,44 @@ func frontmatterValue(value string) string {
 	return value
 }
 
+// Names of frontmatter fields shown in the view.
+const (
+	fieldGate    = "gate"
+	fieldStatus  = "status"
+	fieldVersion = "version"
+)
+
 // resultFieldNames returns the Result fields of a phase.
 func resultFieldNames(phase artifact.Phase) []string {
 	switch phase {
 	case artifact.PhaseIngest:
 		return []string{
-			"version", "status", "gate", "open_questions",
+			fieldVersion, fieldStatus, fieldGate, "open_questions",
 			"blocking_questions", "assumptions",
 		}
 	case artifact.PhaseResearch:
 		return []string{
-			"version", "status", "gate", "blocking_questions",
+			fieldVersion, fieldStatus, fieldGate, "blocking_questions",
 			"contradicted_assumptions",
 		}
 	case artifact.PhasePlan:
 		return []string{
-			"version", "status", "review", "decisions_for_review",
+			fieldVersion, fieldStatus, "review", "decisions_for_review",
 			"phases", "steps",
 		}
 	case artifact.PhaseImplement:
 		return []string{
-			"version", "status", "gate", "steps_done", "steps_total",
+			fieldVersion, fieldStatus, fieldGate, "steps_done", "steps_total",
 			"deviations", "branch", "commits",
 		}
 	case artifact.PhaseVerify:
 		return []string{
-			"version", "status", "verdict", "returns_to", "blockers",
+			fieldVersion, fieldStatus, "verdict", "returns_to", "blockers",
 			"notes", "no_go_count", "verified_commit", "skipped_by", "skip_reason",
 		}
 	case artifact.PhasePR:
 		return []string{
-			"version", "status", "pr_url", "pr_number", "state", "base", "head",
+			fieldVersion, fieldStatus, "pr_url", "pr_number", "state", "base", "head",
 			"review", "labels", "reviewers", "failure",
 		}
 	}

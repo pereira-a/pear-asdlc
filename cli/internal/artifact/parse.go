@@ -42,7 +42,7 @@ func parsePlan(f *fields) (*Plan, []error) {
 	if p.Status == StatusDraft {
 		return p, f.errs
 	}
-	p.Review, _ = enumValue(f, "review", []Review{ReviewPending, ReviewApproved})
+	p.Review, _ = enumValue(f, fieldReview, []Review{ReviewPending, ReviewApproved})
 	p.DecisionsForReview, _ = f.integer("decisions_for_review", 0, true)
 	return p, f.errs
 }
@@ -112,12 +112,12 @@ func parsePR(f *fields) (*PR, []error) {
 		case StatusComplete:
 			p.URL, _ = f.text("pr_url", true)
 		case StatusFailed:
-			p.Failure, _ = f.text("failure", false)
+			p.Failure, _ = f.text(fieldFailure, false)
 		}
 		return p, f.errs
 	}
-	p.Review, _ = enumValue(f, "review", []Review{ReviewPending, ReviewApproved})
-	p.Approval, _ = f.text("approval", false)
+	p.Review, _ = enumValue(f, fieldReview, []Review{ReviewPending, ReviewApproved})
+	p.Approval, _ = f.text(fieldApproval, false)
 	commit, ok := f.text("head_commit", true)
 	if ok {
 		if len(commit) < 40 || !isCommit(commit) {
@@ -135,7 +135,7 @@ func parsePR(f *fields) (*PR, []error) {
 	if p.Status == StatusComplete {
 		p.URL, _ = f.text("pr_url", true)
 	}
-	p.Failure, _ = f.text("failure", false)
+	p.Failure, _ = f.text(fieldFailure, false)
 	p.Labels = f.list("labels")
 	p.Reviewers = f.list("reviewers")
 	title, err := prTitle(f.fm.Body)

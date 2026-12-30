@@ -9,6 +9,14 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// The frontmatter delimiter and the field names that pear writes.
+const (
+	frontmatterDelimiter = "---"
+	fieldReview          = "review"
+	fieldApproval        = "approval"
+	fieldFailure         = "failure"
+)
+
 // Frontmatter is the decoded frontmatter block of an artifact file.
 type Frontmatter struct {
 	Values map[string]yaml.Node // field values by name
@@ -25,12 +33,12 @@ type Frontmatter struct {
 // YAML, and when a key appears twice.
 func NewFrontmatter(data []byte) (*Frontmatter, error) {
 	lines := strings.Split(string(data), "\n")
-	if strings.TrimSuffix(lines[0], "\r") != "---" {
+	if strings.TrimSuffix(lines[0], "\r") != frontmatterDelimiter {
 		return nil, errors.New(`no frontmatter between two "---" lines`)
 	}
 	closeAt := -1
 	for i := 1; i < len(lines); i++ {
-		if strings.TrimSuffix(lines[i], "\r") == "---" {
+		if strings.TrimSuffix(lines[i], "\r") == frontmatterDelimiter {
 			closeAt = i
 			break
 		}
@@ -133,7 +141,7 @@ func continuationLine(line string) bool {
 
 // fieldText returns the YAML text of an updated field value.
 func fieldText(update Field) (string, error) {
-	if update.Name == "failure" {
+	if update.Name == fieldFailure {
 		data, err := json.Marshal(update.Value)
 		if err != nil {
 			return "", err
@@ -151,7 +159,7 @@ func (f *Frontmatter) Update(updates []Field, insertMissing bool) ([]byte, error
 	closeAt := f.close
 	for _, update := range updates {
 		line := update.Name + ":"
-		if update.Value != "" || update.Name == "failure" {
+		if update.Value != "" || update.Name == fieldFailure {
 			rendered, err := fieldText(update)
 			if err != nil {
 				return nil, fmt.Errorf("field %q: %w", update.Name, err)

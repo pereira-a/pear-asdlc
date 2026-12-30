@@ -196,7 +196,7 @@ func (b *builder) finalReviewFindings(verify *artifact.Verify) (notes []Entry, c
 		var blockers []Entry
 		blockers, notes = findingGroups(findings.Items)
 		if len(blockers) > 0 {
-			needs = append(needs, Group{Title: "Blockers", Agent: true, Entries: blockers})
+			needs = append(needs, Group{Title: titleBlockers, Agent: true, Entries: blockers})
 		}
 	}
 	criteriaGroups = b.criteriaGroups("Acceptance criteria", func(string) bool { return true })
@@ -230,7 +230,7 @@ func (b *builder) finalReviewMore(verify *artifact.Verify, notes []Entry, criter
 		}
 	}
 	if len(notes) > 0 {
-		groups = append(groups, Group{Title: "Notes", Agent: true, Entries: notes})
+		groups = append(groups, Group{Title: titleNotes, Agent: true, Entries: notes})
 	}
 	groups = append(groups, criteriaGroups...)
 	if impl := b.in.Task.Implement; impl != nil {
@@ -288,7 +288,7 @@ func (b *builder) buildPR() {
 		}}},
 	})
 	b.view.More = append(b.view.More, Group{Title: "Title", Agent: true, Text: pr.Title})
-	b.view.More = append(b.view.More, Group{Title: "Description", Agent: true, Text: pr.Description})
+	b.view.More = append(b.view.More, Group{Title: titleDescription, Agent: true, Text: pr.Description})
 }
 
 // listText returns the text of a list field.
@@ -310,7 +310,7 @@ func Retry(docs artifact.Documents) View {
 	var blockers, _ = findingGroups(findings.Items)
 	if len(blockers) > 0 {
 		b.view.More = append(b.view.More, Group{
-			Title: "Blockers", Agent: true, Entries: blockers,
+			Title: titleBlockers, Agent: true, Entries: blockers,
 		})
 	}
 	return b.view
@@ -327,7 +327,7 @@ func (b *builder) buildNoGo() {
 		blockers, notes = findingGroups(findings.Items)
 		if len(blockers) > 0 {
 			b.view.Needs = append(b.view.Needs, Group{
-				Title: "Blockers", Agent: true, Entries: blockers,
+				Title: titleBlockers, Agent: true, Entries: blockers,
 			})
 		}
 	}
@@ -340,7 +340,7 @@ func (b *builder) buildNoGo() {
 			verdict == artifact.CriterionNotGone
 	})...)
 	if len(notes) > 0 {
-		b.view.More = append(b.view.More, Group{Title: "Notes", Agent: true, Entries: notes})
+		b.view.More = append(b.view.More, Group{Title: titleNotes, Agent: true, Entries: notes})
 	}
 }
 

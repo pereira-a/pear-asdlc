@@ -33,9 +33,9 @@ func documentSections(data []byte) []markdown.Section {
 func bodyText(data []byte) string {
 	lines := strings.Split(string(data), "\n")
 	start := 0
-	if len(lines) > 0 && strings.TrimSuffix(lines[0], "\r") == "---" {
+	if len(lines) > 0 && strings.TrimSuffix(lines[0], "\r") == frontmatterDelimiter {
 		for i := 1; i < len(lines); i++ {
-			if strings.TrimSuffix(lines[i], "\r") == "---" {
+			if strings.TrimSuffix(lines[i], "\r") == frontmatterDelimiter {
 				start = i + 1
 				break
 			}

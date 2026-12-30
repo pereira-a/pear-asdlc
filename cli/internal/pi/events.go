@@ -94,7 +94,7 @@ func (w *streamWriter) readRecord(line []byte) {
 		w.settled = true
 		w.aborted = ev.Aborted
 	case "message_end":
-		if ev.Message == nil || ev.Message.Role != "assistant" {
+		if ev.Message == nil || ev.Message.Role != roleAssistant {
 			return
 		}
 		w.hasAssistant = true

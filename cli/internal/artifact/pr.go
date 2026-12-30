@@ -106,9 +106,9 @@ func ApprovePR(dir, digest string) error {
 	}
 	return updateFields(dir, path, []Field{
 		{Name: "status", Value: string(StatusPrepared)},
-		{Name: "review", Value: string(ReviewApproved)},
-		{Name: "approval", Value: digest},
-		{Name: "failure", Value: ""},
+		{Name: fieldReview, Value: string(ReviewApproved)},
+		{Name: fieldApproval, Value: digest},
+		{Name: fieldFailure, Value: ""},
 	}, true)
 }
 
@@ -130,7 +130,7 @@ func RejectPR(dir string, before []byte, approved string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("pr.md: %w", err)
 	}
-	approval := fm.Value("approval")
+	approval := fm.Value(fieldApproval)
 	if approved != "" && approval == approved {
 		if digest, ok := prDigestFromFrontmatter(fm, dir); ok && digest == approved {
 			return false, nil
@@ -139,10 +139,10 @@ func RejectPR(dir string, before []byte, approved string) (bool, error) {
 	if fm.Value("status") == string(StatusComplete) {
 		return rejectCompletePR(dir, fm.Value("pr_url"), before)
 	}
-	if fm.Value("review") == string(ReviewApproved) || approval != "" {
+	if fm.Value(fieldReview) == string(ReviewApproved) || approval != "" {
 		if err := updateFields(dir, path, []Field{
-			{Name: "review", Value: string(ReviewPending)},
-			{Name: "approval", Value: ""},
+			{Name: fieldReview, Value: string(ReviewPending)},
+			{Name: fieldApproval, Value: ""},
 		}, true); err != nil {
 			return false, err
 		}
@@ -180,11 +180,11 @@ func rejectCompletePR(dir, url string, before []byte) (bool, error) {
 	failure := fmt.Sprintf("the agent recorded the pull request %s with content that you did not approve", url)
 	if err := updateFields(dir, filepath.Join(dir, "pr.md"), []Field{
 		{Name: "status", Value: string(StatusFailed)},
-		{Name: "review", Value: string(ReviewPending)},
-		{Name: "approval", Value: ""},
+		{Name: fieldReview, Value: string(ReviewPending)},
+		{Name: fieldApproval, Value: ""},
 		{Name: "pr_url", Value: ""},
 		{Name: "pr_number", Value: ""},
-		{Name: "failure", Value: failure},
+		{Name: fieldFailure, Value: failure},
 	}, true); err != nil {
 		return false, err
 	}
