@@ -354,7 +354,7 @@ func readEditorLog(t *testing.T, path string) []string {
 func assertNoRawTableLine(t *testing.T, stdout string) {
 	t.Helper()
 
-	for _, line := range strings.Split(stdout, "\n") {
+	for line := range strings.SplitSeq(stdout, "\n") {
 		if strings.HasPrefix(viewLineContent(line), "|") {
 			t.Errorf("line with a raw table: %q", line)
 		}
@@ -365,7 +365,7 @@ func assertFirstGateRow(t *testing.T, stdout string) {
 	t.Helper()
 
 	first := ""
-	for _, line := range strings.Split(stdout, "\n") {
+	for line := range strings.SplitSeq(stdout, "\n") {
 		content := viewLineContent(line)
 		if strings.Contains(content, "Check: Format") {
 			first = content

@@ -108,7 +108,7 @@ func TestPhaseStaysInsideTerminal(t *testing.T) {
 				Kind: activity.KindTool, ID: "multi", Tool: "bash",
 				Target: "echo one\necho two",
 			})
-			for i := 0; i < 6; i++ {
+			for i := range 6 {
 				ph.Activity(activity.Activity{
 					Kind: activity.KindMessage, ID: fmt.Sprintf("m%d", i),
 					Text: "你好世界你好世界你好世界",

@@ -176,8 +176,8 @@ func (ph *Phase) colorFrameLine(line string) string {
 	case strings.HasPrefix(line, agentMarker):
 		rest := strings.TrimPrefix(line, agentMarker)
 		marker := ph.p.colored(colorMagenta, agentMarker)
-		if strings.HasPrefix(rest, failureMarker) {
-			return marker + ph.p.colored(colorRed, failureMarker) + strings.TrimPrefix(rest, failureMarker)
+		if after, ok := strings.CutPrefix(rest, failureMarker); ok {
+			return marker + ph.p.colored(colorRed, failureMarker) + after
 		}
 		return marker + rest
 	case strings.HasPrefix(line, failureMarker):

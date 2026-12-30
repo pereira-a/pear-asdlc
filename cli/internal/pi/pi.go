@@ -36,9 +36,8 @@ func Skills(ctx context.Context, dir string) ([]string, error) {
 	cmd.Stdin = strings.NewReader(`{"id":"1","type":"get_commands"}` + "\n")
 	stdout, err := cmd.Output()
 	if err != nil {
-		var exitErr *exec.ExitError
 		stderr := ""
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			stderr = string(exitErr.Stderr)
 		}
 		return nil, proc.CommandError("pi get_commands", err, stderr)
@@ -62,7 +61,7 @@ type commandResponse struct {
 
 // parseSkills returns the skill names of the get_commands response.
 func parseSkills(data []byte) ([]string, error) {
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue

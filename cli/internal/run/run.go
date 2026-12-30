@@ -60,8 +60,7 @@ func (r *Runner) report(err error) error {
 	if err == nil {
 		return nil
 	}
-	var shown shownError
-	if errors.As(err, &shown) {
+	if _, ok := errors.AsType[shownError](err); ok {
 		return err
 	}
 	if errors.Is(err, errStopped) || errors.Is(err, errNotSent) {

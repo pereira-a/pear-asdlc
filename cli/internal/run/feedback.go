@@ -224,8 +224,7 @@ func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifa
 		if err == nil {
 			return nil
 		}
-		var shown shownError
-		if !errors.As(err, &shown) {
+		if _, ok := errors.AsType[shownError](err); !ok {
 			if fail := r.UI.Failure(err.Error()); fail != nil {
 				return fail
 			}

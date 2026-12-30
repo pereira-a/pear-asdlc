@@ -73,8 +73,7 @@ func BranchTip(ctx context.Context, dir, branch string) (string, error) {
 
 // exitStderr returns the stderr text of a failed command, or "".
 func exitStderr(err error) string {
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return string(exitErr.Stderr)
 	}
 	return ""

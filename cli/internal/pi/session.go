@@ -46,8 +46,8 @@ func LastSession(logDir, phase string) (SavedSession, error) {
 		}
 	}
 	slices.Sort(names)
-	for i := len(names) - 1; i >= 0; i-- {
-		path := filepath.Join(logDir, names[i])
+	for _, name := range slices.Backward(names) {
+		path := filepath.Join(logDir, name)
 		id, err := firstSessionID(path)
 		if err != nil {
 			return SavedSession{}, err

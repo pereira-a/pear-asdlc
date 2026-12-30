@@ -457,11 +457,11 @@ func viewHasRaw(view gateview.View) bool {
 }
 
 func lineContent(line string) string {
-	if strings.HasPrefix(line, "  ┃ ") {
-		return strings.TrimPrefix(line, "  ┃ ")
+	if after, ok := strings.CutPrefix(line, "  ┃ "); ok {
+		return after
 	}
-	if strings.HasPrefix(line, "    ") {
-		return strings.TrimPrefix(line, "    ")
+	if after, ok := strings.CutPrefix(line, "    "); ok {
+		return after
 	}
 	return strings.TrimLeft(line, " ")
 }

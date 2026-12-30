@@ -108,7 +108,7 @@ func activityRows(a activity.Activity, width, contentWidth int) []string {
 func markerRows(text, first, rest string, width int) []string {
 	wrapped := wrapLines(text, width)
 	var lines []string
-	for _, line := range strings.Split(wrapped, "\n") {
+	for line := range strings.SplitSeq(wrapped, "\n") {
 		if line == "" {
 			continue
 		}

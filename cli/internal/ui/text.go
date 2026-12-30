@@ -51,7 +51,7 @@ func wrapWords(text string, width int) []string {
 		return strings.Split(text, "\n")
 	}
 	var out []string
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		words := strings.Fields(line)
 		if len(words) == 0 {
 			out = append(out, "")
