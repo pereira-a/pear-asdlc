@@ -50,7 +50,6 @@ type ItemSection struct {
 
 // contract is the shape of one contract section.
 type contract struct {
-	file    string
 	columns []string
 	values  map[string][]string
 }
@@ -60,45 +59,45 @@ func contractOf(heading string) (contract, bool) {
 	switch heading {
 	case "Dependencies and blockers":
 		return contract{
-			file: "ingest.md", columns: []string{"ID", "Depends on", "Status", "Blocking"},
-			values: map[string][]string{"Blocking": {"yes", "no"}},
+			columns: []string{"ID", "Depends on", "Status", "Blocking"},
+			values:  map[string][]string{"Blocking": {"yes", "no"}},
 		}, true
 	case "Open questions":
 		return contract{
-			file: "ingest.md", columns: []string{"ID", "Question", "Blocking", "Who can answer"},
-			values: map[string][]string{"Blocking": {"yes", "no"}},
+			columns: []string{"ID", "Question", "Blocking", "Who can answer"},
+			values:  map[string][]string{"Blocking": {"yes", "no"}},
 		}, true
 	case "Assumptions":
-		return contract{file: "ingest.md", columns: []string{"ID", "Assumption", "Risk if wrong"}}, true
+		return contract{columns: []string{"ID", "Assumption", "Risk if wrong"}}, true
 	case "Assumptions check":
 		return contract{
-			file: "research.md", columns: []string{"Ingest ID", "Status", "Evidence"},
-			values: map[string][]string{"Status": {"confirmed", "contradicted", "unverified"}},
+			columns: []string{"Ingest ID", "Status", "Evidence"},
+			values:  map[string][]string{"Status": {"confirmed", "contradicted", "unverified"}},
 		}, true
 	case "Decisions for review":
-		return contract{file: "plan.md", columns: []string{"ID", "Decision", "Proposal", "Reason"}}, true
+		return contract{columns: []string{"ID", "Decision", "Proposal", "Reason"}}, true
 	case "Phases and steps":
-		return contract{file: "plan.md", columns: []string{"Step", "Instruction"}}, true
+		return contract{columns: []string{"Step", "Instruction"}}, true
 	case "Not planned":
-		return contract{file: "plan.md", columns: []string{"Item", "Reason"}}, true
+		return contract{columns: []string{"Item", "Reason"}}, true
 	case "Phase verification":
-		return contract{file: "implement.md", columns: []string{"Phase", "Command", "Result"}}, true
+		return contract{columns: []string{"Phase", "Command", "Result"}}, true
 	case "Gate":
-		return contract{file: "implement.md", columns: []string{"Check", "Command", "Exit code", "Result"}}, true
+		return contract{columns: []string{"Check", "Command", "Exit code", "Result"}}, true
 	case "Deviations":
-		return contract{file: "implement.md", columns: []string{"ID", "Step", "What happened", "Needed"}}, true
+		return contract{columns: []string{"ID", "Step", "What happened", "Needed"}}, true
 	case "Acceptance criteria":
 		return contract{
-			file: "verify.md", columns: []string{"AC", "Verdict", "Notes"},
-			values: map[string][]string{"Verdict": {"met", "partial", "not met", "gone", "not gone"}},
+			columns: []string{"AC", "Verdict", "Notes"},
+			values:  map[string][]string{"Verdict": {"met", "partial", "not met", "gone", "not gone"}},
 		}, true
 	case "Findings":
 		return contract{
-			file: "verify.md", columns: []string{"ID", "Severity", "Finding", "Evidence", "Returns to"},
-			values: map[string][]string{"Severity": {"blocker", "note"}},
+			columns: []string{"ID", "Severity", "Finding", "Evidence", "Returns to"},
+			values:  map[string][]string{"Severity": {"blocker", "note"}},
 		}, true
 	case "Needs attention":
-		return contract{file: "pr.md", columns: []string{"ID", "Item", "Needed"}}, true
+		return contract{columns: []string{"ID", "Item", "Needed"}}, true
 	default:
 		return contract{}, false
 	}
