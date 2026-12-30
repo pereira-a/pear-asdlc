@@ -36,7 +36,7 @@ func (d *Document) Fields() []Field {
 	if d.fields == nil {
 		return nil
 	}
-	return append([]Field(nil), d.fields.ordered...)
+	return append([]Field(nil), d.fields.fm.Order...)
 }
 
 // Sections returns the sections of the document in file order.

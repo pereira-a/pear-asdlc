@@ -70,6 +70,29 @@ func NewFrontmatter(data []byte) (*Frontmatter, error) {
 	return f, nil
 }
 
+// nodeValue returns the text of one frontmatter value node.
+func nodeValue(node *yaml.Node) string {
+	if node == nil {
+		return ""
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return node.Value
+	case yaml.SequenceNode:
+		values := make([]string, 0, len(node.Content))
+		for _, item := range node.Content {
+			values = append(values, item.Value)
+		}
+		return strings.Join(values, ", ")
+	default:
+		data, err := yaml.Marshal(node)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(data))
+	}
+}
+
 // Value returns the scalar value of a field, or "" when it is missing.
 func (f *Frontmatter) Value(name string) string {
 	node, ok := f.Values[name]
