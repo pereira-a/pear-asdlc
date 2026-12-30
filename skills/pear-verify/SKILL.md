@@ -17,6 +17,7 @@ and nothing it should not. This phase judges. It does not fix.
 - A task ID with a completed `implement.md` in `.agents/work/<task-id>/`.
 - Optional: an explicit request from the user to skip verification,
   with an optional reason.
+- Optional: a statement from the user that they reviewed the branch.
 
 ## Output
 
@@ -53,18 +54,19 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
 
 1. Run Pre Flight checks 1 to 5.
 2. Fill the frontmatter of `assets/verify.md` with `verdict: SKIPPED`,
-   `skipped_by: user` and the reason, or "not given".
+   `skipped_by: user`, `no_go_count: 0` and the reason, or "not given".
 3. Write "Verification skipped by the user." in the Summary.
    Leave the check sections out. Add the changelog entry.
 4. Report the skip and stop.
 
 ## Steps
 
-1. **Load the inputs.** Read:
+1. **Load the inputs.** If `verify.md` exists, first note its `no_go_count` and its
+   `based_on_plan_version`. Step 11 needs these old values. Read:
    - `ingest.md`: acceptance criteria (verbatim), their status, and scope
    - `research.md`: constraints (C-n)
    - `plan.md`: steps, test plan and "Do not change" items
-   - `implement.md`: branch, `base_commit`, step log, deviations
+   - `implement.md`: branch, `base_commit`, `commits`, step log, deviations
    - `AGENTS.md`: conventions and off-limits paths
 
    Record the plan and implement versions in the frontmatter.
@@ -90,7 +92,9 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
 
 6. **Check the plan.** Every step is done or has a recorded deviation.
    Every changed file is in the plan, or is marked "by feedback" or as
-   a deviation. No "Do not change" item and no off-limits path changed.
+   a deviation. After a user review, accept an unplanned file that no
+   commit in `commits` changed. Mark it "user review". No "Do not
+   change" item and no off-limits path changed.
 
 7. **Check the constraints.** For each C-n from research: `honored` or
    `violated`, with evidence.
@@ -113,15 +117,23 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
     - a constraint is violated
     - the gate fails, or differs from `implement.md`
     - a check was weakened
-    - a "Do not change" item or an off-limits path changed
+    - a "Do not change" item or an off-limits path changed, unless step 6
+      accepts the file (then it is a `note`)
     - a change outside the plan with no recorded reason
 
-    Anything else is a `note`.
+    Without `commits`, the author is unknown. An unplanned change with
+    no recorded reason is then a blocker.
+
+    A `note` is duplicated logic that an existing helper would remove,
+    or any other finding that is not a blocker.
 
 11. **Set the verdict.** `NO_GO` if there is at least one blocker.
     Otherwise `GO`. For `NO_GO`, set `returns_to` to the earliest phase
     that a blocker returns to: `ingest`, then `plan`, then `implement`.
     Leave it empty for `GO` and `SKIPPED`.
+    Set `no_go_count`: 0 for `GO`. For `NO_GO`, the old `no_go_count` plus 1
+    if the old `based_on_plan_version` equals the plan `version`.
+    Otherwise 1. An old file without the field counts as 0.
 
 12. **Self-check.** Fix and re-check if any item fails:
     - [ ] Every AC has a verdict and evidence
@@ -129,6 +141,7 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
     - [ ] Every finding has a `path:line` or a command
     - [ ] The gate was re-run, not copied from `implement.md`
     - [ ] Verdict, `returns_to` and counts match the findings
+    - [ ] `no_go_count` follows step 11
 
 13. **Report and stop.**
     - `GO`: the verdict, the notes, and the next step: human review.

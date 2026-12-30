@@ -58,19 +58,28 @@ format (check only), lint and all tests. Every gate command must exit 0.
 
 ## Code conventions
 
-- Use the standard library first. A new dependency needs a reason in the plan.
+- Use what `go.mod` already lists first. If own code for a general problem (parsing, terminal,
+  layout) would pass about 100 lines, the plan compares it with a maintained library.
+- Search for an existing helper before you write one. The third copy becomes a function.
+- Use the language and the standard library of the Go version in `go.mod` before you write a loop
+  or a helper: `slices`, `maps`, `cmp.Or`, `min` and `max`, `strings.Cut`, `errors.Join`,
+  `errors.AsType`, and `regexp` for a fixed text format. Look with `go doc slices`.
+  - Do not write a function that only wraps one such call and has one caller.
+  - Keep the plain loop when the standard function is harder to read, such as a double negation.
+- A function stays under a cognitive complexity of 20. The linter checks this.
 - Use Cobra for commands. Commands parse input, call the logic and print. They hold no rules.
 - Return errors. Do not use `panic`, and call `os.Exit` only in `main`.
 - Add context to errors: `fmt.Errorf("read %s: %w", path, err)`.
 - An error about an artifact names the file and the field.
 - An unknown value in an artifact is an error. Never guess and never use a silent default.
-- No mutable package-level variables.
+- No mutable package-level variables. A package variable that is never changed is fine, such as
+  a compiled regular expression or a table.
 - Pass `context.Context` as the first parameter to functions that start a process.
 - Define an interface where it is used, and only when there are two implementations or a test
   needs one.
 - Results go to stdout. Errors and progress go to stderr.
-- With `--json`, stdout has only valid JSON.
-- Exported names have a doc comment.
+- Exported names have a doc comment. Other names need one only when it adds something. Explain
+  why where the code would surprise a reader.
 
 ## Architecture
 
@@ -79,12 +88,13 @@ format (check only), lint and all tests. Every gate command must exit 0.
   - The logic that decides the next action is pure: no files, git, processes or clock. It gets
     the state as input and returns an action.
   - The state comes only from disk. `pear` has no database and no hidden state.
-  - `pear` writes one field in the artifacts: the plan approval. The skills write the rest.
+  - `pear` writes the plan approval and the pull request approval. It also removes an approval
+    or a result that an agent wrote without the user. The skills write the rest.
   - Code for one harness, such as pi, stays in its own package.
 - **Scope:** build for this pipeline. Do not add options, plugins or abstractions for other
   pipelines until a task asks for them.
 - **Contracts that must stay compatible:** the artifact frontmatter in `../skills/*/assets/`,
-  and the `--json` output
+  and sections, see `../AGENTS.md`
 
 ## Off-limits paths
 

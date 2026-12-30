@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Used for local debugging and testing: a wrapper that builds pear from source
+# before running it.
+#
+# Wrapper for the pear CLI. Two modes:
+#
+#   pear ...              build from the working tree and run it
+#   pear --main ...       build from the committed tree of main-cli
+#   pear --rev REF ...    build from the committed tree of REF (branch, tag, sha)
+#
+# In pinned mode (--main or --rev) the binary and the pear-* skills both come
+# from the same commit, so edits in progress never leak into a pipeline run.
+# The flag can appear anywhere before "--"; the remaining arguments go to pear.
+#
+# This file lives at cli/scripts/pear-wrapper in the repository. Symlink it
+# into a bin folder on PATH, such as ~/.local/bin/pear.
+set -e
+
+# Resolve the script's own path so the repo is found through any symlink.
+self=$(readlink -f -- "$0")
+SRC=$(cd -- "$(dirname -- "$self")/.." && pwd)
+REPO=$(cd -- "$SRC/.." && pwd)
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/pear
+BIN=$CACHE/bin/pear-live
+PI=$(command -v pi || echo pi)
+
+banner() {
+	if [ -t 2 ]; then
+		printf '\033[1;35m== pear wrapper: %s ==\033[0m\n' "$1" >&2
+	else
+		printf '== pear wrapper: %s ==\n' "$1" >&2
+	fi
+}
+
+REF=""
+args=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--main)
+		REF=main-cli
+		shift
+		;;
+	--rev)
+		if [ $# -lt 2 ]; then
+			echo "pear wrapper: --rev needs a ref" >&2
+			exit 2
+		fi
+		REF=$2
+		shift 2
+		;;
+	--rev=*)
+		REF=${1#--rev=}
+		shift
+		;;
+	--)
+		shift
+		args+=("$@")
+		break
+		;;
+	*)
+		args+=("$1")
+		shift
+		;;
+	esac
+done
+set -- "${args[@]}"
+
+if [ -n "$REF" ]; then
+	sha=$(git -C "$REPO" rev-parse --verify --quiet "$REF^{commit}") || {
+		echo "pear wrapper: unknown ref '$REF'" >&2
+		exit 2
+	}
+	short=$(git -C "$REPO" rev-parse --short "$sha")
+	note="clean tree"
+	if [ "$REF" = "main-cli" ]; then
+		origin=$(git -C "$REPO" rev-parse --verify --quiet refs/remotes/origin/main-cli || true)
+		if [ -n "$origin" ]; then
+			behind=$(git -C "$REPO" rev-list --count "$sha..$origin")
+			if [ "$behind" -gt 0 ]; then
+				note="$note, $behind commits behind origin/main-cli"
+			fi
+		fi
+	fi
+	banner "$REF ($note) @ $short"
+
+	# Immutable checkout of the commit, extracted from git, never the working tree.
+	tree="$CACHE/tree-$sha"
+	if [ ! -f "$tree/.pear-complete" ]; then
+		mkdir -p "$CACHE"
+		tmp="$CACHE/tree-$sha.tmp.$$"
+		rm -rf "$tmp"
+		mkdir -p "$tmp"
+		git -C "$REPO" archive "$sha" | tar -x -C "$tmp"
+		touch "$tmp/.pear-complete"
+		if [ ! -e "$tree" ]; then
+			mv "$tmp" "$tree" 2>/dev/null || rm -rf "$tmp"
+		else
+			rm -rf "$tmp"
+		fi
+	fi
+
+	bin="$CACHE/bin/pear-$sha"
+	if [ ! -x "$bin" ]; then
+		mkdir -p "$CACHE/bin"
+		tmps="$CACHE/bin/.pear-$sha.$$"
+		(cd "$tree/cli" && go build -o "$tmps" ./cmd/pear) || {
+			rm -f "$tmps"
+			echo "pear wrapper: build of $REF ($short) failed" >&2
+			exit 1
+		}
+		mv -f "$tmps" "$bin"
+	fi
+
+	# Shim pi so pear's checkSkills and every session see the skills of this
+	# commit, not the live symlinks in ~/.agents/skills.
+	shim="$CACHE/shim-$sha"
+	if [ ! -x "$shim/pi" ]; then
+		mkdir -p "$shim"
+		cat > "$shim/pi" <<EOF
+#!/bin/sh
+exec "$PI" --no-skills --skill "$tree/skills" "\$@"
+EOF
+		chmod +x "$shim/pi"
+	fi
+
+	PATH="$shim:$PATH" exec "$bin" "$@"
+fi
+
+# Live mode: build from the working tree and use the live skills.
+branch=$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
+if [ "$branch" = "HEAD" ]; then
+	branch="(detached HEAD)"
+fi
+commit=$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo "?")
+note="working tree"
+if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
+	note="$note, uncommitted changes"
+fi
+banner "$branch ($note) @ $commit"
+
+mkdir -p "$(dirname -- "$BIN")"
+(cd "$SRC" && go build -o "$BIN" ./cmd/pear) || {
+	echo "pear: build failed, not running the old binary" >&2
+	exit 1
+}
+exec "$BIN" "$@"

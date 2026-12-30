@@ -61,10 +61,11 @@ stop, change nothing, and report:
 2. **Set up or resume.**
    - **First run:** set `version: 1`. Create one branch for the whole
      task, named by `AGENTS.md` conventions, or `feature/<task-id>` if
-     none. Record `branch`, `base_commit` and `based_on_plan_version`.
+     none. Record `branch`, `base_commit`, `based_on_plan_version` and
+     `commits: []`.
    - **Any other run:** check out the branch in `implement.md`.
-     Never create a new branch. Keep `base_commit`, the step log and
-     the existing commits.
+     Never create a new branch. Keep `base_commit`, the step log, the
+     existing commits and `commits`.
    - **Plan changed** (the plan `version` is newer than
      `based_on_plan_version`):
      - If a step that is `done` in the log is missing from the plan,
@@ -109,7 +110,8 @@ stop, change nothing, and report:
    - On success: commit. Follow the commit format and limits in
      `AGENTS.md`. Choose the type and scope from what the phase changed,
      not from the task. If `AGENTS.md` defines no format, use
-     `<task-id>: P-n <phase goal>`. 
+     `<task-id>: P-n <phase goal>`. Add the full hash to `commits` in
+     `implement.md` immediately after the commit.
 5. **Run the gate.** After the last phase, run in this order:
    formatter, linter, full test command. Record each command, its
    exit code and a one-line result. On failure: fix and run the full
@@ -121,7 +123,8 @@ stop, change nothing, and report:
    Then commit what is not committed yet: feedback changes, and files
    that the formatter or a gate fix changed. Follow the commit format in
    `AGENTS.md`, or use `<task-id>: <what changed>` if it defines none.
-   Do not make an empty commit.
+   Do not make an empty commit. Add the full hash to `commits` in
+   `implement.md` immediately after the commit.
 
 7. **Self-check.** Fix and re-check if any item fails:
    - [ ] Every step is `done` or has a deviation
@@ -132,6 +135,7 @@ stop, change nothing, and report:
          follows the commit format and limits in `AGENTS.md`
    - [ ] The gate passed, with commands and exit codes recorded
    - [ ] Only planned files changed, or files marked "by feedback"
+   - [ ] `commits` contains each commit that this skill made, and no other commit
    - [ ] `git status` shows no uncommitted changes
    - [ ] No `TODO`, `FIXME` or commented-out code was added
 

@@ -1,0 +1,100 @@
+package artifact
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+// Document is one artifact file of a task.
+type Document struct {
+	phase  Phase
+	file   string
+	data   []byte
+	exists bool
+	fields *fields
+}
+
+// Documents holds the documents of the six phases of a task.
+type Documents map[Phase]*Document
+
+// TextSection is one heading and the text below it.
+type TextSection struct {
+	Heading string
+	Text    string
+}
+
+// Exists reports whether the file of the document exists.
+func (d *Document) Exists() bool {
+	return d.exists
+}
+
+// Fields returns the frontmatter fields in file order.
+func (d *Document) Fields() []Field {
+	if d.fields == nil {
+		return nil
+	}
+	return slices.Clone(d.fields.fm.Order)
+}
+
+// Sections returns the sections of the document in file order.
+func (d *Document) Sections() []TextSection {
+	if !d.exists {
+		return nil
+	}
+	var sections []TextSection
+	for _, section := range documentSections(d.data) {
+		sections = append(sections, TextSection{Heading: section.Heading, Text: section.Text})
+	}
+	return sections
+}
+
+// ReadDocuments reads the artifacts in a task folder. It returns a Document for
+// each of the six phases, also when the file does not exist. It returns an
+// error only when a file exists and pear cannot read it.
+func ReadDocuments(dir string) (Documents, error) {
+	docs := Documents{}
+	taskID := filepath.Base(filepath.Clean(dir))
+	var errs []error
+	for _, phase := range Phases() {
+		file := phase.File()
+		doc := &Document{phase: phase, file: file}
+		path := filepath.Join(dir, file)
+		data, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			docs[phase] = doc
+			continue
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("read %s: %w", path, err))
+			docs[phase] = doc
+			continue
+		}
+		f, err := newFields(file, taskID, string(phase), data)
+		if err != nil {
+			errs = append(errs, err)
+			docs[phase] = doc
+			continue
+		}
+		doc.data = data
+		doc.exists = true
+		doc.fields = f
+		docs[phase] = doc
+	}
+	return docs, errors.Join(errs...)
+}
+
+// Text returns the text of a section and why pear cannot read the section.
+func (d *Document) Text(heading string) (text string, err error) {
+	if !d.exists {
+		return "", fmt.Errorf("%s does not exist", d.file)
+	}
+	text, ok := findSection(d.data, heading)
+	if !ok {
+		return "", fmt.Errorf("%s has no section %q", d.file, heading)
+	}
+	return text, nil
+}

@@ -10,6 +10,7 @@ skipped_by:                  # user, only when verdict is SKIPPED
 skip_reason:                 # reason or "not given", only when SKIPPED
 returns_to:                  # ingest | plan | implement, only when verdict is NO_GO
 blockers: 0
+no_go_count: 0               # NO_GO verdicts in a row for this plan version, 0 for GO and SKIPPED
 notes: 1
 verified_commit: f7a8b9c
 created_at: 2026-12-19T10:00:00Z
@@ -43,7 +44,7 @@ except the changelog.>
 ## Plan adherence
 
 - **Steps:** <all done / list missing steps>
-- **Unplanned files:** <none / list with reason (by feedback, deviation, none)>
+- **Unplanned files:** <none / list with reason (by feedback, deviation, user review, none)>
 - **Do not change items:** <untouched / list>
 - **Off-limits paths:** <untouched / list>
 

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "include-component-in-tag": false,
+      "exclude-paths": ["cli"]
+    },
+    "cli": {
+      "release-type": "go",
+      "component": "cli",
+      "tag-separator": "/",
+      "initial-version": "1.0.0"
+    }
+  }
+}

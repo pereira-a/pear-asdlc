@@ -1,0 +1,220 @@
+package ui
+
+import (
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
+)
+
+// Phase shows the live area of one running phase.
+type Phase struct {
+	p     *Printer
+	name  string
+	model string
+	note  string
+	start time.Time
+
+	mu        sync.Mutex
+	recent    recent
+	stopped   bool
+	elapsed   time.Duration
+	stopCh    chan struct{}
+	doneCh    chan struct{}
+	lastFrame []string
+	lastWidth int
+	hasFrame  bool
+}
+
+// StartPhase starts the display of one phase.
+func (p *Printer) StartPhase(name, model, note string) *Phase {
+	name = clean(name)
+	model = clean(model)
+	note = clean(note)
+	ph := &Phase{
+		p:     p,
+		name:  name,
+		model: model,
+		note:  note,
+		start: time.Now(),
+	}
+	if !p.terminal {
+		line := runMarker + name + "  running  " + model
+		if note != "" {
+			line += "  " + note
+		}
+		p.write(p.errOut, line+"\n")
+		return ph
+	}
+	ph.stopCh = make(chan struct{})
+	ph.doneCh = make(chan struct{})
+	ph.paint()
+	go ph.loop()
+	return ph
+}
+
+// loop paints every 100 ms while the frame, the elapsed time or the width changed.
+func (ph *Phase) loop() {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer func() {
+		ticker.Stop()
+		close(ph.doneCh)
+	}()
+	for {
+		select {
+		case <-ph.stopCh:
+			return
+		case <-ticker.C:
+			ph.paint()
+		}
+	}
+}
+
+// Activity adds one activity to the live area or to the lines kept for a failure.
+func (ph *Phase) Activity(a activity.Activity) {
+	a.Text = clean(a.Text)
+	a.Tool = clean(a.Tool)
+	a.Target = clean(a.Target)
+	ph.mu.Lock()
+	defer ph.mu.Unlock()
+	if ph.stopped {
+		return
+	}
+	ph.recent.add(a)
+}
+
+// Stop ends the live area and fixes the elapsed time. A second call does nothing.
+func (ph *Phase) Stop() {
+	ph.mu.Lock()
+	if ph.stopped {
+		ph.mu.Unlock()
+		return
+	}
+	ph.stopped = true
+	ph.elapsed = time.Since(ph.start)
+	ph.mu.Unlock()
+	if !ph.p.terminal {
+		return
+	}
+	close(ph.stopCh)
+	<-ph.doneCh
+	ph.mu.Lock()
+	defer ph.mu.Unlock()
+	if !ph.hasFrame {
+		return
+	}
+	width, _ := ph.p.dimensions()
+	ph.p.write(ph.p.errOut, eraseSequence(ph.lastFrame, width))
+	ph.lastFrame = nil
+	ph.hasFrame = false
+}
+
+// paint draws the live area when its frame or the terminal width changed.
+func (ph *Phase) paint() {
+	ph.mu.Lock()
+	if ph.stopped {
+		ph.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	width, height := ph.p.dimensions()
+	frame := ph.frameLocked(now, width, height)
+	if ph.hasFrame && width == ph.lastWidth && slices.Equal(frame, ph.lastFrame) {
+		ph.mu.Unlock()
+		return
+	}
+	var b strings.Builder
+	if ph.hasFrame {
+		b.WriteString(eraseSequence(ph.lastFrame, width))
+	}
+	for _, line := range frame {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	ph.lastFrame = frame
+	ph.lastWidth = width
+	ph.hasFrame = true
+	ph.mu.Unlock()
+	ph.p.write(ph.p.errOut, b.String())
+}
+
+// frameLocked returns the lines of one frame.
+func (ph *Phase) frameLocked(now time.Time, width, height int) []string {
+	header := ph.p.styled(ph.p.styles.cyan, runMarker) + ph.name + "  running  " + formatElapsed(now.Sub(ph.start)) + "  " + ph.model
+	if ph.note != "" {
+		header += "  " + ph.note
+	}
+	limit := min(max(height-2, 0), 10)
+	rowWidth := max(width-1, 0)
+	frame := make([]string, 0, 1+limit)
+	frame = append(frame, header)
+	frame = append(frame, ph.recent.rows(rowWidth, limit, ph.p)...)
+	truncate := max(width-1, 0)
+	for i, line := range frame {
+		frame[i] = ansi.Truncate(line, truncate, "")
+	}
+	return frame
+}
+
+// eraseSequence returns the sequences that erase the last frame at width.
+func eraseSequence(frame []string, width int) string {
+	width = max(width, 1)
+	n := 0
+	for _, line := range frame {
+		w := ansi.StringWidth(line)
+		rows := max((w+width-1)/width, 1)
+		n += rows
+	}
+	return "\r" + ansi.CursorUp(n) + ansi.EraseScreenBelow
+}
+
+// statusLine returns the result line of a phase that finished or failed.
+func (ph *Phase) statusLine(marker string, style lipgloss.Style, verb string, elapsed time.Duration) string {
+	line := ph.p.styled(style, marker) + ph.name + "  " + verb + "  " + formatElapsed(elapsed)
+	if ph.note != "" {
+		line += "  " + ph.note
+	}
+	return line
+}
+
+// Done erases the live area, prints the result to stderr and the message to stdout.
+func (ph *Phase) Done(message string) {
+	ph.Stop()
+	ph.mu.Lock()
+	elapsed := ph.elapsed
+	ph.mu.Unlock()
+	line := ph.statusLine(doneMarker, ph.p.styles.cyan, "done", elapsed)
+	ph.p.write(ph.p.errOut, line+"\n")
+	ph.p.Agent(message)
+}
+
+// Fail erases the live area, prints the failure to stderr and the message to stdout.
+func (ph *Phase) Fail(reason, logPath, message string) {
+	ph.Stop()
+	reason = clean(reason)
+	logPath = clean(logPath)
+	ph.mu.Lock()
+	elapsed := ph.elapsed
+	ph.mu.Unlock()
+	line := ph.statusLine(failureMarker, ph.p.styles.red, "failed", elapsed)
+	ph.p.write(ph.p.errOut, line+"\n")
+	ph.p.write(ph.p.errOut, "  Reason: "+reason+"\n")
+	ph.mu.Lock()
+	rows := ph.recent.rows(0, 10, ph.p)
+	ph.mu.Unlock()
+	if len(rows) > 0 {
+		ph.p.write(ph.p.errOut, "  Last activity:\n")
+		for _, row := range rows {
+			ph.p.write(ph.p.errOut, row+"\n")
+		}
+	}
+	if logPath != "" {
+		ph.p.write(ph.p.errOut, "  Log: "+logPath+"\n")
+	}
+	ph.p.Agent(message)
+}

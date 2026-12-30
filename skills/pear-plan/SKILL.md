@@ -1,6 +1,6 @@
 ---
 name: pear-plan
-description: Third phase of the agentic SDLC pipeline. Reads the ingest and research outputs and writes an implementation plan in small, verifiable steps, written in ASD-STE100 Simplified Technical English, to .agents/work/{task-id}/plan.md. The plan waits for human review. Use after pear-research passes, to revise a plan after review feedback, or to record plan approval.
+description: Third phase of the agentic SDLC pipeline. Reads the ingest and research outputs and writes an implementation plan in small, verifiable steps, written in ASD-STE100 Simplified Technical English, to .agents/work/{task-id}/plan.md. The plan waits for human review. Use after pear-research passes, or to revise a plan after review feedback.
 metadata:
   pear_asdlc_phase: "plan"
   previous_phase: "pear-research"
@@ -15,7 +15,7 @@ without interpretation. The plan stops at human review. It does not implement.
 ## Input
 
 - A task ID with `ingest.md` and `research.md` in `.agents/work/<task-id>/`.
-- On a re-run: the user's review feedback or approval, in chat.
+- On a re-run: the user's review feedback, in chat.
 
 ## Output
 
@@ -24,6 +24,7 @@ without interpretation. The plan stops at human review. It does not implement.
 - A short report: approach, phase and step counts, decisions for review.
 
 A new or changed plan always has `review: pending`. Only the user approves.
+Without `pear`, the user sets `review: approved` in `plan.md` by hand.
 
 ## Pre Flight
 
@@ -45,8 +46,8 @@ stop, write nothing, and report:
    re-run first.
 7. **Something to do.** Only if `plan.md` exists and is complete: the
    ingest or research `version` is newer than the plan is based on, or
-   the user gave feedback or an approval. If not, say that `plan.md` is
-   current and ask for feedback or approval.
+   the user gave feedback. If not, say that `plan.md` is
+   current and ask for feedback.
 
 ## Steps
 
@@ -63,8 +64,7 @@ stop, write nothing, and report:
      all IDs, never renumber, increment `version`, set
      `review: pending`, and add a changelog entry that names the changed
      ACs and the new steps.
-   - **Approval only** ("approved", "LGTM"): set `review: approved`,
-     add a changelog entry, and stop. Change nothing else.
+   - **Approval:** change nothing. Say that the user approves in `pear`.
    - **Feedback:** apply it, keep all IDs, never renumber, increment
      `version`, set `review: pending`, and add a changelog entry.
      - Quote the feedback verbatim in the changelog entry.
@@ -135,6 +135,9 @@ stop, write nothing, and report:
      files. Cite the AC, T-n or C-n that the step serves.
    - Verify every path and symbol with a read or search in this session.
      Research can be out of date. Mark files the plan creates as `NEW`.
+   - Before you plan a new helper or type, search the code for one that
+     already does the job. Name in the step what already exists and why
+     the new one is needed.
    - Verify every external API, option and config key that a step uses
      against the code or an E-n source. Do not plan from memory.
    - Put a test step before the code step that makes the test pass.
@@ -157,6 +160,8 @@ stop, write nothing, and report:
    - [ ] Every `removed` AC that is implemented has removal steps
    - [ ] Every step that is `done` in `implement.md` is unchanged
    - [ ] Every step names its files and cites an AC, T-n or C-n
+   - [ ] Every new helper or type names what already exists and why it
+         does not fit
    - [ ] Every phase has a verify command and an expected result
    - [ ] Every high-risk assumption and risk from research is
          handled by a step or listed for review
@@ -168,7 +173,7 @@ stop, write nothing, and report:
    - [ ] Every external API, option or version fact is in the code or
          has an E-n source that matches the project version
    - [ ] No plan failure from the Rules appears anywhere
-   - [ ] `review: pending` unless this run only recorded approval
+   - [ ] `review: pending`
 
 10. **Report and stop.** Give the approach in one or two sentences,
    the phase and step counts, each DR-n with your proposal, and the
@@ -188,7 +193,7 @@ stop, write nothing, and report:
 - Never plan changes to paths that `AGENTS.md` marks as off-limits.
 - Every step must be possible to do without guessing. If a step needs
   a choice, make the choice in the plan or make it a DR-n.
-- Never set `review: approved` unless the user approved in this chat.
+- Never set `review: approved`. No model approves a plan.
 - Never write these plan failures:
   - `TBD`, `TODO`, "implement later"
   - "handle edge cases" or "add validation" with no concrete change
