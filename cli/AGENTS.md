@@ -61,6 +61,11 @@ format (check only), lint and all tests. Every gate command must exit 0.
 - Use what `go.mod` already lists first. If own code for a general problem (parsing, terminal,
   layout) would pass about 100 lines, the plan compares it with a maintained library.
 - Search for an existing helper before you write one. The third copy becomes a function.
+- Use the language and the standard library of the Go version in `go.mod` before you write a loop
+  or a helper: `slices`, `maps`, `cmp.Or`, `min` and `max`, `strings.Cut`, `errors.Join`,
+  `errors.AsType`, and `regexp` for a fixed text format. Look with `go doc slices`.
+  - Do not write a function that only wraps one such call and has one caller.
+  - Keep the plain loop when the standard function is harder to read, such as a double negation.
 - A function stays under a cognitive complexity of 20. The linter checks this.
 - Use Cobra for commands. Commands parse input, call the logic and print. They hold no rules.
 - Return errors. Do not use `panic`, and call `os.Exit` only in `main`.
