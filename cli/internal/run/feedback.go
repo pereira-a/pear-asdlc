@@ -71,18 +71,8 @@ func changedFiles(dir string, since time.Time) ([]string, error) {
 
 // feedbackInput builds the input of the prompt for a feedback session.
 func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase artifact.Phase, text string, last pi.SavedSession) (promptInput, error) {
-	in := promptInput{
-		TaskID:   r.TaskID,
-		Phase:    phase,
-		Headless: true,
-		Feedback: text,
-		Continue: last.ID != "",
-	}
-	if phase == artifact.PhaseIngest {
-		in.SpecPath = r.Spec
-	}
+	in := feedbackPrompt(r.TaskID, phase, r.Spec, text, last.ID != "")
 	if phase == artifact.PhasePR {
-		in.PR = true
 		if err := r.addPRUnverified(ctx, task, &in); err != nil {
 			return promptInput{}, err
 		}
@@ -124,6 +114,17 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 	if last.ID == "" {
 		r.UI.Info(fmt.Sprintf("pear has no pi session of %s for this task. Your feedback goes to a new session.", phase))
 	}
+	result := r.deliverFeedbackSession(ctx, task, phase, text, last)
+	if result.err != nil && result.display == nil {
+		return result.err
+	}
+	rejected, failErr := r.checkFeedbackResult(ctx, planBefore, result.err)
+	return r.reportFeedbackResult(phase, result, rejected, failErr)
+}
+
+// deliverFeedbackSession runs the feedback session. When the saved session does
+// not exist, it runs once more with a new session.
+func (r *Runner) deliverFeedbackSession(ctx context.Context, task artifact.Task, phase artifact.Phase, text string, last pi.SavedSession) sessionResult {
 	runOnce := func(sessionID string, saved pi.SavedSession) sessionResult {
 		if err := r.UI.Err(); err != nil {
 			return sessionResult{err: err}
@@ -136,29 +137,36 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 	}
 	result := runOnce(last.ID, last)
 	if result.err != nil && result.display == nil {
-		return result.err
+		return result
 	}
 	if errors.Is(result.err, pi.ErrSessionNotFound) {
 		r.UI.Info(fmt.Sprintf("The pi session of %s does not exist any more. Your feedback goes to a new session.", phase))
-		result = runOnce("", pi.SavedSession{})
-		if result.err != nil && result.display == nil {
-			return result.err
-		}
+		return runOnce("", pi.SavedSession{})
 	}
+	return result
+}
+
+// checkFeedbackResult rejects an agent plan approval and reads the state after
+// the feedback session. The first failure wins: session, rejection or state.
+func (r *Runner) checkFeedbackResult(ctx context.Context, planBefore []byte, sessionErr error) (bool, error) {
 	rejected, rejectErr := artifact.RejectApproval(r.Dir, planBefore)
 	var stateErr error
-	if result.err == nil && rejectErr == nil {
+	if sessionErr == nil && rejectErr == nil {
 		_, _, stateErr = ReadState(ctx, r.Root, r.Dir, r.Spec)
 	}
-	var failErr error
 	switch {
-	case result.err != nil:
-		failErr = result.err
+	case sessionErr != nil:
+		return rejected, sessionErr
 	case rejectErr != nil:
-		failErr = rejectErr
-	case stateErr != nil:
-		failErr = stateErr
+		return rejected, rejectErr
+	default:
+		return rejected, stateErr
 	}
+}
+
+// reportFeedbackResult prints the result of a feedback session and returns a
+// PhaseError when it failed.
+func (r *Runner) reportFeedbackResult(phase artifact.Phase, result sessionResult, rejected bool, failErr error) error {
 	if failErr != nil {
 		phaseErr := &PhaseError{
 			Phase: phase, Cause: failErr, LogPath: result.logPath,

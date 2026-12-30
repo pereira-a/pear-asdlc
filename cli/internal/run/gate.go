@@ -93,13 +93,9 @@ func (r *Runner) applyChoice(ctx context.Context, in *bufio.Reader, task artifac
 	case pipeline.ChoiceOpen:
 		return r.openPR(ctx, task)
 	case pipeline.ChoiceVerify:
-		return r.runVerifyChoice(ctx, promptInput{
-			TaskID: r.TaskID, Phase: artifact.PhaseVerify, Headless: true, VerifyAgain: true,
-		})
+		return r.runVerifyChoice(ctx, verifyAgainPrompt(r.TaskID))
 	case pipeline.ChoiceSkip:
-		return r.runVerifyChoice(ctx, promptInput{
-			TaskID: r.TaskID, Phase: artifact.PhaseVerify, Headless: true, SkipVerify: true,
-		})
+		return r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID))
 	default:
 		return fmt.Errorf("unknown choice %q", choice.Kind)
 	}

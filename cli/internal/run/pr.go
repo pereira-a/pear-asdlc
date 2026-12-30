@@ -14,9 +14,7 @@ const prApprovalRejectedMessage = "The agent approved or opened the pull request
 
 // preparePR runs pear-pr to prepare the pull request in pr.md.
 func (r *Runner) preparePR(ctx context.Context, task artifact.Task) error {
-	in := promptInput{
-		TaskID: r.TaskID, Phase: artifact.PhasePR, Headless: true, PR: true,
-	}
+	in := preparePRPrompt(r.TaskID)
 	if err := r.addPRUnverified(ctx, task, &in); err != nil {
 		return err
 	}
@@ -69,10 +67,7 @@ func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
 	if err := artifact.ApprovePR(r.Dir, digest); err != nil {
 		return err
 	}
-	in := promptInput{
-		TaskID: r.TaskID, Phase: artifact.PhasePR, Headless: true, PR: true,
-		Open: true, Commit: current.PR.HeadCommit,
-	}
+	in := openPRPrompt(r.TaskID, current.PR.HeadCommit)
 	if err := r.addPRUnverified(ctx, current, &in); err != nil {
 		return err
 	}

@@ -151,9 +151,7 @@ func (r *Runner) run(ctx context.Context) error {
 		case pipeline.ActionRun:
 			if skipVerify && status.Next.Phase == artifact.PhaseVerify {
 				skipVerify = false
-				if err := r.runVerifyChoice(ctx, promptInput{
-					TaskID: r.TaskID, Phase: artifact.PhaseVerify, Headless: true, SkipVerify: true,
-				}); err != nil {
+				if err := r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID)); err != nil {
 					return err
 				}
 				continue
@@ -325,15 +323,7 @@ func existingLogPath(path string) string {
 
 // promptInput builds the input of the prompt for a headless phase.
 func (r *Runner) promptInput(ctx context.Context, task artifact.Task, action pipeline.Action) (promptInput, error) {
-	in := promptInput{
-		TaskID:   r.TaskID,
-		Phase:    action.Phase,
-		Headless: true,
-		Retry:    action.Retry,
-	}
-	if action.Phase == artifact.PhaseIngest {
-		in.SpecPath = r.Spec
-	}
+	in := phasePrompt(r.TaskID, action.Phase, r.Spec, action.Retry)
 	if err := r.addUserCommits(ctx, task, &in); err != nil {
 		return promptInput{}, err
 	}
