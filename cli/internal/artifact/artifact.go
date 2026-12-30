@@ -168,5 +168,6 @@ type Task struct {
 	Implement   *Implement
 	Verify      *Verify
 	PR          *PR
-	SpecChanged bool // true when spec.md differs from the task spec
+	Documents   Documents // the files that the typed structs were built from
+	SpecChanged bool      // true when spec.md differs from the task spec
 }

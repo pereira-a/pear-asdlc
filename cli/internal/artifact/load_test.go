@@ -17,6 +17,8 @@ func TestLoadReadsEveryArtifact(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "finished-task", task.ID)
+	require.Len(t, task.Documents, 6)
+	assert.True(t, task.Documents[artifact.PhasePlan].Exists())
 
 	require.NotNil(t, task.Ingest)
 	assert.Equal(t, 1, task.Ingest.Version)
