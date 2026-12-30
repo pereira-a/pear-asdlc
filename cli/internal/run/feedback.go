@@ -51,7 +51,7 @@ func (r *Runner) checkFeedback(text string, err error) (string, bool, error) {
 func changedFiles(dir string, since time.Time) ([]string, error) {
 	names := []string{"spec.md"}
 	for _, phase := range artifact.Phases() {
-		names = append(names, string(phase)+".md")
+		names = append(names, phase.File())
 	}
 	var changed []string
 	for _, name := range names {
@@ -268,7 +268,7 @@ func (r *Runner) feedback(ctx context.Context, phase artifact.Phase, text string
 	default:
 		return fmt.Errorf("unknown feedback phase %q, want ingest, research, plan, implement or verify", phase)
 	}
-	if err := checkArtifact(filepath.Join(r.Dir, string(phase)+".md")); err != nil {
+	if err := checkArtifact(filepath.Join(r.Dir, phase.File())); err != nil {
 		return err
 	}
 	if err := r.checkSkills(ctx); err != nil {

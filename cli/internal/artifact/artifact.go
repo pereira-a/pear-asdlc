@@ -16,6 +16,11 @@ const (
 	PhasePR        Phase = "pr"
 )
 
+// File returns the artifact file name of the phase.
+func (p Phase) File() string {
+	return string(p) + ".md"
+}
+
 // Phases returns the six phases in pipeline order.
 func Phases() []Phase {
 	return []Phase{

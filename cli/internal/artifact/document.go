@@ -115,7 +115,7 @@ func ReadDocuments(dir string) (Documents, error) {
 	taskID := filepath.Base(filepath.Clean(dir))
 	var errs []error
 	for _, phase := range Phases() {
-		file := string(phase) + ".md"
+		file := phase.File()
 		doc := &Document{phase: phase, file: file}
 		path := filepath.Join(dir, file)
 		data, err := os.ReadFile(path)

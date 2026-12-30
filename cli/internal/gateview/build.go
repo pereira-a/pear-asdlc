@@ -49,7 +49,7 @@ func (b *builder) artifactPath() string {
 	if b.in.Action.Phase == "" {
 		return ""
 	}
-	return filepath.Join(b.in.Dir, string(b.in.Action.Phase)+".md")
+	return filepath.Join(b.in.Dir, b.in.Action.Phase.File())
 }
 
 // items reads an item section and checks its counts one time.

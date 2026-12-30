@@ -319,7 +319,7 @@ func hasUnverifiedCommit(commits []taskCommit) bool {
 
 // readArtifact reads the bytes of the artifact of a phase. A missing file gives nil.
 func readArtifact(dir string, phase artifact.Phase) ([]byte, error) {
-	path := filepath.Join(dir, string(phase)+".md")
+	path := filepath.Join(dir, phase.File())
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

@@ -63,7 +63,7 @@ func newShowBuilder(in Input, status pipeline.PhaseStatus) *builder {
 	b := &builder{in: in, checked: map[string]bool{}}
 	b.in.Action = pipeline.Action{Phase: status.Phase}
 	b.view.Title = fmt.Sprintf("%s: %s", status.Phase, status.State)
-	b.view.Artifact = filepath.Join(in.Dir, string(status.Phase)+".md")
+	b.view.Artifact = filepath.Join(in.Dir, status.Phase.File())
 	if status.State == pipeline.StateOutOfDate {
 		b.view.Warnings = append(b.view.Warnings,
 			fmt.Sprintf("%s is out of date: %s", status.Phase, status.Reason))
