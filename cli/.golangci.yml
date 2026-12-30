@@ -7,6 +7,7 @@ linters:
     - gocognit
     - modernize
     - goconst
+    - dupl
   settings:
     gocognit:
       min-complexity: 20
@@ -17,9 +18,11 @@ linters:
           - gocognit
           - modernize
           - goconst
+          - dupl
       - path: _test\.go
         linters:
           - goconst
+          - dupl
 
 formatters:
   enable:
