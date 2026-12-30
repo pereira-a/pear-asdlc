@@ -21,7 +21,7 @@ func TestRecentKeepsLastTenLines(t *testing.T) {
 		})
 	}
 
-	rows := r.rows(0, 10)
+	rows := r.rows(0, 10, &Printer{})
 
 	require.Len(t, rows, 10)
 	assert.Equal(t, "  ┃ line 3", rows[0])
@@ -34,7 +34,7 @@ func TestRecentReplacesKnownIDInPlace(t *testing.T) {
 	r.add(activity.Activity{Kind: activity.KindMessage, ID: "two", Text: "second"})
 	r.add(activity.Activity{Kind: activity.KindMessage, ID: "one", Text: "updated"})
 
-	assert.Equal(t, []string{"  ┃ updated", "  ┃ second"}, r.rows(0, 10))
+	assert.Equal(t, []string{"  ┃ updated", "  ┃ second"}, r.rows(0, 10, &Printer{}))
 }
 
 func TestRecentShowsFailedTool(t *testing.T) {
@@ -49,7 +49,7 @@ func TestRecentShowsFailedTool(t *testing.T) {
 	}
 	r.add(activity.Activity{Kind: activity.KindTool, ID: "t1", Tool: "bash", Target: "echo hi", Failed: true})
 
-	rows := r.rows(0, 10)
+	rows := r.rows(0, 10, &Printer{})
 
 	require.Len(t, rows, 10)
 	assert.Equal(t, "  ┃ ✗ failed: bash echo hi", rows[9])
@@ -66,7 +66,7 @@ func TestRecentShowsRetryAndCompaction(t *testing.T) {
 	})
 	r.add(activity.Activity{Kind: activity.KindCompaction, Text: "threshold"})
 
-	rows := r.rows(0, 10)
+	rows := r.rows(0, 10, &Printer{})
 
 	assert.Equal(t, []string{
 		"  ● retry 1 of 3 in 2s: 529 overloaded",

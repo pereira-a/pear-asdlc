@@ -51,7 +51,7 @@ func (r *recent) trim() {
 
 // rows returns the last lines of the activities, with at most limit lines.
 // The limit is never more than 10.
-func (r *recent) rows(width, limit int) []string {
+func (r *recent) rows(width, limit int, p *Printer) []string {
 	if limit <= 0 {
 		return nil
 	}
@@ -62,7 +62,7 @@ func (r *recent) rows(width, limit int) []string {
 	}
 	var lines []string
 	for _, a := range r.items {
-		lines = append(lines, activityRows(a, width, contentWidth)...)
+		lines = append(lines, activityRows(a, width, contentWidth, p)...)
 	}
 	if len(lines) > limit {
 		lines = lines[len(lines)-limit:]
@@ -71,34 +71,38 @@ func (r *recent) rows(width, limit int) []string {
 }
 
 // activityRows returns the lines of one activity.
-func activityRows(a activity.Activity, width, contentWidth int) []string {
+func activityRows(a activity.Activity, width, contentWidth int, p *Printer) []string {
 	switch a.Kind {
 	case activity.KindMessage:
-		return markerRows(clean(a.Text), agentMarker, agentMarker, contentWidth)
+		return markerRows(clean(a.Text), p.agentBase(), p.agentBase(), contentWidth)
 	case activity.KindTool:
 		parts := strings.Fields(a.Tool + " " + a.Target)
 		text := strings.Join(parts, " ")
 		if text == "" {
 			return nil
 		}
-		if a.Failed {
-			text = "✗ failed: " + text
-		}
 		limit := width
 		if limit <= 0 {
 			limit = 200
 		}
+		if a.Failed {
+			truncated := ansi.Truncate(clean(failureMarker+"failed: "+text), limit, "")
+			if rest, ok := strings.CutPrefix(truncated, failureMarker); ok {
+				return []string{p.agentBase() + p.styled(p.styles.red, failureMarker) + rest}
+			}
+			return []string{p.agentBase() + truncated}
+		}
 		text = ansi.Truncate(clean(text), limit, "")
-		return []string{agentMarker + text}
+		return []string{p.agentBase() + text}
 	case activity.KindRetry:
 		text := fmt.Sprintf("retry %d of %d in %s", a.Attempt, a.MaxAttempts, a.Delay)
 		if a.Text != "" {
 			text += ": " + a.Text
 		}
-		return markerRows(clean(text), statusMarker, statusContMarker, contentWidth)
+		return markerRows(clean(text), p.styled(p.styles.cyan, statusMarker), statusContMarker, contentWidth)
 	case activity.KindCompaction:
 		text := "compacts the context: " + a.Text
-		return markerRows(clean(text), statusMarker, statusContMarker, contentWidth)
+		return markerRows(clean(text), p.styled(p.styles.cyan, statusMarker), statusContMarker, contentWidth)
 	default:
 		return nil
 	}

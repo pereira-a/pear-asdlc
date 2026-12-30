@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
@@ -68,6 +69,32 @@ func TestPrinterKeepsFirstWriteError(t *testing.T) {
 	p.Stopped("stopped")
 	p.Failure("failed")
 	require.ErrorIs(t, p.Err(), first)
+}
+
+func TestPrinterRespectsNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	var out, errOut bytes.Buffer
+	p := NewTerminal(&out, &errOut, func() (int, int, error) { return 100, 24, nil })
+	p.Info("info line")
+	p.Agent("agent line")
+	p.Stopped("stopped: the task waits for you")
+	p.Failure("pi failed")
+	require.NoError(t, p.Err())
+
+	var plainOut, plainErr bytes.Buffer
+	plain := New(&plainOut, &plainErr)
+	plain.Info("info line")
+	plain.Agent("agent line")
+	plain.Stopped("stopped: the task waits for you")
+	plain.Failure("pi failed")
+	assert.Equal(t, plainOut.String(), ansi.Strip(out.String()))
+	assert.Equal(t, plainErr.String(), ansi.Strip(errOut.String()))
+
+	ph := p.StartPhase("implement", "model", "")
+	ph.Fail("provider failed", "", "All the final message.")
+	require.NoError(t, p.Err())
+	colorCode := regexp.MustCompile(`\x1b\[[0-9;]*(3[0-7]|9[0-7]|38|48)[;0-9]*m`)
+	assert.NotRegexp(t, colorCode, out.String()+errOut.String())
 }
 
 func TestNewUsesPlainOutputWithoutTerminal(t *testing.T) {

@@ -107,7 +107,7 @@ func (m inputModel) View() tea.View {
 	var b strings.Builder
 	for _, row := range m.keyRows {
 		b.WriteString("  ")
-		b.WriteString(m.p.colored(styleLabel, row))
+		b.WriteString(m.p.styled(m.p.styles.label, row))
 		b.WriteString("\n")
 	}
 	b.WriteString(m.area.View())

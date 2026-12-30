@@ -22,25 +22,25 @@ func (p *Printer) View(v gateview.View) {
 
 	var lines []string
 	if clean(v.Title) != "" {
-		lines = append(lines, "  "+p.colored(styleBold, clean(v.Title)))
+		lines = append(lines, "  "+p.styled(p.styles.bold, clean(v.Title)))
 	}
-	for i, line := range hanging(needsMarker, "  ", v.Summary, contentWidth) {
+	for i, line := range hanging("", "", v.Summary, contentWidth) {
 		if line == "" {
 			lines = append(lines, line)
 			continue
 		}
 		prefix := "  "
 		if i == 0 {
-			prefix = needsMarker
+			prefix = p.styled(p.styles.yellow, needsMarker)
 		}
-		lines = append(lines, prefix+p.colored(styleBold, strings.TrimPrefix(line, prefix)))
+		lines = append(lines, prefix+p.styled(p.styles.bold, line))
 	}
 	if v.Reason != "" {
-		reasonLabel := "  " + p.colored(styleBold, "Reason:") + " "
+		reasonLabel := "  " + p.styled(p.styles.bold, "Reason:") + " "
 		lines = append(lines, hanging(reasonLabel, "          ", v.Reason, contentWidth)...)
 	}
 	for _, warning := range v.Warnings {
-		warningLabel := "  " + p.colored(styleWarning, "Warning:") + " "
+		warningLabel := "  " + p.styled(p.styles.warning, "Warning:") + " "
 		lines = append(lines, hanging(warningLabel, "           ", warning, contentWidth)...)
 	}
 	for _, group := range v.Fields {
@@ -57,32 +57,12 @@ func (p *Printer) View(v gateview.View) {
 	}
 	if v.Artifact != "" {
 		lines = append(lines, "")
-		artifactLabel := "  " + p.colored(styleBold, "Artifact:") + " "
+		artifactLabel := "  " + p.styled(p.styles.bold, "Artifact:") + " "
 		lines = append(lines, hanging(artifactLabel, "            ", v.Artifact, contentWidth)...)
 	}
 	lines = append(lines, "")
 
-	for i, line := range lines {
-		lines[i] = p.colorViewLine(line)
-	}
 	p.write(p.out, strings.Join(lines, "\n")+"\n")
-}
-
-// colorViewLine adds color to the marker at the start of a line in terminal mode.
-func (p *Printer) colorViewLine(line string) string {
-	if !p.terminal {
-		return line
-	}
-	switch {
-	case strings.HasPrefix(line, needsMarker):
-		return p.colored(colorYellow, needsMarker) + strings.TrimPrefix(line, needsMarker)
-	case strings.HasPrefix(line, agentMarker):
-		return p.colored(colorMagenta, agentMarker) + strings.TrimPrefix(line, agentMarker)
-	case line == strings.TrimRight(agentMarker, " "):
-		return p.colored(colorMagenta, line)
-	default:
-		return line
-	}
 }
 
 // renderGroup returns the lines of one group.
@@ -90,17 +70,16 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 	var lines []string
 	title := clean(g.Title)
 	if inNeeds {
-		lines = append(lines, needsMarker+p.colored(styleNeedsTitle, title))
+		lines = append(lines, p.styled(p.styles.yellow, needsMarker)+p.styledTitle(title))
 	} else {
-		lines = append(lines, "  "+p.colored(styleMoreTitle, title))
+		lines = append(lines, "  "+p.styled(p.styles.moreTitle, title))
 	}
 	if g.Problem != "" {
-		problemLines := hanging("  ", "  ", "pear cannot read this section. "+g.Problem, contentWidth)
 		const sentence = "pear cannot read this section."
+		problemLines := hanging("  ", "  ", sentence+" "+g.Problem, contentWidth)
 		if len(problemLines) > 0 {
-			if idx := strings.Index(problemLines[0], sentence); idx >= 0 {
-				problemLines[0] = problemLines[0][:idx] + p.colored(styleWarning, sentence) +
-					problemLines[0][idx+len(sentence):]
+			if rest, ok := strings.CutPrefix(problemLines[0], "  "+sentence); ok {
+				problemLines[0] = "  " + p.styled(p.styles.warning, sentence) + rest
 			}
 		}
 		lines = append(lines, problemLines...)
@@ -109,7 +88,7 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 			for _, rawLine := range splitLines(clean(g.Raw)) {
 				wrapped := wrapLines(rawLine, contentWidth)
 				for _, line := range splitLines(wrapped) {
-					lines = append(lines, agentMarker+line)
+					lines = append(lines, p.agentBase()+line)
 				}
 			}
 		}
@@ -117,7 +96,7 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 	}
 
 	if g.Text != "" {
-		lines = append(lines, renderProse(g.Text, g.Agent, contentWidth)...)
+		lines = append(lines, p.renderProse(g.Text, g.Agent, contentWidth)...)
 	}
 	if len(g.Entries) > 0 {
 		lines = append(lines, p.renderEntries(g.Entries, g.Agent, inNeeds, g.LongFields, contentWidth)...)
@@ -129,10 +108,10 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 }
 
 // renderProse returns the lines of group prose.
-func renderProse(text string, agent bool, contentWidth int) []string {
+func (p *Printer) renderProse(text string, agent bool, contentWidth int) []string {
 	base := "    "
 	if agent {
-		base = agentMarker
+		base = p.agentBase()
 	}
 	if !agent {
 		return hanging(base, base, text, contentWidth)
@@ -145,7 +124,7 @@ func renderProse(text string, agent bool, contentWidth int) []string {
 		isList := block.Kind == markdown.KindListItem ||
 			(block.Kind == markdown.KindTable && len(block.Rows) > 0)
 		if !first && (!prevList || !isList) {
-			lines = append(lines, strings.TrimRight(base, " "))
+			lines = append(lines, p.agentMark())
 		}
 		switch block.Kind {
 		case markdown.KindParagraph, markdown.KindHeading:
@@ -200,7 +179,7 @@ func (p *Printer) renderEntries(entries []gateview.Entry, agent, inNeeds, longFi
 	var lines []string
 	for i, entry := range entries {
 		if i > 0 && inNeeds {
-			lines = append(lines, strings.TrimRight(agentMarker, " "))
+			lines = append(lines, p.agentMark())
 		}
 		lines = append(lines, p.renderEntry(entry, idWidth, agent, longFields, contentWidth)...)
 	}
@@ -211,7 +190,7 @@ func (p *Printer) renderEntries(entries []gateview.Entry, agent, inNeeds, longFi
 func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFields bool, contentWidth int) []string {
 	base := "    "
 	if agent {
-		base = agentMarker
+		base = p.agentBase()
 	}
 	idText := clean(entry.ID)
 	idPart := ""
@@ -219,7 +198,7 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 		pad := max(idWidth-ansi.StringWidth(idText), 0)
 		styledID := idText
 		if idText != "" {
-			styledID = p.colored(styleBold, idText)
+			styledID = p.styled(p.styles.bold, idText)
 		}
 		idPart = styledID + strings.Repeat(" ", pad) + "  "
 	}
@@ -258,13 +237,17 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 			label := clean(field.Label)
 			styledLabel := label
 			if label != "" {
-				styledLabel = p.colored(styleLabel, label)
+				styledLabel = p.styled(p.styles.label, label)
 			}
 			indentText := strings.Repeat(" ", indent)
 			if contentWidth > 0 && contentWidth-indent < minColumns {
 				indentText = "  "
 			}
-			lines = append(lines, strings.TrimRight(base, " "))
+			separator := ""
+			if agent {
+				separator = p.agentMark()
+			}
+			lines = append(lines, separator)
 			lines = append(lines, base+indentText+styledLabel)
 			lines = append(lines, hanging(base+indentText, base+indentText, value, contentWidth)...)
 		}
@@ -298,7 +281,7 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 		pad := max(labelWidth-ansi.StringWidth(label), 0)
 		styledLabel := label
 		if label != "" {
-			styledLabel = p.colored(styleLabel, label)
+			styledLabel = p.styled(p.styles.label, label)
 		}
 		labelPart := prefixBeforeLabel + styledLabel + strings.Repeat(" ", pad) + "  "
 		indent := ansi.StringWidth(labelPart)
@@ -313,6 +296,16 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 		lines = append(lines, base+strings.TrimRight(idPart, " "))
 	}
 	return lines
+}
+
+// agentBase returns the agent marker styled for an agent line.
+func (p *Printer) agentBase() string {
+	return p.styled(p.styles.magenta, agentMarker)
+}
+
+// agentMark returns the agent marker without its last space, for a separator line.
+func (p *Printer) agentMark() string {
+	return p.styled(p.styles.magenta, strings.TrimRight(agentMarker, " "))
 }
 
 // hanging returns the lines of text with first before the first line and rest

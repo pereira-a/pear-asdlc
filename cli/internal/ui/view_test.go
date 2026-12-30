@@ -15,6 +15,15 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
+// styledLetters returns the escape codes that Lip Gloss emits for the needs title.
+func styledLetters(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		b.WriteString("\x1b[1;4;33;4m" + string(r) + "\x1b[m")
+	}
+	return b.String()
+}
+
 func TestViewShowsTitleAndFieldsFirst(t *testing.T) {
 	view := gateview.View{
 		Title:    "plan: done",
@@ -117,8 +126,8 @@ func TestViewStylesTerminalOutput(t *testing.T) {
 		{
 			name: "title in Needs",
 			lines: []string{
-				"\x1b[33m▶ \x1b[m\x1b[1;4;33mOpen decisions" + reset,
-				"\x1b[33m▶ \x1b[m\x1b[1;4;33mNot planned" + reset,
+				"\x1b[33m▶ \x1b[m" + styledLetters("Open decisions"),
+				"\x1b[33m▶ \x1b[m" + styledLetters("Not planned"),
 			},
 		},
 		{

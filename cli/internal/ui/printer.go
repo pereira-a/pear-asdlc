@@ -7,27 +7,51 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/x/ansi"
+	"charm.land/lipgloss/v2"
 	"golang.org/x/term"
 )
 
 const (
-	colorCyan    = "\x1b[36m"
-	colorRed     = "\x1b[31m"
-	colorYellow  = "\x1b[33m"
-	colorMagenta = "\x1b[35m"
-
-	styleNeedsTitle = "\x1b[1;4;33m"
-	styleMoreTitle  = "\x1b[1;36m"
-	styleWarning    = "\x1b[1;33m"
-	styleBold       = "\x1b[1m"
-	styleLabel      = "\x1b[2m"
-
 	runMarker     = "● "
 	doneMarker    = "✓ "
 	failureMarker = "✗ "
 	needsMarker   = "▶ "
 )
+
+// palette holds the Lip Gloss styles of one printer. Without color, the styles
+// keep decoration such as bold and faint but drop every color.
+type palette struct {
+	cyan    lipgloss.Style
+	red     lipgloss.Style
+	yellow  lipgloss.Style
+	magenta lipgloss.Style
+
+	needsTitle lipgloss.Style
+	moreTitle  lipgloss.Style
+	warning    lipgloss.Style
+	bold       lipgloss.Style
+	label      lipgloss.Style
+}
+
+func newPalette(color bool) palette {
+	p := palette{
+		needsTitle: lipgloss.NewStyle().Bold(true).Underline(true).UnderlineSpaces(false),
+		moreTitle:  lipgloss.NewStyle().Bold(true),
+		warning:    lipgloss.NewStyle().Bold(true),
+		bold:       lipgloss.NewStyle().Bold(true),
+		label:      lipgloss.NewStyle().Faint(true),
+	}
+	if color {
+		p.cyan = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
+		p.red = lipgloss.NewStyle().Foreground(lipgloss.Red)
+		p.yellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+		p.magenta = lipgloss.NewStyle().Foreground(lipgloss.Magenta)
+		p.needsTitle = p.needsTitle.Foreground(lipgloss.Yellow)
+		p.moreTitle = p.moreTitle.Foreground(lipgloss.Cyan)
+		p.warning = p.warning.Foreground(lipgloss.Yellow)
+	}
+	return p
+}
 
 // Printer writes the output of pear run in terminal or plain mode.
 // It remembers its first write error, so a broken terminal stops the loop
@@ -37,6 +61,7 @@ type Printer struct {
 	errOut   io.Writer
 	terminal bool
 	size     func() (width, height int, err error)
+	styles   palette
 
 	mu  sync.Mutex
 	err error
@@ -76,7 +101,11 @@ func New(out, errOut io.Writer) *Printer {
 
 // NewTerminal returns a printer in terminal mode with the given size function.
 func NewTerminal(out, errOut io.Writer, size func() (width, height int, err error)) *Printer {
-	return &Printer{out: out, errOut: errOut, terminal: true, size: size}
+	_, noColor := os.LookupEnv("NO_COLOR")
+	return &Printer{
+		out: out, errOut: errOut, terminal: true, size: size,
+		styles: newPalette(!noColor),
+	}
 }
 
 // dimensions returns the terminal width and height, or 80 columns and 24 rows.
@@ -90,12 +119,23 @@ func (p *Printer) dimensions() (int, int) {
 	return 80, 24
 }
 
-// colored adds color to text in terminal mode.
-func (p *Printer) colored(color, text string) string {
-	if !p.terminal || color == "" {
+// styled renders text with a style in terminal mode.
+func (p *Printer) styled(style lipgloss.Style, text string) string {
+	if !p.terminal {
 		return text
 	}
-	return color + text + ansi.ResetStyle
+	return style.Render(text)
+}
+
+// styledTitle renders the needs-title style. Lip Gloss leaves bold off spaces
+// when it styles underlined text, so the spaces take the same style as the text.
+func (p *Printer) styledTitle(text string) string {
+	if !p.terminal {
+		return text
+	}
+	const space = "\x00"
+	rendered := p.styles.needsTitle.Render(strings.ReplaceAll(text, " ", space))
+	return strings.ReplaceAll(rendered, space, " ")
 }
 
 // splitLines returns the lines of text and drops the empty line after a final LF.
@@ -136,7 +176,7 @@ func (p *Printer) Agent(text string) {
 		width = max(width-5, 1)
 		text = wrapLines(text, width)
 	}
-	p.writeLines(p.out, p.colored(colorMagenta, agentMarker), text)
+	p.writeLines(p.out, p.styled(p.styles.magenta, agentMarker), text)
 }
 
 // Stopped writes the stopped message to stderr with the needs-user style.
@@ -146,10 +186,10 @@ func (p *Printer) Stopped(text string) {
 
 // needsUser writes text with the needs-user marker.
 func (p *Printer) needsUser(w io.Writer, text string) {
-	p.writeLines(w, p.colored(colorYellow, needsMarker), text)
+	p.writeLines(w, p.styled(p.styles.yellow, needsMarker), text)
 }
 
 // Failure writes failed pear text to stderr with the failure marker.
 func (p *Printer) Failure(text string) {
-	p.writeLines(p.errOut, p.colored(colorRed, failureMarker), text)
+	p.writeLines(p.errOut, p.styled(p.styles.red, failureMarker), text)
 }

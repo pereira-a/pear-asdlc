@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
@@ -132,7 +133,7 @@ func (ph *Phase) paint() {
 		b.WriteString(eraseSequence(ph.lastFrame, width))
 	}
 	for _, line := range frame {
-		b.WriteString(ph.colorFrameLine(line))
+		b.WriteString(line)
 		b.WriteByte('\n')
 	}
 	ph.lastFrame = frame
@@ -142,9 +143,9 @@ func (ph *Phase) paint() {
 	ph.p.write(ph.p.errOut, b.String())
 }
 
-// frameLocked returns the lines of one frame, without color.
+// frameLocked returns the lines of one frame.
 func (ph *Phase) frameLocked(now time.Time, width, height int) []string {
-	header := runMarker + ph.name + "  running  " + formatElapsed(now.Sub(ph.start)) + "  " + ph.model
+	header := ph.p.styled(ph.p.styles.cyan, runMarker) + ph.name + "  running  " + formatElapsed(now.Sub(ph.start)) + "  " + ph.model
 	if ph.note != "" {
 		header += "  " + ph.note
 	}
@@ -152,36 +153,12 @@ func (ph *Phase) frameLocked(now time.Time, width, height int) []string {
 	rowWidth := max(width-1, 0)
 	frame := make([]string, 0, 1+limit)
 	frame = append(frame, header)
-	frame = append(frame, ph.recent.rows(rowWidth, limit)...)
+	frame = append(frame, ph.recent.rows(rowWidth, limit, ph.p)...)
 	truncate := max(width-1, 0)
 	for i, line := range frame {
 		frame[i] = ansi.Truncate(line, truncate, "")
 	}
 	return frame
-}
-
-// colorFrameLine adds color to a frame line in terminal mode.
-func (ph *Phase) colorFrameLine(line string) string {
-	if !ph.p.terminal {
-		return line
-	}
-	switch {
-	case strings.HasPrefix(line, runMarker):
-		return ph.p.colored(colorCyan, runMarker) + strings.TrimPrefix(line, runMarker)
-	case strings.HasPrefix(line, statusMarker):
-		return ph.p.colored(colorCyan, statusMarker) + strings.TrimPrefix(line, statusMarker)
-	case strings.HasPrefix(line, agentMarker):
-		rest := strings.TrimPrefix(line, agentMarker)
-		marker := ph.p.colored(colorMagenta, agentMarker)
-		if after, ok := strings.CutPrefix(rest, failureMarker); ok {
-			return marker + ph.p.colored(colorRed, failureMarker) + after
-		}
-		return marker + rest
-	case strings.HasPrefix(line, failureMarker):
-		return ph.p.colored(colorRed, failureMarker) + strings.TrimPrefix(line, failureMarker)
-	default:
-		return line
-	}
 }
 
 // eraseSequence returns the sequences that erase the last frame at width.
@@ -197,13 +174,10 @@ func eraseSequence(frame []string, width int) string {
 }
 
 // statusLine returns the result line of a phase that finished or failed.
-func (ph *Phase) statusLine(marker, color, verb string, elapsed time.Duration) string {
-	line := marker + ph.name + "  " + verb + "  " + formatElapsed(elapsed)
+func (ph *Phase) statusLine(marker string, style lipgloss.Style, verb string, elapsed time.Duration) string {
+	line := ph.p.styled(style, marker) + ph.name + "  " + verb + "  " + formatElapsed(elapsed)
 	if ph.note != "" {
 		line += "  " + ph.note
-	}
-	if ph.p.terminal {
-		line = ph.p.colored(color, marker) + strings.TrimPrefix(line, marker)
 	}
 	return line
 }
@@ -214,7 +188,7 @@ func (ph *Phase) Done(message string) {
 	ph.mu.Lock()
 	elapsed := ph.elapsed
 	ph.mu.Unlock()
-	line := ph.statusLine(doneMarker, colorCyan, "done", elapsed)
+	line := ph.statusLine(doneMarker, ph.p.styles.cyan, "done", elapsed)
 	ph.p.write(ph.p.errOut, line+"\n")
 	ph.p.Agent(message)
 }
@@ -227,16 +201,16 @@ func (ph *Phase) Fail(reason, logPath, message string) {
 	ph.mu.Lock()
 	elapsed := ph.elapsed
 	ph.mu.Unlock()
-	line := ph.statusLine(failureMarker, colorRed, "failed", elapsed)
+	line := ph.statusLine(failureMarker, ph.p.styles.red, "failed", elapsed)
 	ph.p.write(ph.p.errOut, line+"\n")
 	ph.p.write(ph.p.errOut, "  Reason: "+reason+"\n")
 	ph.mu.Lock()
-	rows := ph.recent.rows(0, 10)
+	rows := ph.recent.rows(0, 10, ph.p)
 	ph.mu.Unlock()
 	if len(rows) > 0 {
 		ph.p.write(ph.p.errOut, "  Last activity:\n")
 		for _, row := range rows {
-			ph.p.write(ph.p.errOut, ph.colorFrameLine(row)+"\n")
+			ph.p.write(ph.p.errOut, row+"\n")
 		}
 	}
 	if logPath != "" {
