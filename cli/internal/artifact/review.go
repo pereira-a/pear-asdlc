@@ -94,22 +94,12 @@ func writeFile(dir, path string, data []byte) error {
 	if err != nil {
 		return fmt.Errorf("write %s: %w", base, err)
 	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
+	defer func() { _ = os.Remove(tmp.Name()) }() // after the rename there is nothing to remove
+	_, writeErr := tmp.Write(data)
+	if err := errors.Join(writeErr, tmp.Close(), os.Chmod(tmp.Name(), 0o644)); err != nil {
 		return fmt.Errorf("write %s: %w", base, err)
 	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("write %s: %w", base, err)
-	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("write %s: %w", base, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
+	if err := os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("write %s: %w", base, err)
 	}
 	return nil

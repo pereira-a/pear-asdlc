@@ -1,7 +1,10 @@
 // Package artifact reads and validates the frontmatter of the task artifacts.
 package artifact
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Phase names one phase of the pipeline.
 type Phase string
@@ -21,25 +24,23 @@ func (p Phase) File() string {
 	return string(p) + ".md"
 }
 
+// phases lists the phases in pipeline order. Nothing changes it.
+var phases = []Phase{
+	PhaseIngest, PhaseResearch, PhasePlan,
+	PhaseImplement, PhaseVerify, PhasePR,
+}
+
 // Phases returns the six phases in pipeline order.
 func Phases() []Phase {
-	return []Phase{
-		PhaseIngest, PhaseResearch, PhasePlan,
-		PhaseImplement, PhaseVerify, PhasePR,
-	}
+	return slices.Clone(phases)
 }
 
 // ParsePhase returns the phase with the given name.
 func ParsePhase(name string) (Phase, error) {
-	phases := Phases()
-	allowed := make([]string, len(phases))
-	for i, phase := range phases {
-		if string(phase) == name {
-			return phase, nil
-		}
-		allowed[i] = string(phase)
+	if phase := Phase(name); slices.Contains(phases, phase) {
+		return phase, nil
 	}
-	return "", fmt.Errorf("unknown phase %q, want %s", name, joinOptions(allowed))
+	return "", fmt.Errorf("unknown phase %q, want %s", name, joinOptions(phases))
 }
 
 // Status is the lifecycle status of an artifact.

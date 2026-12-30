@@ -32,14 +32,8 @@ func documentSections(data []byte) []markdown.Section {
 // the frontmatter is absent or unfinished.
 func bodyText(data []byte) string {
 	lines := strings.Split(string(data), "\n")
-	start := 0
-	if len(lines) > 0 && strings.TrimSuffix(lines[0], "\r") == frontmatterDelimiter {
-		for i := 1; i < len(lines); i++ {
-			if strings.TrimSuffix(lines[i], "\r") == frontmatterDelimiter {
-				start = i + 1
-				break
-			}
-		}
+	if end, ok := frontmatterEnd(lines); ok {
+		lines = lines[end+1:]
 	}
-	return strings.Join(lines[start:], "\n")
+	return strings.Join(lines, "\n")
 }

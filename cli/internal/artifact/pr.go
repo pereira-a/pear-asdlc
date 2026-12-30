@@ -69,15 +69,12 @@ func prTitle(data []byte) (string, error) {
 	if !ok {
 		return "", errors.New("missing")
 	}
-	lines := strings.Split(text, "\n")
-	if len(lines) != 1 || strings.TrimSpace(lines[0]) == "" {
+	title, opened := strings.CutPrefix(text, "`")
+	title, closed := strings.CutSuffix(title, "`")
+	if !opened || !closed || title == "" || strings.Contains(title, "\n") {
 		return "", errors.New("want one line in a code span")
 	}
-	line := strings.TrimSpace(lines[0])
-	if len(line) < 3 || !strings.HasPrefix(line, "`") || !strings.HasSuffix(line, "`") {
-		return "", errors.New("want one line in a code span")
-	}
-	return line[1 : len(line)-1], nil
+	return title, nil
 }
 
 // prDescriptionSection returns the text below "## Description" to the end of

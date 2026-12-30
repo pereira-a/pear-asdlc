@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // Document is one artifact file of a task.
@@ -36,7 +37,7 @@ func (d *Document) Fields() []Field {
 	if d.fields == nil {
 		return nil
 	}
-	return append([]Field(nil), d.fields.fm.Order...)
+	return slices.Clone(d.fields.fm.Order)
 }
 
 // Sections returns the sections of the document in file order.
@@ -83,10 +84,7 @@ func ReadDocuments(dir string) (Documents, error) {
 		doc.fields = f
 		docs[phase] = doc
 	}
-	if len(errs) > 0 {
-		return docs, errors.Join(errs...)
-	}
-	return docs, nil
+	return docs, errors.Join(errs...)
 }
 
 // Text returns the text of a section and why pear cannot read the section.

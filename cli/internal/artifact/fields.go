@@ -60,19 +60,17 @@ func (f *fields) text(name string, required bool) (string, bool) {
 	return v, true
 }
 
-// enumValue returns the value of a field when it is one of the allowed values.
-func enumValue[T ~string](f *fields, name string, allowed []T) (T, bool) {
+// oneOf returns the value of a field when it is one of the allowed values.
+func (f *fields) oneOf[T ~string](name string, allowed ...T) T {
 	v, ok := f.text(name, true)
 	if !ok {
-		var zero T
-		return zero, false
+		return ""
 	}
-	if slices.Contains(allowed, T(v)) {
-		return T(v), true
+	if !slices.Contains(allowed, T(v)) {
+		f.errf("field %q: unknown value %q, want %s", name, v, joinOptions(allowed))
+		return ""
 	}
-	var zero T
-	f.errf("field %q: unknown value %q, want %s", name, v, joinOptions(allowed))
-	return zero, false
+	return T(v)
 }
 
 // integer returns the value of a numeric field that is at least min.

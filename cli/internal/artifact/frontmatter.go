@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -33,17 +34,8 @@ type Frontmatter struct {
 // YAML, and when a key appears twice.
 func NewFrontmatter(data []byte) (*Frontmatter, error) {
 	lines := strings.Split(string(data), "\n")
-	if strings.TrimSuffix(lines[0], "\r") != frontmatterDelimiter {
-		return nil, errors.New(`no frontmatter between two "---" lines`)
-	}
-	closeAt := -1
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSuffix(lines[i], "\r") == frontmatterDelimiter {
-			closeAt = i
-			break
-		}
-	}
-	if closeAt < 0 {
+	closeAt, ok := frontmatterEnd(lines)
+	if !ok {
 		return nil, errors.New(`no frontmatter between two "---" lines`)
 	}
 	block := strings.Join(lines[1:closeAt], "\n")
@@ -77,6 +69,18 @@ func NewFrontmatter(data []byte) (*Frontmatter, error) {
 		f.Lines[key.Value] = key.Line
 	}
 	return f, nil
+}
+
+// frontmatterEnd returns the index of the closing "---" line of the frontmatter.
+func frontmatterEnd(lines []string) (int, bool) {
+	isDelimiter := func(line string) bool {
+		return strings.TrimSuffix(line, "\r") == frontmatterDelimiter
+	}
+	if !isDelimiter(lines[0]) {
+		return 0, false
+	}
+	i := slices.IndexFunc(lines[1:], isDelimiter)
+	return i + 1, i >= 0
 }
 
 // nodeValue returns the text of one frontmatter value node.
@@ -114,14 +118,10 @@ func (f *Frontmatter) Value(name string) string {
 // Without returns the file with the named top-level fields and their
 // continuation lines removed. The body and the opening delimiter stay.
 func (f *Frontmatter) Without(names ...string) []byte {
-	drop := make(map[string]bool, len(names))
-	for _, name := range names {
-		drop[name] = true
-	}
 	kept := []string{f.raw[0]}
 	for i := 1; i < f.close; i++ {
 		key, _, ok := strings.Cut(f.raw[i], ":")
-		if ok && drop[key] {
+		if ok && slices.Contains(names, key) {
 			for i+1 < f.close && continuationLine(f.raw[i+1]) {
 				i++
 			}
@@ -155,7 +155,7 @@ func fieldText(update Field) (string, error) {
 // Every other line stays the same. When insertMissing is true, a missing field
 // is added just before the closing delimiter; when it is false, Update fails.
 func (f *Frontmatter) Update(updates []Field, insertMissing bool) ([]byte, error) {
-	lines := append([]string(nil), f.raw...)
+	lines := slices.Clone(f.raw)
 	closeAt := f.close
 	for _, update := range updates {
 		line := update.Name + ":"
@@ -173,7 +173,7 @@ func (f *Frontmatter) Update(updates []Field, insertMissing bool) ([]byte, error
 		if !insertMissing {
 			return nil, fmt.Errorf("field %q: missing field", update.Name)
 		}
-		lines = append(lines[:closeAt], append([]string{line}, lines[closeAt:]...)...)
+		lines = slices.Insert(lines, closeAt, line)
 		closeAt++
 	}
 	return []byte(strings.Join(lines, "\n")), nil

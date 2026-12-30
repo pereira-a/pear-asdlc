@@ -9,50 +9,23 @@ import (
 // Load reads and validates the artifacts in a task folder.
 // It uses the folder name as the task ID and returns an empty Task on a problem.
 func Load(dir string) (Task, error) {
-	taskID := filepath.Base(filepath.Clean(dir))
 	docs, readErr := ReadDocuments(dir)
-	task := Task{ID: taskID, Documents: docs}
-	var errs []error
-	if readErr != nil {
-		errs = append(errs, readErr)
+	ingest, ingestErr := parseDocument(docs[PhaseIngest], parseIngest)
+	research, researchErr := parseDocument(docs[PhaseResearch], parseResearch)
+	plan, planErr := parseDocument(docs[PhasePlan], parsePlan)
+	implement, implementErr := parseDocument(docs[PhaseImplement], parseImplement)
+	verify, verifyErr := parseDocument(docs[PhaseVerify], parseVerify)
+	pr, prErr := parseDocument(docs[PhasePR], parsePR)
+	if err := errors.Join(readErr, ingestErr, researchErr, planErr, implementErr, verifyErr, prErr); err != nil {
+		return Task{}, err
 	}
-
-	if v, err := parseDocument(docs[PhaseIngest], parseIngest); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Ingest = v
+	task := Task{
+		ID: filepath.Base(filepath.Clean(dir)), Documents: docs,
+		Ingest: ingest, Research: research, Plan: plan,
+		Implement: implement, Verify: verify, PR: pr,
 	}
-	if v, err := parseDocument(docs[PhaseResearch], parseResearch); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Research = v
-	}
-	if v, err := parseDocument(docs[PhasePlan], parsePlan); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Plan = v
-	}
-	if v, err := parseDocument(docs[PhaseImplement], parseImplement); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Implement = v
-	}
-	if v, err := parseDocument(docs[PhaseVerify], parseVerify); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Verify = v
-	}
-	if v, err := parseDocument(docs[PhasePR], parsePR); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.PR = v
-	}
-
-	if len(errs) > 0 {
-		return Task{}, errors.Join(errs...)
-	}
-	if errs := compareVersions(&task); len(errs) > 0 {
-		return Task{}, errors.Join(errs...)
+	if err := errors.Join(compareVersions(&task)...); err != nil {
+		return Task{}, err
 	}
 	return task, nil
 }

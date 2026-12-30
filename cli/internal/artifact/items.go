@@ -1,7 +1,9 @@
 package artifact
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -63,6 +65,12 @@ func (i Item) Resolved() bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(remark)), "resolved")
 }
 
+// open reports whether a question still needs an answer.
+func (i Item) open() bool { return !i.Resolved() }
+
+// blocks reports whether an open question blocks the phase.
+func (i Item) blocks() bool { return i.open() && i.Blocking() == BlockingYes }
+
 // ItemSection is the items of one contract section.
 type ItemSection struct {
 	File    string
@@ -74,150 +82,91 @@ type ItemSection struct {
 
 // Items reads the contract items of a section.
 func (d *Document) Items(heading string) ItemSection {
-	file := d.file
-	section := ItemSection{File: file, Heading: heading}
-	if !d.exists {
-		section.Problem = fmt.Errorf("%s does not exist", file)
-		return section
-	}
+	section := ItemSection{File: d.file, Heading: heading}
 	text, err := d.Text(heading)
 	if err != nil {
 		section.Problem = err
 		return section
 	}
-	if isNoneText(text) {
-		return section
-	}
-	if heading == "Phases and steps" {
-		return d.itemsPhases(text, section)
-	}
 	rule, ok := sectionRuleFor(d.phase, heading)
-	if !ok {
+	if !ok || isNoneText(text) {
 		return section
 	}
-	blocks := markdown.Blocks(text)
+	read := tableItems
+	if heading == "Phases and steps" {
+		read = phaseItems
+	}
+	section.Items, err = read(markdown.Blocks(text), rule)
+	if err != nil {
+		section.Problem = fmt.Errorf("%s: section %q: %w", d.file, heading, err)
+		section.Raw = text
+	}
+	return section
+}
+
+// tableItems reads the rows of the contract tables of a section.
+func tableItems(blocks []markdown.Block, rule sectionRule) ([]Item, error) {
+	var items []Item
 	found := false
 	for _, block := range blocks {
 		if block.Kind != markdown.KindTable || !hasColumns(block.Columns, rule.columns) {
 			continue
 		}
 		found = true
-		items, itemProblem := parseItemTable(block, rule, file, heading)
-		if itemProblem != nil {
-			section.Problem = itemProblem
-			section.Raw = text
-			return section
+		rows, err := parseItemTable(block, rule)
+		if err != nil {
+			return nil, err
 		}
-		section.Items = append(section.Items, items...)
+		items = append(items, rows...)
 	}
 	if !found {
-		section.Problem = fmt.Errorf(`%s: section %q: no table with the columns %s`,
-			file, heading, strings.Join(rule.columns, ", "))
-		section.Raw = text
+		return nil, fmt.Errorf("no table with the columns %s", strings.Join(rule.columns, ", "))
 	}
-	return section
+	return items, nil
 }
 
-// itemsPhases reads the phases and their step tables.
-func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
-	rule, _ := sectionRuleFor(d.phase, "Phases and steps")
-	blocks := markdown.Blocks(text)
+// phaseItems reads the phases and their step tables.
+func phaseItems(blocks []markdown.Block, rule sectionRule) ([]Item, error) {
 	var phases []Item
 	var hasTable []bool
-	current := -1
 	for _, block := range blocks {
-		if block.Kind == markdown.KindHeading && block.Level == 3 {
+		last := len(phases) - 1
+		switch {
+		case block.Kind == markdown.KindHeading && block.Level == 3:
 			id, remark, goal, ok := parsePhaseHeading(block.Text)
 			if !ok {
-				section.Problem = fmt.Errorf(`%s: section %q: heading %q, want "P-<number>: <goal>"`,
-					section.File, section.Heading, block.Text)
-				section.Raw = text
-				return section
+				return nil, fmt.Errorf(`heading %q, want "P-<number>: <goal>"`, block.Text)
 			}
-			phases = append(phases, Item{
-				ID: id, Remark: remark, Fields: map[string]string{ColumnGoal: goal},
-			})
+			phases = append(phases, Item{ID: id, Remark: remark, Fields: map[string]string{ColumnGoal: goal}})
 			hasTable = append(hasTable, false)
-			current = len(phases) - 1
-			continue
-		}
-		if block.Kind == markdown.KindTable && current >= 0 && hasColumns(block.Columns, rule.columns) {
-			items, problem := parseItemTable(block, rule, section.File, section.Heading)
-			if problem != nil {
-				section.Problem = problem
-				section.Raw = text
-				return section
+		case block.Kind == markdown.KindTable && last >= 0 && hasColumns(block.Columns, rule.columns):
+			steps, err := parseItemTable(block, rule)
+			if err != nil {
+				return nil, err
 			}
-			phases[current].Items = append(phases[current].Items, items...)
-			hasTable[current] = true
+			phases[last].Items = append(phases[last].Items, steps...)
+			hasTable[last] = true
 		}
 	}
 	if len(phases) == 0 {
-		section.Problem = fmt.Errorf(`%s: section %q: no heading, want "### P-<number>: <goal>"`,
-			section.File, section.Heading)
-		section.Raw = text
-		return section
+		return nil, errors.New(`no heading, want "### P-<number>: <goal>"`)
 	}
-	for i, phase := range phases {
-		if !hasTable[i] {
-			section.Problem = fmt.Errorf(`%s: section %q: %s has no table with the columns %s`,
-				section.File, section.Heading, phase.ID, strings.Join(rule.columns, ", "))
-			section.Raw = text
-			return section
-		}
+	if i := slices.Index(hasTable, false); i >= 0 {
+		return nil, fmt.Errorf("%s has no table with the columns %s", phases[i].ID, strings.Join(rule.columns, ", "))
 	}
-	section.Items = phases
-	return section
+	return phases, nil
 }
+
+// phaseHeading is "P-<number>: <goal>" or "P-<number> (v<n>): <goal>".
+var phaseHeading = regexp.MustCompile(`^(P-[0-9]+)(?: \((v[0-9]+)\))?: (.+)$`)
 
 // parsePhaseHeading returns the ID, remark and goal of a phase heading.
 func parsePhaseHeading(text string) (id, remark, goal string, ok bool) {
-	if !strings.HasPrefix(text, "P-") {
+	m := phaseHeading.FindStringSubmatch(text)
+	if m == nil || strings.TrimSpace(m[3]) == "" {
 		return "", "", "", false
 	}
-	rest := text[2:]
-	j := 0
-	for j < len(rest) && rest[j] >= '0' && rest[j] <= '9' {
-		j++
-	}
-	if j == 0 {
-		return "", "", "", false
-	}
-	id = "P-" + rest[:j]
-	rest = rest[j:]
-	if strings.HasPrefix(rest, " (v") {
-		var valid bool
-		remark, goal, valid = parsePhaseVersion(rest)
-		if !valid {
-			return "", "", "", false
-		}
-	} else if strings.HasPrefix(rest, ": ") {
-		goal = strings.TrimSpace(rest[2:])
-	} else {
-		return "", "", "", false
-	}
-	if goal == "" {
-		return "", "", "", false
-	}
-	return id, remark, goal, true
-}
-
-// parsePhaseVersion returns the remark and goal of rest when it starts with a version.
-func parsePhaseVersion(rest string) (remark, goal string, ok bool) {
-	end := strings.Index(rest, "): ")
-	if end < 0 {
-		return "", "", false
-	}
-	inside := rest[2:end]
-	if len(inside) < 2 || inside[0] != 'v' {
-		return "", "", false
-	}
-	for k := 1; k < len(inside); k++ {
-		if inside[k] < '0' || inside[k] > '9' {
-			return "", "", false
-		}
-	}
-	return inside, strings.TrimSpace(rest[end+3:]), true
+	return m[1], m[2], strings.TrimSpace(m[3]), true
 }
 
 // isNoneText reports whether a section has no text or a none marker.
@@ -237,14 +186,14 @@ func hasColumns(header, columns []string) bool {
 }
 
 // parseItemTable reads the rows of one contract table.
-func parseItemTable(block markdown.Block, c sectionRule, file, heading string) ([]Item, error) {
+func parseItemTable(block markdown.Block, c sectionRule) ([]Item, error) {
 	index := columnIndex(block.Columns, c.columns)
 	var items []Item
 	for _, row := range block.Rows {
 		if skipRow(row) {
 			continue
 		}
-		item, err := parseItemRow(row, block.Columns, c, index, file, heading)
+		item, err := parseItemRow(row, block.Columns, c, index)
 		if err != nil {
 			return nil, err
 		}
@@ -257,33 +206,28 @@ func parseItemTable(block markdown.Block, c sectionRule, file, heading string) (
 func columnIndex(header, columns []string) map[string]int {
 	index := make(map[string]int, len(columns))
 	for _, column := range columns {
-		for i, name := range header {
-			if name == column {
-				index[column] = i
-				break
-			}
-		}
+		index[column] = slices.Index(header, column)
 	}
 	return index
 }
 
 // skipRow reports whether a table row is empty or a none marker.
 func skipRow(row []string) bool {
-	if allEmpty(row) {
+	if strings.TrimSpace(strings.Join(row, "")) == "" {
 		return true
 	}
-	return len(row) > 0 && strings.EqualFold(strings.TrimSpace(row[0]), "none")
+	return strings.EqualFold(strings.TrimSpace(row[0]), "none")
 }
 
 // parseItemRow reads one row into an item and checks its values.
-func parseItemRow(row, header []string, c sectionRule, index map[string]int, file, heading string) (Item, error) {
+func parseItemRow(row, header []string, c sectionRule, index map[string]int) (Item, error) {
 	label := ""
 	if len(row) > 0 {
 		label = strings.TrimSpace(markdown.Plain(row[0]))
 	}
 	if len(row) != len(header) {
-		return Item{}, fmt.Errorf(`%s: section %q: row %q has %d cells, want %d`,
-			file, heading, label, len(row), len(header))
+		return Item{}, fmt.Errorf(`row %q has %d cells, want %d`,
+			label, len(row), len(header))
 	}
 	item := Item{Fields: map[string]string{}}
 	firstRaw := row[index[c.columns[0]]]
@@ -291,14 +235,14 @@ func parseItemRow(row, header []string, c sectionRule, index map[string]int, fil
 	for _, column := range c.columns[1:] {
 		item.Fields[column] = strings.TrimSpace(row[index[column]])
 	}
-	if err := checkItemValues(item, firstRaw, c, file, heading); err != nil {
+	if err := checkItemValues(item, firstRaw, c); err != nil {
 		return Item{}, err
 	}
 	return item, nil
 }
 
 // checkItemValues checks the allowed values of one item.
-func checkItemValues(item Item, firstRaw string, c sectionRule, file, heading string) error {
+func checkItemValues(item Item, firstRaw string, c sectionRule) error {
 	for _, column := range c.columns {
 		allowed, ok := c.values[column]
 		if !ok {
@@ -310,48 +254,33 @@ func checkItemValues(item Item, firstRaw string, c sectionRule, file, heading st
 		}
 		value, _ := splitValue(raw)
 		if !slices.Contains(allowed, value) {
-			return fmt.Errorf(`%s: section %q: row %q: column %q: unknown value %q, want %s`,
-				file, heading, item.ID, column, value, joinOptions(allowed))
+			return fmt.Errorf(`row %q: column %q: unknown value %q, want %s`,
+				item.ID, column, value, joinOptions(allowed))
 		}
 	}
 	return nil
 }
 
-// allEmpty reports whether every cell is empty.
-func allEmpty(cells []string) bool {
-	for _, cell := range cells {
-		if strings.TrimSpace(cell) != "" {
-			return false
-		}
-	}
-	return true
-}
-
 // splitFirstCell returns the ID and the remark of a first cell.
 func splitFirstCell(raw string) (id, remark string) {
 	plain := strings.TrimSpace(markdown.Plain(raw))
-	idx := strings.Index(plain, " (")
-	if idx > 0 && strings.HasSuffix(plain, ")") {
-		return strings.TrimSpace(plain[:idx]), strings.TrimSpace(plain[idx+2 : len(plain)-1])
+	id, rest, _ := strings.Cut(plain, " (")
+	if remark, ok := strings.CutSuffix(rest, ")"); ok && id != "" {
+		return strings.TrimSpace(id), strings.TrimSpace(remark)
 	}
 	return plain, ""
 }
 
+// remarkStart is the text between a value and its remark.
+var remarkStart = regexp.MustCompile(`[,:]| \(`)
+
 // splitValue returns the value and the remark of a cell.
 func splitValue(raw string) (value, remark string) {
 	plain := markdown.Plain(raw)
-	idx := -1
-	for _, sep := range []string{",", ":", " ("} {
-		if at := strings.Index(plain, sep); at >= 0 && (idx < 0 || at < idx) {
-			idx = at
-		}
+	if at := remarkStart.FindStringIndex(plain); at != nil {
+		remark = strings.TrimLeft(strings.TrimSpace(plain[at[0]:]), ",:")
+		remark = strings.TrimSpace(strings.Trim(strings.TrimSpace(remark), "()[]"))
+		plain = plain[:at[0]]
 	}
-	if idx < 0 {
-		return strings.ToLower(strings.TrimSpace(plain)), ""
-	}
-	value = strings.ToLower(strings.TrimSpace(plain[:idx]))
-	remark = strings.TrimSpace(plain[idx:])
-	remark = strings.TrimSpace(strings.TrimLeft(remark, ",:"))
-	remark = strings.Trim(remark, "()[]")
-	return strings.TrimSpace(value), strings.TrimSpace(remark)
+	return strings.ToLower(strings.TrimSpace(plain)), remark
 }

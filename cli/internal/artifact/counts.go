@@ -30,13 +30,18 @@ func (d *Document) CheckCounts(s ItemSection) []error {
 	return problems
 }
 
-// countItems counts the items that match the predicate.
-func countItems(items []Item, match func(Item) bool) int {
-	total := 0
-	for _, item := range items {
-		if match(item) {
-			total++
+// countOf returns a function that counts the items that match.
+func countOf(match func(Item) bool) func([]Item) int {
+	return func(items []Item) int {
+		total := 0
+		for _, item := range items {
+			if match(item) {
+				total++
+			}
 		}
+		return total
 	}
-	return total
 }
+
+// countAll counts all items.
+func countAll(items []Item) int { return len(items) }
