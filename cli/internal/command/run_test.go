@@ -768,8 +768,8 @@ func (f *fakePi) args(session int) []string {
 	return parts
 }
 
-func ingestDone(taskID string, version int) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: %d\nstatus: complete\ngate: pass\nblocking_questions: 0\n---\n", taskID, version)
+func ingestDone(_ string, version int) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: %d\nstatus: complete\ngate: pass\nblocking_questions: 0\n---\n", runTaskID, version)
 }
 
 // withSource adds a source line after the phase line of ingest contents.
@@ -781,32 +781,32 @@ func ingestDraft(taskID string) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: 1\nstatus: draft\n---\n", taskID)
 }
 
-func ingestBlocked(taskID string) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: 1\nstatus: complete\ngate: block\nblocking_questions: 2\n---\n", taskID)
+func ingestBlocked(_ string) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: 1\nstatus: complete\ngate: block\nblocking_questions: 2\n---\n", runTaskID)
 }
 
-func researchDone(taskID string, version int) string {
+func researchDone(_ string, version int) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: research\nversion: %d\nbased_on_ingest_version: %d\nstatus: complete\ngate: pass\nblocking_questions: 0\ncontradicted_assumptions: 0\n---\n",
-		taskID, version, version)
+		runTaskID, version, version)
 }
 
-func planPending(taskID string, version, basedOn int) string {
+func planPending(_ string, version, basedOn int) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: plan\nversion: %d\nbased_on_ingest_version: %d\nbased_on_research_version: %d\nstatus: complete\nreview: pending\ndecisions_for_review: 0\n---\n\n## Summary\n\nThe plan summary.\n\n## Approach\n\nThe plan approach.\n",
-		taskID, version, basedOn, basedOn)
+		runTaskID, version, basedOn, basedOn)
 }
 
-func planApproved(taskID string, version, basedOn int) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: plan\nversion: %d\nbased_on_ingest_version: %d\nbased_on_research_version: %d\nstatus: complete\nreview: approved\ndecisions_for_review: 0\n---\n\n## Summary\n\nThe plan summary.\n\n## Approach\n\nThe plan approach.\n",
-		taskID, version, basedOn, basedOn)
+func planApproved(_ string, version, _ int) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: plan\nversion: %d\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: approved\ndecisions_for_review: 0\n---\n\n## Summary\n\nThe plan summary.\n\n## Approach\n\nThe plan approach.\n",
+		runTaskID, version)
 }
 
-func implementComplete(taskID string, version, basedOnPlan int) string {
-	return implementCompleteBase(taskID, version, basedOnPlan, "a1b2c3d")
+func implementComplete(_ string, version, _ int) string {
+	return implementCompleteBase(runTaskID, version, 1, "a1b2c3d")
 }
 
-func implementCompleteBase(taskID string, version, basedOnPlan int, base string) string {
+func implementCompleteBase(_ string, version, basedOnPlan int, base string) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: %d\nbased_on_plan_version: %d\nstatus: complete\ngate: pass\nbranch: feat/task-one\nbase_commit: %s\ncommits: []\nsteps_total: 1\nsteps_done: 1\ndeviations: 0\n---\n",
-		taskID, version, basedOnPlan, base)
+		runTaskID, version, basedOnPlan, base)
 }
 
 func implementInProgress(taskID string) string {
@@ -824,14 +824,14 @@ func verifyGo(taskID string, version int) string {
 		taskID, version)
 }
 
-func verifySkipped(taskID string, version, basedOnPlan, basedOnImplement int) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: %d\nbased_on_implement_version: %d\nstatus: complete\nverdict: SKIPPED\nskipped_by: user\n---\n",
-		taskID, version, basedOnPlan, basedOnImplement)
+func verifySkipped(_ string, version, basedOnPlan, _ int) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: %d\nbased_on_implement_version: 1\nstatus: complete\nverdict: SKIPPED\nskipped_by: user\n---\n",
+		runTaskID, version, basedOnPlan)
 }
 
-func verifyNoGo(taskID string, version, noGoCount, blockers int, returnsTo string) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: 1\nbased_on_implement_version: %d\nstatus: complete\nverdict: NO_GO\nreturns_to: %s\nblockers: %d\nno_go_count: %d\n---\n\n## Findings\n\n| ID | Severity | Finding | Evidence | Returns to |\n|----|----------|---------|----------|------------|\n| V-1 | blocker | fix the retry | test log | %s |\n",
-		taskID, version, version, returnsTo, blockers, noGoCount, returnsTo)
+func verifyNoGo(_ string, version, noGoCount, blockers int, returnsTo string) string {
+	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: 1\nbased_on_implement_version: %d\nstatus: complete\nverdict: NO_GO\nreturns_to: %s\nblockers: %d\nno_go_count: %d\n---\n\n## Findings\n\n| ID | Severity | Finding | Evidence | Returns to |\n|----|----------|----------|----------|------------|\n| V-1 | blocker | fix the retry | test log | %s |\n",
+		runTaskID, version, version, returnsTo, blockers, noGoCount, returnsTo)
 }
 
 func prFailed(taskID string) string {

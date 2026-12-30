@@ -332,9 +332,10 @@ func editTaskFile(t *testing.T, root, name, old, new string) {
 	require.NoError(t, os.WriteFile(path, []byte(updated), 0o644))
 }
 
-func writeCommandEditor(t *testing.T, name string, code int) (bin, logPath string) {
+func writeCommandEditor(t *testing.T, _ string, code int) (bin, logPath string) {
 	t.Helper()
 
+	const name = "nvim"
 	bin = t.TempDir()
 	logPath = filepath.Join(t.TempDir(), name+".log")
 	script := fmt.Sprintf("#!/bin/sh\n{\n  printf '%%s\\n' %q\n  for arg in \"$@\"; do printf '%%s\\n' \"$arg\"; done\n} > %q\nexit %d\n",

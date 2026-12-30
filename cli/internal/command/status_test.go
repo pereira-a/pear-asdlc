@@ -40,7 +40,7 @@ func TestStatusPrintsPhasesNextActionAndReason(t *testing.T) {
 }
 
 func TestStatusShowsPRState(t *testing.T) {
-	writePrepared := func(t *testing.T, root, commit, state, failure string) string {
+	writePrepared := func(t *testing.T, root, commit, _ string, failure string) string {
 		t.Helper()
 		dir := filepath.Join(root, ".agents", "work", "finished-task")
 		content := "---\n" +
