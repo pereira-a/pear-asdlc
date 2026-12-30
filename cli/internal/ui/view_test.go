@@ -343,7 +343,7 @@ func TestViewAlignsLongItem(t *testing.T) {
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 20, 24, nil })
 		require.NoError(t, p.View(view))
 		plain := ansi.Strip(out.String())
-		for _, line := range strings.Split(plain, "\n") {
+		for line := range strings.SplitSeq(plain, "\n") {
 			assert.LessOrEqual(t, ansi.StringWidth(line), 20, line)
 		}
 		assert.Equal(t, 80, strings.Count(plain, "alpha"))
@@ -369,7 +369,7 @@ func TestViewShowsNoMarkdownTable(t *testing.T) {
 				require.NoError(t, p.View(view))
 				hasRaw := viewHasRaw(view)
 				rawFound := false
-				for _, line := range strings.Split(out.String(), "\n") {
+				for line := range strings.SplitSeq(out.String(), "\n") {
 					content := lineContent(line)
 					if !strings.HasPrefix(content, "|") {
 						continue
