@@ -81,6 +81,23 @@ func TestActionChoices(t *testing.T) {
 			},
 		},
 		{
+			name:   "pr review gate",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Gate: pipeline.GatePRReview, Phase: artifact.PhasePR},
+			want: []pipeline.Choice{
+				{Kind: pipeline.ChoiceApprove, Phase: artifact.PhasePR},
+				{Kind: pipeline.ChoiceFeedback, Phase: artifact.PhasePR},
+			},
+		},
+		{
+			name:   "open failed gate",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Gate: pipeline.GateOpenFailed, Phase: artifact.PhasePR},
+			want: []pipeline.Choice{
+				{Kind: pipeline.ChoiceOpen, Phase: artifact.PhasePR},
+				{Kind: pipeline.ChoiceFeedback, Phase: artifact.PhasePR},
+				{Kind: pipeline.ChoiceFeedback, Phase: artifact.PhaseImplement},
+			},
+		},
+		{
 			name:   "run action",
 			action: pipeline.Action{Kind: pipeline.ActionRun, Phase: artifact.PhasePlan},
 			want:   nil,

@@ -188,11 +188,42 @@ func Evaluate(task artifact.Task, branchTip string) Status {
 			Reason: fmt.Sprintf("pr.md is based on verify version %d, but verify.md is at version %d",
 				task.PR.BasedOnVerify, task.Verify.Version),
 		})
-	} else if task.PR.Status == artifact.StatusFailed {
+	} else if task.PR.Status == artifact.StatusComplete {
+		record(artifact.PhasePR, task.PR.Version, StateDone, Action{})
+	} else if task.PR.Status == artifact.StatusFailed && task.PR.HeadCommit == "" {
 		record(artifact.PhasePR, task.PR.Version, StateFailed, Action{
 			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GatePRFailed,
 			Summary: "read pr.md, correct the problem, then run pear-pr",
 			Reason:  "pr.md has status failed",
+		})
+	} else if task.PR.HeadCommit != branchTip {
+		reason := fmt.Sprintf("the branch %s does not exist", task.PR.Head)
+		if branchTip != "" {
+			reason = fmt.Sprintf("the branch %s is at %s, but pr.md is for %s",
+				task.PR.Head, firstSeven(branchTip), firstSeven(task.PR.HeadCommit))
+		}
+		record(artifact.PhasePR, task.PR.Version, StateOutOfDate, Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateFinalReview,
+			Summary: "review the change, then prepare the pull request again",
+			Reason:  reason,
+		})
+	} else if !task.PR.Approved() {
+		record(artifact.PhasePR, task.PR.Version, StateNeedsReview, Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GatePRReview,
+			Summary: "review the pull request, then approve it or give feedback with pear-pr",
+			Reason:  fmt.Sprintf("pr.md version %d is prepared and waits for your approval", task.PR.Version),
+		})
+	} else if task.PR.Status == artifact.StatusFailed {
+		record(artifact.PhasePR, task.PR.Version, StateFailed, Action{
+			Kind: ActionAsk, Phase: artifact.PhasePR, Gate: GateOpenFailed,
+			Summary: "read the failure, then try again or give feedback",
+			Reason:  fmt.Sprintf("the pull request is not open: %s", task.PR.Failure),
+		})
+	} else if task.PR.Status == artifact.StatusPrepared {
+		record(artifact.PhasePR, task.PR.Version, StateApproved, Action{
+			Kind: ActionOpen, Phase: artifact.PhasePR,
+			Summary: "run pear-pr to push the branch and open the pull request",
+			Reason:  fmt.Sprintf("you approved pr.md version %d, but the pull request is not open", task.PR.Version),
 		})
 	} else {
 		record(artifact.PhasePR, task.PR.Version, StateDone, Action{})
@@ -236,7 +267,7 @@ func recordVerify(task artifact.Task, branchTip string, record func(artifact.Pha
 			Reason:  fmt.Sprintf("verify gave NO_GO with %d blockers", v.Blockers),
 		})
 	case artifact.VerdictGo:
-		if prCurrent(task) {
+		if prCurrent(task, branchTip) {
 			record(artifact.PhaseVerify, v.Version, StateDone, Action{})
 			return
 		}
@@ -296,10 +327,15 @@ func outOfDateReason(phaseFile string, inputs []inputRef) (string, bool) {
 	return "", false
 }
 
-// prCurrent reports whether pr.md is complete for the current verify version.
-func prCurrent(task artifact.Task) bool {
-	return task.PR != nil && task.PR.Status == artifact.StatusComplete &&
-		task.Verify != nil && task.PR.BasedOnVerify == task.Verify.Version
+// prCurrent reports whether pr.md is current for the verify version and branch.
+func prCurrent(task artifact.Task, branchTip string) bool {
+	if task.PR == nil || task.Verify == nil || task.PR.BasedOnVerify != task.Verify.Version {
+		return false
+	}
+	if task.PR.Status == artifact.StatusComplete {
+		return true
+	}
+	return task.PR.HeadCommit != "" && task.PR.HeadCommit == branchTip
 }
 
 // isOpen reports whether a status is a work in progress.

@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 )
 
 const wantFinishedStatus = `Task: finished-task
@@ -35,6 +37,108 @@ func TestStatusPrintsPhasesNextActionAndReason(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, stderr)
 	assert.Equal(t, wantFinishedStatus, stdout)
+}
+
+func TestStatusShowsPRState(t *testing.T) {
+	writePrepared := func(t *testing.T, root, commit, state, failure string) string {
+		t.Helper()
+		dir := filepath.Join(root, ".agents", "work", "finished-task")
+		content := "---\n" +
+			"task_id: finished-task\n" +
+			"phase: pr\n" +
+			"version: 1\n" +
+			"based_on_verify_version: 1\n" +
+			"status: prepared\n" +
+			"review: pending\n" +
+			"approval:\n" +
+			"head_commit: " + commit + "\n" +
+			"base: main\n" +
+			"head: feat/finished-task\n" +
+			"state: draft\n" +
+			"labels: []\n" +
+			"reviewers: []\n" +
+			"pr_url:\n" +
+			"pr_number:\n" +
+			"failure: " + failure + "\n" +
+			"---\n\n" +
+			"# PR: Test\n\n" +
+			"## Needs attention\n\nNone.\n\n" +
+			"## Title\n\n`feat: finished task (finished-task)`\n\n" +
+			"## Description\n\nThe description.\n"
+		writeArtifact(t, filepath.Join(dir, "pr.md"), content)
+		return dir
+	}
+
+	t.Run("old finished pr", func(t *testing.T) {
+		src, err := filepath.Abs(filepath.Join("..", "artifact", "testdata", "finished-task", "pr.md"))
+		require.NoError(t, err)
+		root, _ := setupTaskRepo(t)
+		data, err := os.ReadFile(src)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(
+			filepath.Join(root, ".agents", "work", "finished-task", "pr.md"), data, 0o644))
+
+		stdout, stderr, err := run(t, "status", "finished-task")
+
+		require.NoError(t, err)
+		assert.Empty(t, stderr)
+		assert.Contains(t, stdout, "pr         1        done")
+		assert.Contains(t, stdout, "Next:   nothing, the task is done")
+		assert.Contains(t, stdout, "Reason: the pull request is open: https://github.com/owner/repo/pull/42")
+	})
+
+	t.Run("waits for approval", func(t *testing.T) {
+		root, commit := setupTaskRepo(t)
+		writePrepared(t, root, commit, "prepared", "")
+
+		stdout, stderr, err := run(t, "status", "finished-task")
+
+		require.NoError(t, err)
+		assert.Empty(t, stderr)
+		assert.Contains(t, stdout, "pr         1        needs review")
+		assert.Contains(t, stdout, "Next:   needs you: review the pull request, then approve it or give feedback with pear-pr")
+		assert.Contains(t, stdout, "Reason: pr.md version 1 is prepared and waits for your approval")
+	})
+
+	t.Run("approved", func(t *testing.T) {
+		root, commit := setupTaskRepo(t)
+		dir := writePrepared(t, root, commit, "prepared", "")
+		task, err := artifact.Load(dir)
+		require.NoError(t, err)
+		require.NotNil(t, task.PR)
+		require.NoError(t, artifact.ApprovePR(dir, task.PR.Digest))
+
+		stdout, stderr, err := run(t, "status", "finished-task")
+
+		require.NoError(t, err)
+		assert.Empty(t, stderr)
+		assert.Contains(t, stdout, "pr         1        approved")
+		assert.Contains(t, stdout, "Next:   run pear-pr to push the branch and open the pull request")
+		assert.Contains(t, stdout, "Reason: you approved pr.md version 1, but the pull request is not open")
+	})
+
+	t.Run("failed", func(t *testing.T) {
+		root, commit := setupTaskRepo(t)
+		dir := writePrepared(t, root, commit, "prepared", "")
+		task, err := artifact.Load(dir)
+		require.NoError(t, err)
+		require.NotNil(t, task.PR)
+		require.NoError(t, artifact.ApprovePR(dir, task.PR.Digest))
+		path := filepath.Join(dir, "pr.md")
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		updated := strings.Replace(string(data), "status: prepared", "status: failed", 1)
+		updated = strings.Replace(updated, `failure: ""`, `failure: "the push failed"`, 1)
+		require.NoError(t, os.WriteFile(path, []byte(updated), 0o644))
+
+		stdout, stderr, err := run(t, "status", "finished-task")
+
+		require.NoError(t, err)
+		assert.Empty(t, stderr)
+		assert.Contains(t, stdout, "pr         1        failed")
+		assert.Contains(t, stdout, "Next:   needs you: read the failure, then try again or give feedback")
+		assert.Contains(t, stdout, "Reason: the pull request is not open: the push failed")
+	})
 }
 
 func TestStatusReportsCommitsAfterVerification(t *testing.T) {

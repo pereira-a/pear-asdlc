@@ -15,6 +15,8 @@ const (
 	GateBranchMissing GateKind = "branch missing"
 	GateFinalReview   GateKind = "final review"
 	GatePRFailed      GateKind = "pr failed"
+	GatePRReview      GateKind = "pr review"
+	GateOpenFailed    GateKind = "open failed"
 )
 
 // ChoiceKind names what a choice of a gate does.
@@ -27,6 +29,7 @@ const (
 	ChoiceVerify   ChoiceKind = "verify"
 	ChoiceSkip     ChoiceKind = "skip"
 	ChoicePR       ChoiceKind = "pr"
+	ChoiceOpen     ChoiceKind = "open"
 )
 
 // Choice is one choice at a gate.
@@ -71,6 +74,17 @@ func (a Action) Choices() []Choice {
 	case GatePRFailed:
 		return []Choice{
 			{Kind: ChoicePR, Phase: artifact.PhasePR},
+			{Kind: ChoiceFeedback, Phase: artifact.PhaseImplement},
+		}
+	case GatePRReview:
+		return []Choice{
+			{Kind: ChoiceApprove, Phase: artifact.PhasePR},
+			{Kind: ChoiceFeedback, Phase: artifact.PhasePR},
+		}
+	case GateOpenFailed:
+		return []Choice{
+			{Kind: ChoiceOpen, Phase: artifact.PhasePR},
+			{Kind: ChoiceFeedback, Phase: artifact.PhasePR},
 			{Kind: ChoiceFeedback, Phase: artifact.PhaseImplement},
 		}
 	default:
