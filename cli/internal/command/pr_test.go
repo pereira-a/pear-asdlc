@@ -213,7 +213,8 @@ func TestRunOpensApprovedPR(t *testing.T) {
 		"The user approved pr.md in pear. Push the branch and open the pull request with exactly the content of pr.md.\n" +
 		"The approved commit is " + tip + ". If the branch is at a different commit, push nothing and record the failure.\n" +
 		"An earlier run can have opened the pull request. Look for it before you push.\n" +
-		"In pr.md, change only status, pr_url, pr_number and failure.\n"
+		"In pr.md, change only status, pr_url, pr_number and failure.\n" +
+		"The user reviewed the change and wants the pull request.\n"
 	assert.Equal(t, want, args[4])
 	assert.Contains(t, stdout, "The pull request is open: https://example.com/pr/7")
 	data, readErr := os.ReadFile(path)
@@ -493,5 +494,53 @@ func TestRunContinuesPR(t *testing.T) {
 		assert.Contains(t, promptText, "An earlier run can have opened the pull request. Look for it before you push.")
 		assert.Contains(t, promptText, "The approved commit is "+tip+".")
 		assert.Contains(t, stdout, "The pull request is open: https://example.com/pr/2")
+	})
+}
+
+func TestRunOpensPRAfterUserCommits(t *testing.T) {
+	successScript := func(path string) string {
+		return settledEvents +
+			sedPR(path, "s|^status: .*|status: complete|") +
+			sedPR(path, "s|^pr_url:.*|pr_url: https://example.com/pr/7|")
+	}
+
+	t.Run("open prompt states the user reviewed and wants no new verification", func(t *testing.T) {
+		root, _, _, user := setupCommitTask(t, true)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		path := filepath.Join(dir, "pr.md")
+		prepare := settledEvents + writeScript(path, prPreparedContent(runTaskID, "feat/task-one", user))
+		fake := newFakePi(t, prepare, successScript(path))
+
+		stdout, _, err := runPear(t, "1\n1\n", "run", runTaskID, specPath)
+
+		require.NoError(t, err)
+		require.Equal(t, 2, fake.sessionCount())
+		openPrompt := fake.args(2)[4]
+		assert.Contains(t, openPrompt, "The user reviewed the change and wants the pull request.")
+		assert.Contains(t, openPrompt, "The user wants no new verification.")
+		assert.Contains(t, stdout, "The pull request is open: https://example.com/pr/7")
+	})
+
+	t.Run("retry open prompt states the user reviewed and wants no new verification", func(t *testing.T) {
+		root, _, _, user := setupCommitTask(t, true)
+		specPath := writeSpec(t)
+		dir := runTaskDir(root)
+		path := filepath.Join(dir, "pr.md")
+		prepare := settledEvents + writeScript(path, prPreparedContent(runTaskID, "feat/task-one", user))
+		failOpen := settledEvents +
+			sedPR(path, "s|^status: .*|status: failed|") +
+			sedPR(path, "s|^failure:.*|failure: \"the push was rejected\"|")
+		fake := newFakePi(t, prepare, failOpen, successScript(path))
+
+		stdout, _, err := runPear(t, "1\n1\n1\n", "run", runTaskID, specPath)
+
+		require.NoError(t, err)
+		require.Equal(t, 3, fake.sessionCount())
+		assert.Contains(t, fake.args(2)[4], "The user reviewed the change and wants the pull request.")
+		assert.Contains(t, fake.args(2)[4], "The user wants no new verification.")
+		assert.Contains(t, fake.args(3)[4], "The user reviewed the change and wants the pull request.")
+		assert.Contains(t, fake.args(3)[4], "The user wants no new verification.")
+		assert.Contains(t, stdout, "The pull request is open: https://example.com/pr/7")
 	})
 }

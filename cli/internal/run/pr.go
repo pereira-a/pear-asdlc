@@ -69,8 +69,11 @@ func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
 		return err
 	}
 	in := promptInput{
-		TaskID: r.TaskID, Phase: artifact.PhasePR, Headless: true,
+		TaskID: r.TaskID, Phase: artifact.PhasePR, Headless: true, PR: true,
 		Open: true, Commit: current.PR.HeadCommit,
+	}
+	if err := r.addPRUnverified(ctx, current, &in); err != nil {
+		return err
 	}
 	err = r.runHeadless(ctx, artifact.PhasePR, prompt(in), "open", digest)
 	if err != nil {
