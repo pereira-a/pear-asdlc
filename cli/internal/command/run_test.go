@@ -362,30 +362,6 @@ func TestRunTellsThatSpecChanged(t *testing.T) {
 		assert.Less(t, strings.Index(out, message), strings.Index(out, "● ingest  running"))
 	})
 
-	t.Run("from ingest", func(t *testing.T) {
-		root := setupRunRepo(t)
-		dir := runTaskDir(root)
-		specPath := filepath.Join(t.TempDir(), "task-spec.md")
-		writeArtifact(t, specPath, newSpec)
-		writeArtifact(t, filepath.Join(dir, "spec.md"), oldSpec)
-		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
-		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
-		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
-		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
-		feedback := settledEvents +
-			copyScript(specPath, filepath.Join(dir, "spec.md")) +
-			writeScript(filepath.Join(dir, "ingest.md"), ingestBlocked(runTaskID))
-		newFakePi(t, feedback)
-
-		out, err := runPearCombined(t, "feedback text\nq\n", "run", runTaskID, specPath, "--from", "ingest")
-
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "stopped: the task waits for you")
-		require.Contains(t, out, message)
-		require.Contains(t, out, "● ingest  running")
-		assert.Less(t, strings.Index(out, message), strings.Index(out, "● ingest  running"))
-	})
-
 	t.Run("first run", func(t *testing.T) {
 		root := setupRunRepo(t)
 		dir := runTaskDir(root)
@@ -1305,46 +1281,8 @@ func TestRunFeedbackNamesChanges(t *testing.T) {
 	})
 }
 
-func TestRunFromPlanContinuesOnSameBranch(t *testing.T) {
-	root := setupRunRepo(t)
-	base := commitRunFile(t, root, "base.txt", "one")
-	runGit(t, root, "checkout", "-b", "feat/task-one")
-	dir := runTaskDir(root)
-	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
-	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
-	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
-	initialImplement := fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: 1\nbased_on_plan_version: 1\nstatus: in_progress\ngate: not_run\nbranch: feat/task-one\nbase_commit: %s\ncommits: []\nsteps_total: 1\nsteps_done: 0\ndeviations: 0\n---\n", runTaskID, base[:7])
-	writeArtifact(t, filepath.Join(dir, "implement.md"), initialImplement)
-	writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
-
-	feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
-	implement := settledEvents +
-		writeScript(filepath.Join(dir, "implement.md"), implementCompleteBase(runTaskID, 1, 2, base[:7]))
-	verify := settledEvents + writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 2, 1))
-	fake := newFakePi(t, feedback, implement, verify)
-
-	_, _, err := runPear(t, "feedback text\n1\nq\n", "run", runTaskID, "--from", "plan")
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "stopped: the task waits for you")
-	require.Equal(t, 3, fake.sessionCount())
-	first := fake.args(1)
-	require.GreaterOrEqual(t, len(first), 7)
-	assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6", "--session", "s-plan"}, first[:6])
-	assert.Contains(t, first[6], "feedback text")
-	assert.Equal(t, []string{"--mode", "json", "--model", "deepseek/deepseek-flash"}, fake.args(2)[:4])
-	assert.Equal(t, "/skill:pear-implement Task ID: task-one\n"+
-		"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n",
-		fake.args(2)[4])
-	assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6"}, fake.args(3)[:4])
-	assert.Equal(t, "feat/task-one", runGit(t, root, "rev-parse", "--abbrev-ref", "HEAD"))
-	data, readErr := os.ReadFile(filepath.Join(dir, "implement.md"))
-	require.NoError(t, readErr)
-	assert.Contains(t, string(data), "branch: feat/task-one")
-}
-
 func TestRunRejectsInvalidArguments(t *testing.T) {
-	t.Run("one argument without --from", func(t *testing.T) {
+	t.Run("one argument", func(t *testing.T) {
 		setupRunRepo(t)
 
 		_, _, err := runPear(t, "q\n", "run", runTaskID)
@@ -1353,60 +1291,15 @@ func TestRunRejectsInvalidArguments(t *testing.T) {
 		assert.Contains(t, err.Error(), "accepts 2 arg(s)")
 	})
 
-	t.Run("--from verify", func(t *testing.T) {
+	t.Run("--from is not an option", func(t *testing.T) {
 		setupRunRepo(t)
 		fake := newFakePi(t)
 
-		_, _, err := runPear(t, "q\n", "run", runTaskID, "--from", "verify")
+		_, _, err := runPear(t, "q\n", "run", runTaskID, "spec.md", "--from", "plan")
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "verify")
+		assert.Contains(t, err.Error(), "unknown flag: --from")
 		assert.Equal(t, 0, fake.sessionCount())
-	})
-
-	t.Run("missing artifact", func(t *testing.T) {
-		setupRunRepo(t)
-		fake := newFakePi(t)
-
-		_, _, err := runPear(t, "q\n", "run", runTaskID, "--from", "plan")
-
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "plan.md")
-		assert.Equal(t, 0, fake.sessionCount())
-	})
-}
-
-func TestRunFromWithoutChange(t *testing.T) {
-	t.Run("end of input", func(t *testing.T) {
-		root := setupRunRepo(t)
-		dir := runTaskDir(root)
-		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
-		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
-		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
-		fake := newFakePi(t)
-
-		_, _, err := runPear(t, "", "run", runTaskID, "--from", "plan")
-
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "stopped: the task waits for you")
-		assert.Equal(t, 0, fake.sessionCount())
-	})
-
-	t.Run("answer without a change", func(t *testing.T) {
-		root := setupRunRepo(t)
-		dir := runTaskDir(root)
-		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
-		writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
-		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
-		fake := newFakePi(t, settledEvents)
-
-		stdout, _, err := runPear(t, "feedback text\n", "run", runTaskID, "--from", "plan")
-
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "stopped: the task waits for you")
-		assert.Equal(t, 1, fake.sessionCount())
-		assert.Contains(t, stdout, "  ┃ done")
-		assert.Equal(t, 2, strings.Count(stdout, "Write your feedback for pear-plan."))
 	})
 }
 

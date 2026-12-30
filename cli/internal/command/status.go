@@ -31,14 +31,19 @@ func newStatus() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			task, status, notCompared, err := run.ReadSourceState(cmd.Context(), root, dir)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprint(cmd.OutOrStdout(), formatStatus(task.ID, status, notCompared))
-			return err
+			return printStatus(cmd, root, dir)
 		},
 	}
+}
+
+// printStatus prints the status of the task in dir to stdout.
+func printStatus(cmd *cobra.Command, root, dir string) error {
+	task, status, notCompared, err := run.ReadSourceState(cmd.Context(), root, dir)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprint(cmd.OutOrStdout(), formatStatus(task.ID, status, notCompared))
+	return err
 }
 
 // formatStatus gives the text that pear status prints.

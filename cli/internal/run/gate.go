@@ -88,8 +88,7 @@ func (r *Runner) applyChoice(ctx context.Context, in *bufio.Reader, task artifac
 		}
 		return r.approve(ctx, action)
 	case pipeline.ChoiceFeedback:
-		_, err := r.giveFeedback(ctx, in, task, choice.Phase)
-		return err
+		return r.giveFeedback(ctx, in, task, choice.Phase)
 	case pipeline.ChoicePR:
 		return r.preparePR(ctx, task)
 	case pipeline.ChoiceOpen:

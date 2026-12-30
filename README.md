@@ -151,8 +151,8 @@ Some habits that help:
 
 `pear` is the command-line tool that will run the phases in order and stop when a gate needs
 you. It is in development: `pear run` runs the phases with [pi](https://pi.dev), `pear
-status` shows the state of a task and `pear show` shows the result of one phase. The code is in
-[`cli/`](cli/).
+feedback` sends feedback to one phase, `pear status` shows the state of a task and `pear show`
+shows the result of one phase. The code is in [`cli/`](cli/).
 
 Show the state of a task, the next action and the reason:
 
@@ -197,12 +197,9 @@ gate:
 
 ```bash
 pear run <task-id> <spec-link>
-pear run <task-id> [<spec-link>] --from <phase>
 ```
 
-The first form starts or continues a task. With `--from`, `pear` takes your feedback for that
-phase first: `ingest`, `research`, `plan` or `implement`. Feedback continues the last pi
-session of the phase. `--skip-verify` replaces the next run of verify with a skip.
+The command starts or continues a task. `--skip-verify` replaces the next run of verify with a skip.
 
 When the spec changed in content, `pear run` says so before ingest starts and names the
 phases that already have results. A change to `status`, `dateModified` or `completedDate`
@@ -241,7 +238,7 @@ these keys while you write. The arrow keys, Home and End move the cursor. Ctrl+C
 Some terminals send the same key for Shift+Enter and Enter. Use Ctrl+J there. In tmux,
 Shift+Enter needs `set -g extended-keys on`. When the input or the output is not a terminal,
 a line end sends the text. When the last pi session of the phase does not exist, `pear` starts
-a new session and says so. After a failure, you can send the
+a new session and says so. After a failure at a gate, you can send the
 same text again. Only you approve a plan: if the agent approves plan.md, `pear` sets the
 review back to pending and tells you.
 
@@ -270,6 +267,20 @@ In `pear status`, a prepared pull request that waits for your approval has the s
 pull request has the state `failed`. An open pull request has the state `done`. A task that
 finished before this change and has `status: complete` with `pr_url` in `pr.md` still has the
 state `done`.
+Send feedback to one phase of a task:
+
+```bash
+pear feedback <task-id> <phase>
+pear feedback <task-id> <phase> --text "<feedback>"
+```
+
+`<phase>` is `ingest`, `research`, `plan`, `implement` or `verify`, and its artifact must
+exist. Without `--text`, `pear` asks for the text. The feedback continues the last pi session
+of the phase. After the answer, `pear` shows the same text as `pear status` and stops. It runs
+no other phase. Feedback to the plan never approves it. Feedback to verify is for its
+findings, for example to accept one. New code needs a new verification. The exit code is 0
+when the agent finished. It is 1 for a failed session, for empty text and for a cancelled
+input.
 
 Put an optional `pear.yaml` in your project root to choose the harness and the model of each
 phase. A missing key keeps its default:

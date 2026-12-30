@@ -74,6 +74,11 @@ func prompt(in promptInput) string {
 		}
 		lines = append(lines,
 			fmt.Sprintf("Apply the feedback as a re-run of pear-%s. If it only asks a question, answer in your final message and change no file.", in.Phase),
+		)
+		if in.Phase == artifact.PhaseVerify {
+			lines = append(lines, "This feedback is about the findings in verify.md. Record each decision of the user in verify.md. Do not check new code. Keep based_on_plan_version, based_on_implement_version and verified_commit.")
+		}
+		lines = append(lines,
 			"The feedback of the user is the text between the two feedback tags.",
 			"<feedback>",
 			in.Feedback,
