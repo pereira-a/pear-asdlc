@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
+	"github.com/pereira-a/pear-asdlc/cli/internal/proc"
 )
 
 // Session holds what pear gives to one pi process.
@@ -38,7 +39,7 @@ func Skills(ctx context.Context, dir string) ([]string, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, commandError("pi get_commands", err, stderr.String())
+		return nil, proc.CommandError("pi get_commands", err, stderr.String())
 	}
 	return parseSkills(stdout.Bytes())
 }
@@ -127,7 +128,7 @@ func Run(ctx context.Context, s Session) (string, error) {
 		return events.text, ErrSessionNotFound
 	}
 	if runErr != nil {
-		return events.text, commandError("pi", runErr, stderr.String())
+		return events.text, proc.CommandError("pi", runErr, stderr.String())
 	}
 	return events.result(stderr.String())
 }
@@ -157,12 +158,4 @@ func openLog(path string) (*os.File, error) {
 		return nil, fmt.Errorf("create log file %s: %w", path, err)
 	}
 	return file, nil
-}
-
-// commandError gives an error with the command name and the stderr text.
-func commandError(name string, err error, stderr string) error {
-	if msg := strings.TrimSpace(stderr); msg != "" {
-		return fmt.Errorf("%s: %w: %s", name, err, msg)
-	}
-	return fmt.Errorf("%s: %w", name, err)
 }

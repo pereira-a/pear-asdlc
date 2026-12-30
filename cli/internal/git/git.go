@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/proc"
 )
 
 // Commit is one commit of a branch.
@@ -30,10 +32,11 @@ func Commits(ctx context.Context, dir, from, branch string) ([]Commit, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("git log %s..%s: %s", from, branch, msg)
+		prefix := fmt.Sprintf("git log %s..%s", from, branch)
+		if strings.TrimSpace(stderr.String()) != "" {
+			return nil, proc.CommandError(prefix, nil, stderr.String())
 		}
-		return nil, fmt.Errorf("git log %s..%s: %w", from, branch, err)
+		return nil, proc.CommandError(prefix, err, "")
 	}
 	var commits []Commit
 	for _, line := range strings.Split(stdout.String(), "\n") {
@@ -62,10 +65,11 @@ func BranchTip(ctx context.Context, dir, branch string) (string, error) {
 		if errors.As(err, &exitErr) && stderr.Len() == 0 {
 			return "", nil
 		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return "", fmt.Errorf("git rev-parse %s: %s", branch, msg)
+		prefix := "git rev-parse " + branch
+		if strings.TrimSpace(stderr.String()) != "" {
+			return "", proc.CommandError(prefix, nil, stderr.String())
 		}
-		return "", fmt.Errorf("git rev-parse %s: %w", branch, err)
+		return "", proc.CommandError(prefix, err, "")
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
