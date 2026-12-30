@@ -427,7 +427,7 @@ func TestRunKeepsPRInOtherPhaseSession(t *testing.T) {
 		writeArtifact(t, prPath, string(data))
 		fake := newFakePi(t, settledEvents)
 
-		stdout, _, err := runPear(t, "feedback text\n", "run", "finished-task", "--from", "implement")
+		stdout, _, err := runPear(t, "feedback text\n", "feedback", "finished-task", "implement")
 
 		require.NoError(t, err)
 		require.Equal(t, 1, fake.sessionCount())
