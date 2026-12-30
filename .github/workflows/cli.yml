@@ -1,0 +1,48 @@
+name: cli
+
+on:
+  push:
+    branches:
+      - main-cli
+      - main
+    paths:
+      - cli/**
+      - .github/workflows/cli.yml
+  pull_request:
+    branches:
+      - main-cli
+      - main
+    paths:
+      - cli/**
+      - .github/workflows/cli.yml
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - name: Build
+        run: go build ./...
+      - name: Test with race detector
+        run: go test -race ./...
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+          install-only: true
+      - name: Format check
+        run: golangci-lint fmt --diff ./...
+      - name: Lint
+        run: golangci-lint run ./...
+      - name: Vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
