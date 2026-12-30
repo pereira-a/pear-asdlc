@@ -7,9 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // SpecChanged reports whether spec.md in dir differs from the file at link.
@@ -38,51 +35,9 @@ func SpecChanged(dir, link string) (bool, error) {
 // from data and returns the remaining text. It returns data unchanged when the
 // frontmatter is missing, malformed or does not decode into a mapping.
 func specContent(data []byte) []byte {
-	block, err := frontmatter(data)
+	fm, err := NewFrontmatter(data)
 	if err != nil {
 		return data
 	}
-	var values map[string]yaml.Node
-	if err := yaml.Unmarshal(block, &values); err != nil {
-		return data
-	}
-	lines := strings.Split(string(data), "\n")
-	end := 0
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSuffix(lines[i], "\r") == "---" {
-			end = i
-			break
-		}
-	}
-	kept := make([]string, 0, len(lines))
-	kept = append(kept, lines[0])
-	for i := 1; i < end; i++ {
-		if ignoredSpecLine(lines[i]) {
-			for i+1 < end && specContinuationLine(lines[i+1]) {
-				i++
-			}
-			continue
-		}
-		kept = append(kept, lines[i])
-	}
-	kept = append(kept, lines[end:]...)
-	return []byte(strings.Join(kept, "\n"))
-}
-
-// ignoredSpecLine reports whether line starts an ignored frontmatter field.
-func ignoredSpecLine(line string) bool {
-	key, _, ok := strings.Cut(line, ":")
-	if !ok {
-		return false
-	}
-	switch key {
-	case "status", "dateModified", "completedDate":
-		return true
-	}
-	return false
-}
-
-// specContinuationLine reports whether line continues the value of the field above it.
-func specContinuationLine(line string) bool {
-	return strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "- ")
+	return fm.Without("status", "dateModified", "completedDate")
 }

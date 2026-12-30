@@ -102,6 +102,34 @@ func (f *Frontmatter) Value(name string) string {
 	return node.Value
 }
 
+// Without returns the file with the named top-level fields and their
+// continuation lines removed. The body and the opening delimiter stay.
+func (f *Frontmatter) Without(names ...string) []byte {
+	drop := make(map[string]bool, len(names))
+	for _, name := range names {
+		drop[name] = true
+	}
+	kept := []string{f.raw[0]}
+	for i := 1; i < f.close; i++ {
+		key, _, ok := strings.Cut(f.raw[i], ":")
+		if ok && drop[key] {
+			for i+1 < f.close && continuationLine(f.raw[i+1]) {
+				i++
+			}
+			continue
+		}
+		kept = append(kept, f.raw[i])
+	}
+	kept = append(kept, f.raw[f.close:]...)
+	return []byte(strings.Join(kept, "\n"))
+}
+
+// continuationLine reports whether line continues the value of the line above it.
+func continuationLine(line string) bool {
+	return strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") ||
+		strings.HasPrefix(line, "- ")
+}
+
 // Update returns the file with the given fields written on their own lines.
 // Every other line stays the same. When insertMissing is true, a missing field
 // is added just before the closing delimiter; when it is false, Update fails.
