@@ -98,9 +98,9 @@ func TestDocumentTextHeadings(t *testing.T) {
 			docs, err := artifact.ReadDocuments(dir)
 			require.NoError(t, err)
 
-			text, problem := docs[artifact.PhasePlan].Text("Summary")
+			text, err := docs[artifact.PhasePlan].Text("Summary")
 
-			assert.Equal(t, "", problem)
+			require.NoError(t, err)
 			assert.Equal(t, tc.want, text)
 		})
 	}

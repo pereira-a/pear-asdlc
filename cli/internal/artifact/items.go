@@ -44,8 +44,8 @@ type ItemSection struct {
 	File    string
 	Heading string
 	Items   []Item
-	Problem string // why pear cannot read the section, or ""
-	Raw     string // original text of the section when Problem is not ""
+	Problem error  // why pear cannot read the section, or nil
+	Raw     string // original text of the section when Problem is not nil
 }
 
 // contract is the shape of one contract section.
@@ -108,12 +108,12 @@ func (d *Document) Items(heading string) ItemSection {
 	file := d.file
 	section := ItemSection{File: file, Heading: heading}
 	if !d.exists {
-		section.Problem = file + " does not exist"
+		section.Problem = fmt.Errorf("%s does not exist", file)
 		return section
 	}
-	text, problem := d.Text(heading)
-	if problem != "" {
-		section.Problem = problem
+	text, err := d.Text(heading)
+	if err != nil {
+		section.Problem = err
 		return section
 	}
 	if isNoneText(text) {
@@ -134,7 +134,7 @@ func (d *Document) Items(heading string) ItemSection {
 		}
 		found = true
 		items, itemProblem := parseItemTable(block, c, file, heading)
-		if itemProblem != "" {
+		if itemProblem != nil {
 			section.Problem = itemProblem
 			section.Raw = text
 			return section
@@ -142,7 +142,7 @@ func (d *Document) Items(heading string) ItemSection {
 		section.Items = append(section.Items, items...)
 	}
 	if !found {
-		section.Problem = fmt.Sprintf(`%s: section %q: no table with the columns %s`,
+		section.Problem = fmt.Errorf(`%s: section %q: no table with the columns %s`,
 			file, heading, strings.Join(c.columns, ", "))
 		section.Raw = text
 	}
@@ -160,7 +160,7 @@ func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
 		if block.Kind == markdown.KindHeading && block.Level == 3 {
 			id, remark, goal, ok := parsePhaseHeading(block.Text)
 			if !ok {
-				section.Problem = fmt.Sprintf(`%s: section %q: heading %q, want "P-<number>: <goal>"`,
+				section.Problem = fmt.Errorf(`%s: section %q: heading %q, want "P-<number>: <goal>"`,
 					section.File, section.Heading, block.Text)
 				section.Raw = text
 				return section
@@ -174,7 +174,7 @@ func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
 		}
 		if block.Kind == markdown.KindTable && current >= 0 && hasColumns(block.Columns, c.columns) {
 			items, problem := parseItemTable(block, c, section.File, section.Heading)
-			if problem != "" {
+			if problem != nil {
 				section.Problem = problem
 				section.Raw = text
 				return section
@@ -184,14 +184,14 @@ func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
 		}
 	}
 	if len(phases) == 0 {
-		section.Problem = fmt.Sprintf(`%s: section %q: no heading, want "### P-<number>: <goal>"`,
+		section.Problem = fmt.Errorf(`%s: section %q: no heading, want "### P-<number>: <goal>"`,
 			section.File, section.Heading)
 		section.Raw = text
 		return section
 	}
 	for i, phase := range phases {
 		if !hasTable[i] {
-			section.Problem = fmt.Sprintf(`%s: section %q: %s has no table with the columns %s`,
+			section.Problem = fmt.Errorf(`%s: section %q: %s has no table with the columns %s`,
 				section.File, section.Heading, phase.ID, strings.Join(c.columns, ", "))
 			section.Raw = text
 			return section
@@ -260,7 +260,7 @@ func hasColumns(header, columns []string) bool {
 }
 
 // parseItemTable reads the rows of one contract table.
-func parseItemTable(block markdown.Block, c contract, file, heading string) ([]Item, string) {
+func parseItemTable(block markdown.Block, c contract, file, heading string) ([]Item, error) {
 	index := make(map[string]int, len(c.columns))
 	for _, column := range c.columns {
 		for i, header := range block.Columns {
@@ -283,7 +283,7 @@ func parseItemTable(block markdown.Block, c contract, file, heading string) ([]I
 			label = strings.TrimSpace(markdown.Plain(row[0]))
 		}
 		if len(row) != len(block.Columns) {
-			return nil, fmt.Sprintf(`%s: section %q: row %q has %d cells, want %d`,
+			return nil, fmt.Errorf(`%s: section %q: row %q has %d cells, want %d`,
 				file, heading, label, len(row), len(block.Columns))
 		}
 		item := Item{Fields: map[string]string{}}
@@ -305,13 +305,13 @@ func parseItemTable(block markdown.Block, c contract, file, heading string) ([]I
 			}
 			value, _ := splitValue(raw)
 			if !slices.Contains(allowed, value) {
-				return nil, fmt.Sprintf(`%s: section %q: row %q: column %q: unknown value %q, want %s`,
+				return nil, fmt.Errorf(`%s: section %q: row %q: column %q: unknown value %q, want %s`,
 					file, heading, item.ID, column, value, joinOptions(allowed))
 			}
 		}
 		items = append(items, item)
 	}
-	return items, ""
+	return items, nil
 }
 
 // allEmpty reports whether every cell is empty.

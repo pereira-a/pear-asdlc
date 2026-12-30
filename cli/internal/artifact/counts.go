@@ -9,26 +9,24 @@ type countCheck struct {
 }
 
 // CheckCounts compares the frontmatter counts with the items of a section.
-// It returns no text when the section has a problem.
-func (d *Document) CheckCounts(s ItemSection) []string {
-	if s.Problem != "" || d.fields == nil {
+// It returns no problems when the section cannot be read.
+func (d *Document) CheckCounts(s ItemSection) []error {
+	if s.Problem != nil || d.fields == nil {
 		return nil
 	}
 	checks := countChecks(d.phase, s.Heading)
-	var problems []string
+	var problems []error
 	for _, check := range checks {
 		f := *d.fields
 		f.errs = nil
 		want, ok := f.integer(check.field, 0, true)
 		if !ok {
-			for _, err := range f.errs {
-				problems = append(problems, err.Error())
-			}
+			problems = append(problems, f.errs...)
 			continue
 		}
 		got := check.count(s.Items)
 		if want != got {
-			problems = append(problems, fmt.Sprintf(`%s: field %q is %d, but the section %q has %d`,
+			problems = append(problems, fmt.Errorf(`%s: field %q is %d, but the section %q has %d`,
 				d.file, check.field, want, s.Heading, got))
 		}
 	}

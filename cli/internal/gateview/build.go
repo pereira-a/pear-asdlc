@@ -60,30 +60,40 @@ func (b *builder) items(phase artifact.Phase, heading string) artifact.ItemSecti
 	key := string(phase) + ":" + heading
 	if !b.checked[key] {
 		b.checked[key] = true
-		b.view.Warnings = append(b.view.Warnings, doc.CheckCounts(s)...)
+		for _, err := range doc.CheckCounts(s) {
+			b.view.Warnings = append(b.view.Warnings, err.Error())
+		}
 	}
 	return s
 }
 
 // sectionText reads the prose of a section.
-func (b *builder) sectionText(phase artifact.Phase, heading string) (string, string) {
+func (b *builder) sectionText(phase artifact.Phase, heading string) (string, error) {
 	return b.in.Documents[phase].Text(heading)
+}
+
+// problemText turns a read problem into text for the view.
+func problemText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // problemGroup returns a group for a section that pear cannot read.
 func problemGroup(s artifact.ItemSection) Group {
-	return Group{Title: s.Heading, Agent: true, Problem: s.Problem, Raw: s.Raw}
+	return Group{Title: s.Heading, Agent: true, Problem: problemText(s.Problem), Raw: s.Raw}
 }
 
 // textProblemGroup returns a group for prose that pear cannot read.
-func textProblemGroup(heading, problem string) Group {
-	return Group{Title: heading, Agent: true, Problem: problem}
+func textProblemGroup(heading string, problem error) Group {
+	return Group{Title: heading, Agent: true, Problem: problemText(problem)}
 }
 
 // summaryGroup returns the summary group of a phase file.
 func (b *builder) summaryGroup(phase artifact.Phase) (Group, bool) {
 	text, problem := b.sectionText(phase, "Summary")
-	if problem != "" {
+	if problem != nil {
 		return textProblemGroup("Summary", problem), true
 	}
 	if strings.TrimSpace(text) == "" {
@@ -135,7 +145,7 @@ func (b *builder) buildFinalReview() {
 	var criteriaGroups []Group
 	if verify != nil && verify.Verdict != artifact.VerdictSkipped {
 		findings := b.items(artifact.PhaseVerify, "Findings")
-		if findings.Problem != "" {
+		if findings.Problem != nil {
 			b.view.Needs = append(b.view.Needs, problemGroup(findings))
 		} else {
 			var blockers []Entry
@@ -208,7 +218,7 @@ func (b *builder) buildPR() {
 		})
 	}
 	needs := b.items(artifact.PhasePR, "Needs attention")
-	if needs.Problem != "" {
+	if needs.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(needs))
 	} else if len(needs.Items) > 0 {
 		var entries []Entry
@@ -253,7 +263,7 @@ func listText(values []string) string {
 func Retry(docs artifact.Documents) View {
 	b := &builder{in: Input{Documents: docs}, checked: map[string]bool{}}
 	findings := b.items(artifact.PhaseVerify, "Findings")
-	if findings.Problem != "" {
+	if findings.Problem != nil {
 		b.view.More = append(b.view.More, problemGroup(findings))
 		return b.view
 	}
@@ -270,7 +280,7 @@ func Retry(docs artifact.Documents) View {
 func (b *builder) buildNoGo() {
 	findings := b.items(artifact.PhaseVerify, "Findings")
 	var notes []Entry
-	if findings.Problem != "" {
+	if findings.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(findings))
 	} else {
 		var blockers []Entry
@@ -296,7 +306,7 @@ func (b *builder) buildNoGo() {
 // criteriaGroups returns the acceptance criteria group, a problem group, or nil.
 func (b *builder) criteriaGroups(title string, keep func(verdict string) bool) []Group {
 	criteria := b.items(artifact.PhaseVerify, "Acceptance criteria")
-	if criteria.Problem != "" {
+	if criteria.Problem != nil {
 		return []Group{problemGroup(criteria)}
 	}
 	var entries []Entry
@@ -340,7 +350,7 @@ func (b *builder) buildFailed() {
 	phaseVerification := b.items(artifact.PhaseImplement, "Phase verification")
 	gate := b.items(artifact.PhaseImplement, "Gate")
 	var entries []Entry
-	if phaseVerification.Problem != "" {
+	if phaseVerification.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(phaseVerification))
 	} else {
 		for _, item := range phaseVerification.Items {
@@ -354,7 +364,7 @@ func (b *builder) buildFailed() {
 			})
 		}
 	}
-	if gate.Problem != "" {
+	if gate.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(gate))
 	} else {
 		for _, item := range gate.Items {
@@ -378,7 +388,7 @@ func (b *builder) buildFailed() {
 	}
 
 	deviations := b.items(artifact.PhaseImplement, "Deviations")
-	if deviations.Problem != "" {
+	if deviations.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(deviations))
 	} else {
 		var entries []Entry
@@ -425,7 +435,7 @@ func (b *builder) buildQuestions() {
 	phase := b.in.Action.Phase
 	open := b.items(phase, "Open questions")
 	var nonBlocking, resolved []artifact.Item
-	if open.Problem != "" {
+	if open.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(open))
 	} else {
 		var blocking []artifact.Item
@@ -446,7 +456,7 @@ func (b *builder) buildQuestions() {
 		}
 	}
 	dependencies := b.items(artifact.PhaseIngest, "Dependencies and blockers")
-	if dependencies.Problem != "" {
+	if dependencies.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(dependencies))
 	} else {
 		var entries []Entry
@@ -503,13 +513,13 @@ func questionGroup(title string, items []artifact.Item) (Group, bool) {
 // contradictedAssumptions adds the contradicted assumptions group for research.
 func (b *builder) contradictedAssumptions() {
 	check := b.items(artifact.PhaseResearch, "Assumptions check")
-	if check.Problem != "" {
+	if check.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(check))
 		return
 	}
 	ingest := b.items(artifact.PhaseIngest, "Assumptions")
 	assumptions := map[string]string{}
-	if ingest.Problem != "" {
+	if ingest.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(ingest))
 	} else {
 		for _, item := range ingest.Items {
@@ -535,7 +545,7 @@ func (b *builder) contradictedAssumptions() {
 // assumptionsGroups returns the assumptions group from ingest, or a problem group.
 func (b *builder) assumptionsGroups() []Group {
 	assumptionSection := b.items(artifact.PhaseIngest, "Assumptions")
-	if assumptionSection.Problem != "" {
+	if assumptionSection.Problem != nil {
 		return []Group{problemGroup(assumptionSection)}
 	}
 	var entries []Entry
@@ -554,7 +564,7 @@ func (b *builder) assumptionsGroups() []Group {
 func (b *builder) buildPlanReview() {
 	var madeDecisions []Group
 	decisions := b.items(artifact.PhasePlan, "Decisions for review")
-	if decisions.Problem != "" {
+	if decisions.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(decisions))
 	} else {
 		var open, made []artifact.Item
@@ -598,7 +608,7 @@ func (b *builder) buildPlanReview() {
 	}
 
 	approachText, approachProblem := b.sectionText(artifact.PhasePlan, "Approach")
-	if approachProblem != "" {
+	if approachProblem != nil {
 		approach = append(approach, textProblemGroup("Approach", approachProblem))
 	} else {
 		intro, headings := markdown.Intro(approachText)
@@ -614,7 +624,7 @@ func (b *builder) buildPlanReview() {
 	}
 
 	phaseSection := b.items(artifact.PhasePlan, "Phases and steps")
-	if phaseSection.Problem != "" {
+	if phaseSection.Problem != nil {
 		phases = append(phases, problemGroup(phaseSection))
 	} else {
 		var entries []Entry
@@ -636,7 +646,7 @@ func (b *builder) buildPlanReview() {
 	}
 
 	notPlannedSection := b.items(artifact.PhasePlan, "Not planned")
-	if notPlannedSection.Problem != "" {
+	if notPlannedSection.Problem != nil {
 		notPlanned = append(notPlanned, problemGroup(notPlannedSection))
 	} else {
 		var entries []Entry

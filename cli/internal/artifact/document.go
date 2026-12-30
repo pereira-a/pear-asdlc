@@ -90,13 +90,13 @@ func ReadDocuments(dir string) (Documents, error) {
 }
 
 // Text returns the text of a section and why pear cannot read the section.
-func (d *Document) Text(heading string) (text, problem string) {
+func (d *Document) Text(heading string) (text string, err error) {
 	if !d.exists {
-		return "", d.file + " does not exist"
+		return "", fmt.Errorf("%s does not exist", d.file)
 	}
 	text, ok := findSection(d.data, heading)
 	if !ok {
-		return "", fmt.Sprintf("%s has no section %q", d.file, heading)
+		return "", fmt.Errorf("%s has no section %q", d.file, heading)
 	}
-	return text, ""
+	return text, nil
 }
