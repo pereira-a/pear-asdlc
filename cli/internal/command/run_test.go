@@ -882,20 +882,25 @@ func TestRunFinalReviewWithUserCommits(t *testing.T) {
 	t.Run("pull request prompt without hashes", func(t *testing.T) {
 		root, _, agent, user := setupCommitTask(t, true)
 		specPath := writeSpec(t)
-		pr := writeScript(filepath.Join(runTaskDir(root), "pr.md"), prComplete(runTaskID))
+		dir := runTaskDir(root)
+		pr := settledEvents + writeScript(filepath.Join(dir, "pr.md"),
+			prPreparedContent(runTaskID, "feat/task-one", user))
 		fake := newFakePi(t, pr)
 
-		_, _, err := runPear(t, "1\n", "run", runTaskID, specPath)
+		_, _, err := runPear(t, "1\nq\n", "run", runTaskID, specPath)
 
-		require.NoError(t, err)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
 		require.Equal(t, 1, fake.sessionCount())
 		args := fake.args(1)
-		assert.Equal(t, []string{"--model", "deepseek/deepseek-flash"}, args[:2])
+		assert.Equal(t, []string{"--mode", "json", "--model", "deepseek/deepseek-flash"}, args[:4])
 		assert.Equal(t, "/skill:pear-pr Task ID: task-one\n"+
+			"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n"+
+			"The user approves the pull request in pear, not in this session. Write it in pr.md with status prepared. Do not push and do not open a pull request.\n"+
 			"The user reviewed the change and wants the pull request.\n"+
-			"The user wants no new verification.\n", args[2])
-		assert.NotContains(t, args[2], agent[:7])
-		assert.NotContains(t, args[2], user[:7])
+			"The user wants no new verification.\n", args[4])
+		assert.NotContains(t, args[4], agent[:7])
+		assert.NotContains(t, args[4], user[:7])
 	})
 
 	t.Run("verify again prompt without hashes", func(t *testing.T) {
@@ -1482,13 +1487,20 @@ func TestRunTakesTaskFromSpecToPullRequest(t *testing.T) {
 		"sha=$(git rev-parse refs/heads/feat/task-one | cut -c1-7)\n" +
 		fmt.Sprintf("cat > %q <<EOF\n---\ntask_id: %s\nphase: verify\nversion: 1\nbased_on_plan_version: 1\nbased_on_implement_version: 1\nstatus: complete\nverdict: GO\nverified_commit: $sha\n---\nEOF\n",
 			filepath.Join(dir, "verify.md"), runTaskID)
-	pr := writeScript(filepath.Join(dir, "pr.md"), prComplete(runTaskID))
-	fake := newFakePi(t, ingest, research, plan, implement, verify, pr)
+	prepareContent := prPreparedContent(runTaskID, "feat/task-one", "PLACEHOLDER")
+	prepare := settledEvents +
+		writeScript(filepath.Join(dir, "pr.md"), prepareContent) +
+		"sha=$(git rev-parse refs/heads/feat/task-one)\n" +
+		fmt.Sprintf("sed -i \"s/PLACEHOLDER/$sha/\" %q\n", filepath.Join(dir, "pr.md"))
+	open := settledEvents +
+		sedPR(filepath.Join(dir, "pr.md"), "s|^status: .*|status: complete|") +
+		sedPR(filepath.Join(dir, "pr.md"), "s|^pr_url:.*|pr_url: https://example.com/pr/42|")
+	fake := newFakePi(t, ingest, research, plan, implement, verify, prepare, open)
 
-	_, _, err := runPear(t, "1\n1\n", "run", runTaskID, specPath)
+	_, _, err := runPear(t, "1\n1\n1\n", "run", runTaskID, specPath)
 
 	require.NoError(t, err)
-	require.Equal(t, 6, fake.sessionCount())
+	require.Equal(t, 7, fake.sessionCount())
 	data, readErr := os.ReadFile(filepath.Join(dir, "pr.md"))
 	require.NoError(t, readErr)
 	assert.Contains(t, string(data), "pr_url:")
@@ -1537,10 +1549,6 @@ func commitRunFile(t *testing.T, dir, name, content string) string {
 func verifyGoWithCommit(taskID string, version int, commit string) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: %d\nbased_on_plan_version: 1\nbased_on_implement_version: 1\nstatus: complete\nverdict: GO\nverified_commit: %s\n---\n",
 		taskID, version, commit)
-}
-
-func prComplete(taskID string) string {
-	return fmt.Sprintf("---\ntask_id: %s\nphase: pr\nversion: 1\nbased_on_verify_version: 1\nstatus: complete\npr_url: https://github.com/owner/repo/pull/42\n---\n", taskID)
 }
 
 func TestRunShowsReadableGates(t *testing.T) {

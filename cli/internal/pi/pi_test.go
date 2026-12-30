@@ -391,33 +391,6 @@ func TestRunStopsWhenContextEnds(t *testing.T) {
 	assert.NoError(t, err, "pi did not receive SIGTERM")
 }
 
-func TestOpen(t *testing.T) {
-	t.Run("arguments without --mode", func(t *testing.T) {
-		argsPath := filepath.Join(t.TempDir(), "args")
-		writeFakePi(t, fmt.Sprintf("printf '%%s\\n' \"$@\" > %s\nexit 0", argsPath))
-
-		err := pi.Open(context.Background(), pi.Session{
-			Dir: t.TempDir(), Model: "provider/model", Prompt: "hello",
-		})
-
-		require.NoError(t, err)
-		data, readErr := os.ReadFile(argsPath)
-		require.NoError(t, readErr)
-		assert.Equal(t, "--model\nprovider/model\nhello\n", string(data))
-		assert.NotContains(t, strings.Split(string(data), "\n"), "--mode")
-	})
-
-	t.Run("exit 1 gives an error", func(t *testing.T) {
-		writeFakePi(t, "exit 1")
-
-		err := pi.Open(context.Background(), pi.Session{
-			Dir: t.TempDir(), Model: "provider/model", Prompt: "hello",
-		})
-
-		require.Error(t, err)
-	})
-}
-
 // writeFakePi writes an executable pi script to a temp folder and puts it first in PATH.
 func writeFakePi(t *testing.T, body string) {
 	t.Helper()

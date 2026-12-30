@@ -147,31 +147,6 @@ func sessionMissing(stderr string) bool {
 		strings.Contains(stderr, "Session found in different project")
 }
 
-// Open runs pi in an interactive session in the project root and waits for it to exit.
-func Open(ctx context.Context, s Session) error {
-	// pi reacts to SIGINT itself. pear catches SIGINT and does nothing.
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt)
-	defer func() {
-		signal.Stop(sig)
-		close(sig)
-	}()
-	go func() {
-		for range sig {
-		}
-	}()
-
-	cmd := exec.CommandContext(ctx, "pi", "--model", s.Model, s.Prompt)
-	cmd.Dir = s.Dir
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return commandError("pi", err, "")
-	}
-	return nil
-}
-
 // openLog creates the log file and its folder.
 func openLog(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -24,6 +24,8 @@ type promptInput struct {
 	SkipVerify  bool   // the choice skip verification
 	PR          bool   // the choice pull request
 	Unverified  bool   // GO verdict with commits without verification
+	Open        bool   // the run after the pull request approval
+	Commit      string // full hash of the approved commit, for an open run
 }
 
 // prompt returns the prompt of a pi session.
@@ -38,6 +40,17 @@ func prompt(in promptInput) string {
 	}
 	if in.Headless {
 		lines = append(lines, "No user is in this session. Do not wait for an answer. Write each question in the artifact.")
+	}
+	if in.Phase == artifact.PhasePR && !in.Open {
+		lines = append(lines, "The user approves the pull request in pear, not in this session. Write it in pr.md with status prepared. Do not push and do not open a pull request.")
+	}
+	if in.Open {
+		lines = append(lines,
+			"The user approved pr.md in pear. Push the branch and open the pull request with exactly the content of pr.md.",
+			fmt.Sprintf("The approved commit is %s. If the branch is at a different commit, push nothing and record the failure.", in.Commit),
+			"An earlier run can have opened the pull request. Look for it before you push.",
+			"In pr.md, change only status, pr_url, pr_number and failure.",
+		)
 	}
 	if in.Phase == artifact.PhasePlan {
 		lines = append(lines, "The user approves the plan in pear, not in this session.")

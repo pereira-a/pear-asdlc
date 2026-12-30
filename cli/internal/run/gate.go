@@ -13,7 +13,6 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/editor"
 	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
-	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
@@ -73,6 +72,8 @@ func choiceLabel(choice pipeline.Choice) string {
 		return "skip verification"
 	case pipeline.ChoicePR:
 		return "open the pull request"
+	case pipeline.ChoiceOpen:
+		return "try again"
 	default:
 		return string(choice.Kind)
 	}
@@ -82,11 +83,16 @@ func choiceLabel(choice pipeline.Choice) string {
 func (r *Runner) applyChoice(ctx context.Context, in *bufio.Reader, task artifact.Task, action pipeline.Action, choice pipeline.Choice) error {
 	switch choice.Kind {
 	case pipeline.ChoiceApprove:
+		if action.Gate == pipeline.GatePRReview {
+			return r.approvePR(task)
+		}
 		return r.approve(ctx, action)
 	case pipeline.ChoiceFeedback:
 		_, err := r.giveFeedback(ctx, in, task, choice.Phase)
 		return err
 	case pipeline.ChoicePR:
+		return r.preparePR(ctx, task)
+	case pipeline.ChoiceOpen:
 		return r.openPR(ctx, task)
 	case pipeline.ChoiceVerify:
 		return r.runVerifyChoice(ctx, promptInput{
@@ -101,31 +107,13 @@ func (r *Runner) applyChoice(ctx context.Context, in *bufio.Reader, task artifac
 	}
 }
 
-// openPR opens an interactive session for the pr phase.
-func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
-	in := promptInput{TaskID: r.TaskID, Phase: artifact.PhasePR, PR: true}
-	if task.Verify != nil && task.Verify.Verdict == artifact.VerdictGo {
-		commits, err := taskCommits(ctx, r.Root, task)
-		if err != nil {
-			return err
-		}
-		in.Unverified = hasUnverifiedCommit(commits)
-	}
-	if err := pi.Open(ctx, pi.Session{
-		Dir: r.Root, Model: r.Config.Model(artifact.PhasePR), Prompt: prompt(in),
-	}); err != nil {
-		return fmt.Errorf("pr: %w", err)
-	}
-	return nil
-}
-
 // runVerifyChoice runs a headless verify for the choices verify again and skip.
 func (r *Runner) runVerifyChoice(ctx context.Context, in promptInput) error {
 	note := "verify again"
 	if in.SkipVerify {
 		note = "skip verification"
 	}
-	return r.runHeadless(ctx, artifact.PhaseVerify, prompt(in), note)
+	return r.runHeadless(ctx, artifact.PhaseVerify, prompt(in), note, "")
 }
 
 // approve writes the plan approval when the next action did not change.
