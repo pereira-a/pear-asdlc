@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/markdown"
 )
 
 // ErrPRChanged is the error for an approval digest that differs from pr.md.
@@ -65,10 +67,10 @@ func (d *Document) PRDescription() (string, bool) {
 
 // prTitle returns the title from the section Title.
 func prTitle(data []byte) (string, error) {
-	if !sectionExists(data, "Title") {
+	text, ok := findSection(data, "Title")
+	if !ok {
 		return "", errors.New("missing")
 	}
-	text := Section(data, "Title")
 	lines := strings.Split(text, "\n")
 	if len(lines) != 1 || strings.TrimSpace(lines[0]) == "" {
 		return "", errors.New("want one line in a code span")
@@ -81,36 +83,9 @@ func prTitle(data []byte) (string, error) {
 }
 
 // prDescriptionSection returns the text below "## Description" to the end of
-// the file. It skips headings inside fenced code blocks.
+// the file. It runs over the headings inside the description on purpose.
 func prDescriptionSection(data []byte) (string, bool) {
-	lines := strings.Split(string(data), "\n")
-	start := -1
-	inFence := false
-	var fenceCh byte
-	fenceLen := 0
-	for i, line := range lines {
-		line = strings.TrimSuffix(line, "\r")
-		if inFence {
-			if sectionFenceEnd(line, fenceCh, fenceLen) {
-				inFence = false
-			}
-			continue
-		}
-		if ch, n, ok := sectionFenceStart(line); ok {
-			inFence = true
-			fenceCh = ch
-			fenceLen = n
-			continue
-		}
-		if line == "## Description" {
-			start = i + 1
-			break
-		}
-	}
-	if start < 0 {
-		return "", false
-	}
-	return strings.TrimSpace(strings.Join(lines[start:], "\n")), true
+	return markdown.TrailingSection(bodyText(data), 2, "Description")
 }
 
 // setFields writes the given frontmatter fields in pr.md, then checks them.

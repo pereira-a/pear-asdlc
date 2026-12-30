@@ -88,13 +88,30 @@ func Blocks(text string) []Block {
 	return blocks
 }
 
-// Intro returns the text above the first heading of level 3 or more, and the
-// text of the headings at that level.
-func Intro(text string) (intro string, headings []string) {
+// Section is one heading and the text below it. A section with level 0 is
+// the text above the first heading.
+type Section struct {
+	Heading string
+	Level   int
+	Text    string
+}
+
+// headingAt is a heading line found outside a code fence.
+type headingAt struct {
+	index int
+	level int
+	text  string
+}
+
+// splitLines normalizes line endings and splits text into lines.
+func splitLines(text string) []string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-	first := -1
-	firstLevel := 0
+	return strings.Split(text, "\n")
+}
+
+// scanHeadings returns the ATX headings outside code fences, in line order.
+func scanHeadings(lines []string) []headingAt {
+	var headings []headingAt
 	inFence := false
 	var fenceCh byte
 	fenceLen := 0
@@ -111,34 +128,78 @@ func Intro(text string) (intro string, headings []string) {
 			fenceLen = n
 			continue
 		}
-		level, _, ok := headingLine(line)
-		if ok && level >= 3 {
+		if level, heading, ok := headingLine(line); ok {
+			headings = append(headings, headingAt{index: i, level: level, text: heading})
+		}
+	}
+	return headings
+}
+
+// Sections splits text at the headings of at most maxLevel. Headings with
+// extra spaces are still headings, and every heading of level 1 or 2 ends the
+// section before it.
+func Sections(text string, maxLevel int) []Section {
+	lines := splitLines(text)
+	headings := scanHeadings(lines)
+	var sections []Section
+	start := 0
+	heading := ""
+	level := 0
+	hasHeading := false
+	flush := func(end int) {
+		body := strings.TrimSpace(strings.Join(lines[start:end], "\n"))
+		if !hasHeading && body == "" {
+			return
+		}
+		sections = append(sections, Section{Heading: heading, Level: level, Text: body})
+	}
+	for _, h := range headings {
+		if h.level > maxLevel {
+			continue
+		}
+		flush(h.index)
+		start = h.index + 1
+		heading = h.text
+		level = h.level
+		hasHeading = true
+	}
+	flush(len(lines))
+	return sections
+}
+
+// TrailingSection returns the text below the first heading with the given
+// level and text, up to the end of text. Unlike Sections, inner headings do
+// not end it. It reports whether the heading exists.
+func TrailingSection(text string, level int, heading string) (string, bool) {
+	lines := splitLines(text)
+	for _, h := range scanHeadings(lines) {
+		if h.level == level && h.text == heading {
+			return strings.TrimSpace(strings.Join(lines[h.index+1:], "\n")), true
+		}
+	}
+	return "", false
+}
+
+// Intro returns the text above the first heading of level 3 or more, and the
+// text of the headings at that level.
+func Intro(text string) (intro string, headings []string) {
+	lines := splitLines(text)
+	found := scanHeadings(lines)
+	first := -1
+	for i, h := range found {
+		if h.level >= 3 {
 			first = i
-			firstLevel = level
 			break
 		}
 	}
 	if first < 0 {
-		return strings.TrimSpace(text), nil
+		return strings.TrimSpace(strings.Join(lines, "\n")), nil
 	}
-	intro = strings.TrimSpace(strings.Join(lines[:first], "\n"))
-	inFence = false
-	for _, line := range lines[first:] {
-		if inFence {
-			if fenceEnd(line, fenceCh, fenceLen) {
-				inFence = false
-			}
-			continue
-		}
-		if ch, n, ok := fenceStart(line); ok {
-			inFence = true
-			fenceCh = ch
-			fenceLen = n
-			continue
-		}
-		level, heading, ok := headingLine(line)
-		if ok && level == firstLevel {
-			headings = append(headings, heading)
+	intro = strings.TrimSpace(strings.Join(lines[:found[first].index], "\n"))
+	firstLevel := found[first].level
+	for _, h := range found[first:] {
+		if h.level == firstLevel {
+			headings = append(headings, h.text)
 		}
 	}
 	return intro, headings
