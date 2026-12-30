@@ -55,18 +55,12 @@ func newInputModel(p *Printer) inputModel {
 
 // resize sets the size of the text area for the terminal size.
 func (m *inputModel) resize(width, height int) {
-	keyWidth := width - 3
-	if keyWidth < 1 {
-		keyWidth = 1
-	}
+	keyWidth := max(width-3, 1)
 	m.keyRows = wrapWords(keyText, keyWidth)
 	if len(m.keyRows) < 1 {
 		m.keyRows = []string{keyText}
 	}
-	maxHeight := height - 1 - len(m.keyRows)
-	if maxHeight < 1 {
-		maxHeight = 1
-	}
+	maxHeight := max(height-1-len(m.keyRows), 1)
 	m.area.MaxHeight = maxHeight
 	m.area.SetWidth(width)
 }

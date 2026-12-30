@@ -55,15 +55,10 @@ func (r *recent) rows(width, limit int) []string {
 	if limit <= 0 {
 		return nil
 	}
-	if limit > 10 {
-		limit = 10
-	}
+	limit = min(limit, 10)
 	contentWidth := 0
 	if width > 0 {
-		contentWidth = width - len("  ┃ ")
-		if contentWidth < 1 {
-			contentWidth = 1
-		}
+		contentWidth = max(width-len("  ┃ "), 1)
 	}
 	var lines []string
 	for _, a := range r.items {

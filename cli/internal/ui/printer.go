@@ -106,10 +106,7 @@ func (p *Printer) Agent(text string) error {
 	}
 	if p.terminal {
 		width, _ := p.dimensions()
-		width -= 5
-		if width < 1 {
-			width = 1
-		}
+		width = max(width-5, 1)
 		text = wrapLines(text, width)
 	}
 	marker := p.colored(colorMagenta, agentMarker)

@@ -15,10 +15,7 @@ func (p *Printer) View(v gateview.View) error {
 	contentWidth := 0
 	if p.terminal {
 		width, _ := p.dimensions()
-		contentWidth = width - 5
-		if contentWidth < 1 {
-			contentWidth = 1
-		}
+		contentWidth = max(width-5, 1)
 	}
 
 	var lines []string
@@ -218,10 +215,7 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 	idText := clean(entry.ID)
 	idPart := ""
 	if idWidth > 0 {
-		pad := idWidth - ansi.StringWidth(idText)
-		if pad < 0 {
-			pad = 0
-		}
+		pad := max(idWidth-ansi.StringWidth(idText), 0)
 		styledID := idText
 		if idText != "" {
 			styledID = p.colored(styleBold, idText)
@@ -360,10 +354,7 @@ func (p *Printer) renderLongField(base string, indent int, label, text string, c
 // renderField returns the lines of one field of an entry.
 func (p *Printer) renderField(base, prefixBeforeLabel, label string, labelWidth int, text string, contentWidth int) []string {
 	label = clean(label)
-	pad := labelWidth - ansi.StringWidth(label)
-	if pad < 0 {
-		pad = 0
-	}
+	pad := max(labelWidth-ansi.StringWidth(label), 0)
 	styledLabel := label
 	if label != "" {
 		styledLabel = p.colored(styleLabel, label)
@@ -424,10 +415,7 @@ func renderWrapped(text, firstPrefix, restPrefix string, contentWidth int) []str
 		}
 		return lines
 	}
-	available := contentWidth - max(0, ansi.StringWidth(firstPrefix)-4)
-	if available < 1 {
-		available = 1
-	}
+	available := max(contentWidth-max(0, ansi.StringWidth(firstPrefix)-4), 1)
 	wrapped := wrapWords(text, available)
 	var lines []string
 	for i, line := range wrapped {

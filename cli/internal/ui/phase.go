@@ -151,24 +151,12 @@ func (ph *Phase) frameLocked(now time.Time, width, height int) []string {
 	if ph.note != "" {
 		header += "  " + ph.note
 	}
-	limit := height - 2
-	if limit < 0 {
-		limit = 0
-	}
-	if limit > 10 {
-		limit = 10
-	}
-	rowWidth := width - 1
-	if rowWidth < 0 {
-		rowWidth = 0
-	}
+	limit := min(max(height-2, 0), 10)
+	rowWidth := max(width-1, 0)
 	frame := make([]string, 0, 1+limit)
 	frame = append(frame, header)
 	frame = append(frame, ph.recent.rows(rowWidth, limit)...)
-	truncate := width - 1
-	if truncate < 0 {
-		truncate = 0
-	}
+	truncate := max(width-1, 0)
 	for i, line := range frame {
 		frame[i] = ansi.Truncate(line, truncate, "")
 	}
@@ -201,16 +189,11 @@ func (ph *Phase) colorFrameLine(line string) string {
 
 // eraseSequence returns the sequences that erase the last frame at width.
 func eraseSequence(frame []string, width int) string {
-	if width <= 0 {
-		width = 1
-	}
+	width = max(width, 1)
 	n := 0
 	for _, line := range frame {
 		w := ansi.StringWidth(line)
-		rows := (w + width - 1) / width
-		if rows < 1 {
-			rows = 1
-		}
+		rows := max((w+width-1)/width, 1)
 		n += rows
 	}
 	return "\r" + ansi.CursorUp(n) + ansi.EraseScreenBelow

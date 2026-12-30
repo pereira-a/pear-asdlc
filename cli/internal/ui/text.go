@@ -28,17 +28,13 @@ func wrapLines(text string, width int) string {
 	if width == 0 {
 		return text
 	}
-	if width < 1 {
-		width = 1
-	}
+	width = max(width, 1)
 	return ansi.Wrap(text, width, "")
 }
 
 // formatElapsed returns a duration as mm:ss, or h:mm:ss from one hour.
 func formatElapsed(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
+	d = max(d, 0)
 	hours := int(d / time.Hour)
 	minutes := int(d/time.Minute) % 60
 	seconds := int(d/time.Second) % 60
