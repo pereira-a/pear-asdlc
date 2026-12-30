@@ -29,12 +29,12 @@ type TextSection struct {
 
 // Exists reports whether the file of the document exists.
 func (d *Document) Exists() bool {
-	return d != nil && d.exists
+	return d.exists
 }
 
 // Fields returns the frontmatter fields in file order.
 func (d *Document) Fields() []Field {
-	if d == nil || d.fields == nil {
+	if d.fields == nil {
 		return nil
 	}
 	return append([]Field(nil), d.fields.ordered...)
@@ -42,7 +42,7 @@ func (d *Document) Fields() []Field {
 
 // Sections returns the sections of the document in file order.
 func (d *Document) Sections() []TextSection {
-	if d == nil || !d.exists {
+	if !d.exists {
 		return nil
 	}
 	lines := strings.Split(string(d.data), "\n")
@@ -151,12 +151,8 @@ func ReadDocuments(dir string) (Documents, error) {
 
 // Text returns the text of a section and why pear cannot read the section.
 func (d *Document) Text(heading string) (text, problem string) {
-	if d == nil || !d.exists {
-		name := "unknown.md"
-		if d != nil {
-			name = d.file
-		}
-		return "", name + " does not exist"
+	if !d.exists {
+		return "", d.file + " does not exist"
 	}
 	if !sectionExists(d.data, heading) {
 		return "", fmt.Sprintf("%s has no section %q", d.file, heading)

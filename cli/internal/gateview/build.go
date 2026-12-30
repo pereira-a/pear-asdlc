@@ -55,12 +55,6 @@ func (b *builder) artifactPath() string {
 // items reads an item section and checks its counts one time.
 func (b *builder) items(phase artifact.Phase, heading string) artifact.ItemSection {
 	doc := b.in.Documents[phase]
-	if doc == nil {
-		return artifact.ItemSection{
-			File: string(phase) + ".md", Heading: heading,
-			Problem: string(phase) + ".md does not exist",
-		}
-	}
 	s := doc.Items(heading)
 	key := string(phase) + ":" + heading
 	if !b.checked[key] {
@@ -72,11 +66,7 @@ func (b *builder) items(phase artifact.Phase, heading string) artifact.ItemSecti
 
 // sectionText reads the prose of a section.
 func (b *builder) sectionText(phase artifact.Phase, heading string) (string, string) {
-	doc := b.in.Documents[phase]
-	if doc == nil {
-		return "", string(phase) + ".md does not exist"
-	}
-	return doc.Text(heading)
+	return b.in.Documents[phase].Text(heading)
 }
 
 // problemGroup returns a group for a section that pear cannot read.

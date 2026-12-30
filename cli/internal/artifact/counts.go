@@ -11,7 +11,7 @@ type countCheck struct {
 // CheckCounts compares the frontmatter counts with the items of a section.
 // It returns no text when the section has a problem.
 func (d *Document) CheckCounts(s ItemSection) []string {
-	if s.Problem != "" || d == nil || d.fields == nil {
+	if s.Problem != "" || d.fields == nil {
 		return nil
 	}
 	checks := countChecks(d.phase, s.Heading)

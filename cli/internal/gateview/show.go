@@ -46,17 +46,14 @@ func Show(in Input, status pipeline.PhaseStatus) View {
 // Full builds the complete view of one phase for pear show.
 func Full(in Input, status pipeline.PhaseStatus) View {
 	b := newShowBuilder(in, status)
-	doc := b.in.Documents[status.Phase]
-	if doc != nil {
-		for _, section := range doc.Sections() {
-			title := section.Heading
-			if title == "" {
-				title = "Text"
-			}
-			b.view.More = append(b.view.More, Group{
-				Title: title, Agent: true, Text: section.Text,
-			})
+	for _, section := range b.in.Documents[status.Phase].Sections() {
+		title := section.Heading
+		if title == "" {
+			title = "Text"
 		}
+		b.view.More = append(b.view.More, Group{
+			Title: title, Agent: true, Text: section.Text,
+		})
 	}
 	return b.view
 }
@@ -127,23 +124,21 @@ func (b *builder) buildShowVerify() {
 
 // buildShowPR adds the groups of pr to a show view.
 func (b *builder) buildShowPR() {
-	if doc := b.in.Documents[artifact.PhasePR]; doc != nil {
-		if _, problem := doc.Text("Needs attention"); problem == "" {
-			needs := b.items(artifact.PhasePR, "Needs attention")
-			if needs.Problem != "" {
-				b.view.Needs = append(b.view.Needs, problemGroup(needs))
-			} else if len(needs.Items) > 0 {
-				var entries []Entry
-				for _, item := range needs.Items {
-					entries = append(entries, Entry{
-						ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
-						Fields: itemFields(item, "Needed"),
-					})
-				}
-				b.view.Needs = append(b.view.Needs, Group{
-					Title: "Needs attention", Agent: true, Entries: entries,
+	if _, problem := b.in.Documents[artifact.PhasePR].Text("Needs attention"); problem == "" {
+		needs := b.items(artifact.PhasePR, "Needs attention")
+		if needs.Problem != "" {
+			b.view.Needs = append(b.view.Needs, problemGroup(needs))
+		} else if len(needs.Items) > 0 {
+			var entries []Entry
+			for _, item := range needs.Items {
+				entries = append(entries, Entry{
+					ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
+					Fields: itemFields(item, "Needed"),
 				})
 			}
+			b.view.Needs = append(b.view.Needs, Group{
+				Title: "Needs attention", Agent: true, Entries: entries,
+			})
 		}
 	}
 	if g, ok := b.proseGroup(artifact.PhasePR, "Title"); ok {
@@ -169,9 +164,6 @@ func (b *builder) proseGroup(phase artifact.Phase, heading string) (Group, bool)
 // descriptionGroup joins the submitted description and the sections below it.
 func (b *builder) descriptionGroup() (Group, bool) {
 	doc := b.in.Documents[artifact.PhasePR]
-	if doc == nil {
-		return textProblemGroup("Description", "pr.md does not exist"), true
-	}
 	if text, ok := doc.PRDescription(); ok {
 		if strings.TrimSpace(text) == "" {
 			return Group{}, false
@@ -220,9 +212,6 @@ func (b *builder) descriptionGroup() (Group, bool) {
 // frontmatterGroups returns the Result and Details groups of a phase.
 func (b *builder) frontmatterGroups(phase artifact.Phase) []Group {
 	doc := b.in.Documents[phase]
-	if doc == nil {
-		return nil
-	}
 	fields := doc.Fields()
 	if len(fields) == 0 {
 		return nil

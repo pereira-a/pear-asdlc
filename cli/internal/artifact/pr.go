@@ -57,7 +57,7 @@ func (p PR) Approved() bool {
 
 // PRDescription returns the text below the heading "## Description".
 func (d *Document) PRDescription() (string, bool) {
-	if d == nil || !d.exists {
+	if !d.exists {
 		return "", false
 	}
 	return prDescriptionSection(d.data)

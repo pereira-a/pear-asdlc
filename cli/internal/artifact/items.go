@@ -105,12 +105,9 @@ func contractOf(heading string) (contract, bool) {
 
 // Items reads the contract items of a section.
 func (d *Document) Items(heading string) ItemSection {
-	file := "unknown.md"
-	if d != nil {
-		file = d.file
-	}
+	file := d.file
 	section := ItemSection{File: file, Heading: heading}
-	if d == nil || !d.exists {
+	if !d.exists {
 		section.Problem = file + " does not exist"
 		return section
 	}
