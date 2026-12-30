@@ -13,14 +13,12 @@ import (
 func clean(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\t", "    ")
-	s = ansi.Strip(s)
-	var b strings.Builder
-	for _, r := range s {
+	return strings.Map(func(r rune) rune {
 		if r == '\n' || (r >= 0x20 && r != 0x7f) {
-			b.WriteRune(r)
+			return r
 		}
-	}
-	return b.String()
+		return -1
+	}, ansi.Strip(s))
 }
 
 // wrapLines wraps text at width cells. Width 0 means no wrap.

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -105,23 +106,16 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 
 // renderProse returns the lines of group prose.
 func (p *Printer) renderProse(text string, agent bool, contentWidth int) []string {
-	base := "    "
-	if agent {
-		base = p.agentBase()
-	} else {
-		return hanging(base, base, text, contentWidth)
+	if !agent {
+		return hanging("    ", "    ", text, contentWidth)
 	}
 	var lines []string
-	prevList := false
-	first := true
-	for _, block := range markdown.Blocks(text) {
-		isList := isListBlock(block)
-		if !first && (!prevList || !isList) {
+	blocks := markdown.Blocks(text)
+	for i, block := range blocks {
+		if i > 0 && (!isListBlock(blocks[i-1]) || !isListBlock(block)) {
 			lines = append(lines, p.agentMark())
 		}
-		lines = append(lines, proseBlock(block, base, contentWidth)...)
-		prevList = isList
-		first = false
+		lines = append(lines, proseBlock(block, p.agentBase(), contentWidth)...)
 	}
 	return lines
 }
@@ -150,10 +144,7 @@ func proseBlock(block markdown.Block, base string, contentWidth int) []string {
 
 // proseListItem returns the lines of one list item.
 func proseListItem(block markdown.Block, base string, contentWidth int) []string {
-	marker := block.Marker
-	if marker == "" {
-		marker = "-"
-	}
+	marker := cmp.Or(block.Marker, "-")
 	firstPrefix := base + marker + " "
 	restPrefix := base + strings.Repeat(" ", ansi.StringWidth(marker)+1)
 	return hanging(firstPrefix, restPrefix, markdown.Plain(block.Text), contentWidth)
@@ -207,9 +198,7 @@ type entryLayout struct {
 func (p *Printer) renderEntries(entries []gateview.Entry, layout entryLayout, inNeeds bool, contentWidth int) []string {
 	idWidth := 0
 	for _, entry := range entries {
-		if width := ansi.StringWidth(clean(entry.ID)); width > idWidth {
-			idWidth = width
-		}
+		idWidth = max(idWidth, ansi.StringWidth(clean(entry.ID)))
 	}
 	var lines []string
 	for i, entry := range entries {
@@ -318,9 +307,7 @@ func (p *Printer) longFieldLines(fields []gateview.Field, base, idPart string, l
 func (p *Printer) inlineFieldLines(fields []gateview.Field, base, idPart string, layout entryLayout, firstFieldOnID bool, contentWidth int) []string {
 	labelWidth := 0
 	for _, field := range fields {
-		if width := ansi.StringWidth(clean(field.Label)); width > labelWidth {
-			labelWidth = width
-		}
+		labelWidth = max(labelWidth, ansi.StringWidth(clean(field.Label)))
 	}
 	var lines []string
 	for i, field := range fields {

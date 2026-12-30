@@ -2,7 +2,9 @@ package gateview
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
@@ -122,16 +124,9 @@ func (b *builder) needsAttentionGroups() []Group {
 		})
 }
 
-// summaryGroup returns the summary group of a phase file.
-func (b *builder) summaryGroup(phase artifact.Phase) (Group, bool) {
-	text, problem := b.sectionText(phase, "Summary")
-	if problem != nil {
-		return textProblemGroup("Summary", problem), true
-	}
-	if strings.TrimSpace(text) == "" {
-		return Group{}, false
-	}
-	return Group{Title: "Summary", Agent: true, Text: text}, true
+// summaryGroups returns the summary group of a phase file, a problem group, or nil.
+func (b *builder) summaryGroups(phase artifact.Phase) []Group {
+	return b.proseGroups(phase, "Summary")
 }
 
 // entryID returns the ID of an entry and keeps its remark when asked.
@@ -214,9 +209,7 @@ func (b *builder) unverifiedCommitGroups() []Group {
 func (b *builder) finalReviewMore(verify *artifact.Verify, notes, criteriaGroups []Group) []Group {
 	var groups []Group
 	if verify != nil {
-		if g, ok := b.summaryGroup(artifact.PhaseVerify); ok {
-			groups = append(groups, g)
-		}
+		groups = append(groups, b.summaryGroups(artifact.PhaseVerify)...)
 	}
 	groups = append(groups, notes...)
 	groups = append(groups, criteriaGroups...)
@@ -297,9 +290,7 @@ func Retry(docs artifact.Documents) View {
 func (b *builder) buildNoGo() {
 	blockers, notes := b.findingGroups()
 	b.view.Needs = append(b.view.Needs, blockers...)
-	if g, ok := b.summaryGroup(artifact.PhaseVerify); ok {
-		b.view.More = append(b.view.More, g)
-	}
+	b.view.More = append(b.view.More, b.summaryGroups(artifact.PhaseVerify)...)
 	b.view.More = append(b.view.More, b.criteriaGroups("Criteria that are not met", func(verdict string) bool {
 		return verdict == artifact.CriterionPartial || verdict == artifact.CriterionNotMet ||
 			verdict == artifact.CriterionNotGone
@@ -421,9 +412,7 @@ func (b *builder) deviationGroups() []Group {
 // failedMore returns the More groups of GateFailed.
 func (b *builder) failedMore() []Group {
 	var groups []Group
-	if g, ok := b.summaryGroup(artifact.PhaseImplement); ok {
-		groups = append(groups, g)
-	}
+	groups = append(groups, b.summaryGroups(artifact.PhaseImplement)...)
 	if impl := b.in.Task.Implement; impl != nil {
 		groups = append(groups, Group{
 			Title: "Steps done", Agent: false,
@@ -435,18 +424,12 @@ func (b *builder) failedMore() []Group {
 
 // gateRowNotConfigured reports whether a Gate row has the value not configured.
 func gateRowNotConfigured(item artifact.Item) bool {
-	cells := []string{item.ID}
-	for _, text := range item.Fields {
-		cells = append(cells, text)
-	}
-	for _, cell := range cells {
+	cells := append(slices.Collect(maps.Values(item.Fields)), item.ID)
+	return slices.ContainsFunc(cells, func(cell string) bool {
 		plain := strings.ToLower(strings.TrimSpace(markdown.Plain(cell)))
-		if plain == "not configured" || strings.HasPrefix(plain, "not configured,") ||
-			strings.HasPrefix(plain, "not configured (") {
-			return true
-		}
-	}
-	return false
+		return plain == "not configured" || strings.HasPrefix(plain, "not configured,") ||
+			strings.HasPrefix(plain, "not configured (")
+	})
 }
 
 // buildQuestions adds the groups for GateQuestions.
@@ -470,9 +453,7 @@ func (b *builder) buildQuestions() {
 			Entries: []Entry{{Text: strings.Join(ids, ", ")}},
 		})
 	}
-	if g, ok := b.summaryGroup(phase); ok {
-		b.view.More = append([]Group{g}, b.view.More...)
-	}
+	b.view.More = slices.Concat(b.summaryGroups(phase), b.view.More)
 }
 
 // openQuestions adds the blocking questions and returns the non-blocking and
@@ -574,12 +555,14 @@ func (b *builder) assumptionsGroups() []Group {
 // buildPlanReview adds the groups for GatePlanReview.
 func (b *builder) buildPlanReview() {
 	madeDecisions := b.decisionsGroups()
-	b.view.More = append(b.view.More, b.planSummary()...)
-	b.view.More = append(b.view.More, b.approachGroups()...)
-	b.view.More = append(b.view.More, b.phaseGroups()...)
-	b.view.More = append(b.view.More, madeDecisions...)
-	b.view.More = append(b.view.More, b.assumptionsGroups()...)
-	b.view.More = append(b.view.More, b.notPlannedGroups()...)
+	b.view.More = slices.Concat(
+		b.summaryGroups(artifact.PhasePlan),
+		b.approachGroups(),
+		b.phaseGroups(),
+		madeDecisions,
+		b.assumptionsGroups(),
+		b.notPlannedGroups(),
+	)
 }
 
 // decisionsGroups adds the open decisions group and returns the group of
@@ -590,45 +573,26 @@ func (b *builder) decisionsGroups() []Group {
 		b.view.Needs = append(b.view.Needs, problemGroup(decisions))
 		return nil
 	}
-	var open, made []artifact.Item
+	var open, made []Entry
 	for _, item := range decisions.Items {
+		entry := Entry{ID: entryID(item, false), Text: strings.TrimSpace(item.Fields[artifact.ColumnDecision])}
 		if item.Decided() {
-			made = append(made, item)
+			entry.Fields = itemFields(item, artifact.ColumnProposal)
+			made = append(made, entry)
 		} else {
-			open = append(open, item)
+			entry.Fields = itemFields(item, artifact.ColumnProposal, artifact.ColumnReason)
+			open = append(open, entry)
 		}
 	}
 	if len(open) > 0 {
-		var entries []Entry
-		for _, item := range open {
-			entries = append(entries, Entry{
-				ID: entryID(item, false), Text: strings.TrimSpace(item.Fields[artifact.ColumnDecision]),
-				Fields: itemFields(item, artifact.ColumnProposal, artifact.ColumnReason),
-			})
-		}
 		b.view.Needs = append(b.view.Needs, Group{
-			Title: "Open decisions", Agent: true, Entries: entries, LongFields: true,
+			Title: "Open decisions", Agent: true, Entries: open, LongFields: true,
 		})
 	}
 	if len(made) == 0 {
 		return nil
 	}
-	var entries []Entry
-	for _, item := range made {
-		entries = append(entries, Entry{
-			ID: entryID(item, false), Text: strings.TrimSpace(item.Fields[artifact.ColumnDecision]),
-			Fields: itemFields(item, artifact.ColumnProposal),
-		})
-	}
-	return []Group{{Title: "Decisions already made", Agent: true, Entries: entries}}
-}
-
-// planSummary returns the Summary group of plan.md.
-func (b *builder) planSummary() []Group {
-	if g, ok := b.summaryGroup(artifact.PhasePlan); ok {
-		return []Group{g}
-	}
-	return nil
+	return []Group{{Title: "Decisions already made", Agent: true, Entries: made}}
 }
 
 // approachGroups returns the Approach group of plan.md.

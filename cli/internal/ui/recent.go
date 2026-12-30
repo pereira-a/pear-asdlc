@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -23,30 +24,23 @@ type recent struct {
 // add adds an activity. A known ID replaces the earlier activity in place.
 // A failed tool call moves to the end.
 func (r *recent) add(a activity.Activity) {
-	if a.ID != "" {
-		for i := range r.items {
-			if r.items[i].ID != a.ID {
-				continue
-			}
-			if a.Kind == activity.KindTool && a.Failed {
-				r.items = append(r.items[:i], r.items[i+1:]...)
-				r.items = append(r.items, a)
-			} else {
-				r.items[i] = a
-			}
-			r.trim()
-			return
-		}
+	i := slices.IndexFunc(r.items, func(old activity.Activity) bool {
+		return a.ID != "" && old.ID == a.ID
+	})
+	switch {
+	case i < 0:
+		r.items = append(r.items, a)
+	case a.Kind == activity.KindTool && a.Failed:
+		r.items = append(slices.Delete(r.items, i, i+1), a)
+	default:
+		r.items[i] = a
 	}
-	r.items = append(r.items, a)
-	r.trim()
+	r.items = lastN(r.items, 10)
 }
 
-// trim keeps the last 10 activities.
-func (r *recent) trim() {
-	if len(r.items) > 10 {
-		r.items = r.items[len(r.items)-10:]
-	}
+// lastN returns the last n items of s, or all items when it has fewer.
+func lastN[T any](s []T, n int) []T {
+	return s[max(len(s)-n, 0):]
 }
 
 // rows returns the last lines of the activities, with at most limit lines.
@@ -64,10 +58,7 @@ func (r *recent) rows(width, limit int, p *Printer) []string {
 	for _, a := range r.items {
 		lines = append(lines, activityRows(a, width, contentWidth, p)...)
 	}
-	if len(lines) > limit {
-		lines = lines[len(lines)-limit:]
-	}
-	return lines
+	return lastN(lines, limit)
 }
 
 // activityRows returns the lines of one activity.
