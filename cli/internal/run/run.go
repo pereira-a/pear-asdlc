@@ -96,7 +96,10 @@ func (r *Runner) Run(ctx context.Context) error {
 // It joins the error with the first terminal write error, so neither is lost.
 func (r *Runner) report(err error) error {
 	if err == nil {
-		return r.UI.Err()
+		err = r.UI.Err()
+	}
+	if err == nil {
+		return nil
 	}
 	if r.showPhaseError(err) {
 		return joinError(err, r.UI.Err())

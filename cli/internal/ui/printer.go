@@ -67,14 +67,12 @@ type Printer struct {
 	err error
 }
 
-// write writes text to w and keeps the first write error.
+// write writes text to w and keeps the first write error. It still writes after
+// an error, because stderr can work when stdout does not.
 func (p *Printer) write(w io.Writer, text string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.err != nil {
-		return
-	}
-	if _, err := io.WriteString(w, text); err != nil {
+	if _, err := io.WriteString(w, text); err != nil && p.err == nil {
 		p.err = err
 	}
 }
