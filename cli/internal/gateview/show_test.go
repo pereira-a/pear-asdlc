@@ -1,6 +1,7 @@
 package gateview_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -108,6 +109,66 @@ func TestShowFitsEachPhase(t *testing.T) {
 			assert.Equal(t, string(tc.phase)+": blocked", view.Title)
 		})
 	}
+
+	t.Run("prepared pr", func(t *testing.T) {
+		const headCommit = "f7a8b9c0123456789abcdef0123456789abcdef0"
+		content := "---\n" +
+			"task_id: pr-task\n" +
+			"phase: pr\n" +
+			"version: 1\n" +
+			"based_on_verify_version: 1\n" +
+			"status: prepared\n" +
+			"review: pending\n" +
+			"approval:\n" +
+			"head_commit: " + headCommit + "\n" +
+			"base: main\n" +
+			"head: feat/pr-task\n" +
+			"state: draft\n" +
+			"labels: []\n" +
+			"reviewers: []\n" +
+			"pr_url:\n" +
+			"pr_number:\n" +
+			"failure:\n" +
+			"---\n\n" +
+			"# PR: Test\n\n" +
+			"## Needs attention\n\n" +
+			"| ID | Item | Needed |\n" +
+			"|----|------|--------|\n" +
+			"| NA-1 | Check the commit message. | Fix it. |\n\n" +
+			"## Title\n\n" +
+			"`feat: add thing (PROJ-123)`\n\n" +
+			"## Description\n\n" +
+			"The description.\n\n" +
+			"## Changes\n\n" +
+			"- One change.\n"
+		dir := filepath.Join(t.TempDir(), "pr-task")
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		writeFile(t, dir, "pr.md", content)
+		task, docs := loadFixture(t, dir)
+		view := gateview.Show(gateview.Input{Dir: dir, Task: task, Documents: docs},
+			pipeline.PhaseStatus{Phase: artifact.PhasePR, Version: 1, State: pipeline.StateBlocked})
+
+		result := group(t, view.Fields, "Result")
+		require.Len(t, result.Entries, 1)
+		var gotFields []string
+		for _, field := range result.Entries[0].Fields {
+			gotFields = append(gotFields, field.Label)
+		}
+		assert.Equal(t, []string{
+			"version", "status", "pr_url", "pr_number", "state", "base", "head",
+			"review", "labels", "reviewers", "failure",
+		}, gotFields)
+		assert.Equal(t, []string{"Needs attention"}, titles(view.Needs))
+		needs := group(t, view.Needs, "Needs attention")
+		require.Len(t, needs.Entries, 1)
+		assert.Equal(t, "NA-1", needs.Entries[0].ID)
+		assert.Equal(t, "Check the commit message.", needs.Entries[0].Text)
+		assert.Equal(t, []gateview.Field{{Label: "Needed", Text: "Fix it."}}, needs.Entries[0].Fields)
+		assert.Equal(t, []string{"Title", "Description"}, titles(view.More))
+		assert.Equal(t, "`feat: add thing (PROJ-123)`", group(t, view.More, "Title").Text)
+		assert.Equal(t, "The description.\n\n## Changes\n\n- One change.", group(t, view.More, "Description").Text)
+		assert.Equal(t, filepath.Join(dir, "pr.md"), view.Artifact)
+	})
 
 	t.Run("pr description with headings", func(t *testing.T) {
 		dir := t.TempDir()
