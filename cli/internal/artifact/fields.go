@@ -132,8 +132,8 @@ func (f *fields) text(name string, required bool) (string, bool) {
 }
 
 // enum returns the value of a field when it is one of the allowed values.
-func (f *fields) enum(name string, allowed []string, required bool) (string, bool) {
-	v, ok := f.text(name, required)
+func (f *fields) enum(name string, allowed []string) (string, bool) {
+	v, ok := f.text(name, true)
 	if !ok {
 		return "", false
 	}

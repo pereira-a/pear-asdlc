@@ -6,12 +6,12 @@ func parseIngest(f *fields) (*Ingest, []error) {
 	p := &Ingest{}
 	p.Version, _ = f.integer("version", 1, true)
 	p.Source, _ = f.text("source", false)
-	status, _ := f.enum("status", []string{"draft", "complete"}, true)
+	status, _ := f.enum("status", []string{"draft", "complete"})
 	p.Status = Status(status)
 	if status == string(StatusDraft) {
 		return p, f.errs
 	}
-	gate, _ := f.enum("gate", []string{"pass", "block"}, true)
+	gate, _ := f.enum("gate", []string{"pass", "block"})
 	p.Gate = Gate(gate)
 	p.BlockingQuestions, _ = f.integer("blocking_questions", 0, true)
 	return p, f.errs
@@ -23,12 +23,12 @@ func parseResearch(f *fields) (*Research, []error) {
 	p := &Research{}
 	p.Version, _ = f.integer("version", 1, true)
 	p.BasedOnIngest, _ = f.integer("based_on_ingest_version", 1, true)
-	status, _ := f.enum("status", []string{"draft", "complete"}, true)
+	status, _ := f.enum("status", []string{"draft", "complete"})
 	p.Status = Status(status)
 	if status == string(StatusDraft) {
 		return p, f.errs
 	}
-	gate, _ := f.enum("gate", []string{"pass", "block"}, true)
+	gate, _ := f.enum("gate", []string{"pass", "block"})
 	p.Gate = Gate(gate)
 	p.BlockingQuestions, _ = f.integer("blocking_questions", 0, true)
 	p.ContradictedAssumptions, _ = f.integer("contradicted_assumptions", 0, true)
@@ -42,12 +42,12 @@ func parsePlan(f *fields) (*Plan, []error) {
 	p.Version, _ = f.integer("version", 1, true)
 	p.BasedOnIngest, _ = f.integer("based_on_ingest_version", 1, true)
 	p.BasedOnResearch, _ = f.integer("based_on_research_version", 1, true)
-	status, _ := f.enum("status", []string{"draft", "complete"}, true)
+	status, _ := f.enum("status", []string{"draft", "complete"})
 	p.Status = Status(status)
 	if status == string(StatusDraft) {
 		return p, f.errs
 	}
-	review, _ := f.enum("review", []string{"pending", "approved"}, true)
+	review, _ := f.enum("review", []string{"pending", "approved"})
 	p.Review = Review(review)
 	p.DecisionsForReview, _ = f.integer("decisions_for_review", 0, true)
 	return p, f.errs
@@ -59,9 +59,9 @@ func parseImplement(f *fields) (*Implement, []error) {
 	p := &Implement{}
 	p.Version, _ = f.integer("version", 1, true)
 	p.BasedOnPlan, _ = f.integer("based_on_plan_version", 1, true)
-	status, _ := f.enum("status", []string{"in_progress", "complete", "failed"}, true)
+	status, _ := f.enum("status", []string{"in_progress", "complete", "failed"})
 	p.Status = Status(status)
-	gate, _ := f.enum("gate", []string{"pass", "fail", "not_run"}, true)
+	gate, _ := f.enum("gate", []string{"pass", "fail", "not_run"})
 	p.Gate = Gate(gate)
 	p.Branch, _ = f.text("branch", true)
 	base, ok := f.text("base_commit", true)
@@ -82,16 +82,16 @@ func parseVerify(f *fields) (*Verify, []error) {
 	p.Version, _ = f.integer("version", 1, true)
 	p.BasedOnPlan, _ = f.integer("based_on_plan_version", 1, true)
 	p.BasedOnImplement, _ = f.integer("based_on_implement_version", 1, true)
-	status, _ := f.enum("status", []string{"draft", "complete"}, true)
+	status, _ := f.enum("status", []string{"draft", "complete"})
 	p.Status = Status(status)
 	if status == string(StatusDraft) {
 		return p, f.errs
 	}
-	verdict, _ := f.enum("verdict", []string{"GO", "NO_GO", "SKIPPED"}, true)
+	verdict, _ := f.enum("verdict", []string{"GO", "NO_GO", "SKIPPED"})
 	p.Verdict = Verdict(verdict)
 	switch p.Verdict {
 	case VerdictNoGo:
-		returnsTo, _ := f.enum("returns_to", []string{"ingest", "plan", "implement"}, true)
+		returnsTo, _ := f.enum("returns_to", []string{"ingest", "plan", "implement"})
 		p.ReturnsTo = Phase(returnsTo)
 		p.Blockers, _ = f.integer("blockers", 0, true)
 		p.NoGoCount, _ = f.integer("no_go_count", 1, true)
@@ -105,7 +105,7 @@ func parseVerify(f *fields) (*Verify, []error) {
 		p.VerifiedCommit = commit
 	case VerdictSkipped:
 		f.mustBeEmpty("returns_to", verdict)
-		_, _ = f.enum("skipped_by", []string{"user"}, true)
+		_, _ = f.enum("skipped_by", []string{"user"})
 	}
 	return p, f.errs
 }
@@ -116,7 +116,7 @@ func parsePR(f *fields) (*PR, []error) {
 	p := &PR{}
 	p.Version, _ = f.integer("version", 1, true)
 	p.BasedOnVerify, _ = f.integer("based_on_verify_version", 1, true)
-	status, _ := f.enum("status", []string{"prepared", "complete", "failed"}, true)
+	status, _ := f.enum("status", []string{"prepared", "complete", "failed"})
 	p.Status = Status(status)
 	_, hasHead := f.value("head_commit")
 	if status != string(StatusPrepared) && !hasHead {
@@ -128,7 +128,7 @@ func parsePR(f *fields) (*PR, []error) {
 		}
 		return p, f.errs
 	}
-	review, _ := f.enum("review", []string{"pending", "approved"}, true)
+	review, _ := f.enum("review", []string{"pending", "approved"})
 	p.Review = Review(review)
 	p.Approval, _ = f.text("approval", false)
 	commit, ok := f.text("head_commit", true)
@@ -144,7 +144,7 @@ func parsePR(f *fields) (*PR, []error) {
 	if p.Base != "" && p.Head != "" && p.Base == p.Head {
 		f.errf("field %q: value %q is equal to base, want a different branch", "head", p.Head)
 	}
-	state, _ := f.enum("state", []string{"draft", "ready"}, true)
+	state, _ := f.enum("state", []string{"draft", "ready"})
 	p.State = state
 	if status == string(StatusComplete) {
 		p.URL, _ = f.text("pr_url", true)
