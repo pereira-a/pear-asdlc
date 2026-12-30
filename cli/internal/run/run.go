@@ -182,6 +182,30 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	return r.runHeadless(ctx, phase, prompt(in), note, "")
 }
 
+// sessionResult is what one pi session produced.
+type sessionResult struct {
+	text    string
+	logPath string
+	display *ui.Phase
+	err     error
+}
+
+// runSession starts the display, runs pi and stops the display.
+func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix string) sessionResult {
+	logPath := r.logPath(logPrefix)
+	ph := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
+	text, err := pi.Run(ctx, pi.Session{
+		Dir:       r.Root,
+		Model:     r.Config.Model(phase),
+		SessionID: sessionID,
+		Prompt:    promptText,
+		LogPath:   logPath,
+		Activity:  ph.Activity,
+	})
+	ph.Stop()
+	return sessionResult{text: text, logPath: logPath, display: ph, err: err}
+}
+
 // runHeadless runs one phase in a new headless pi session and checks its result.
 func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note, approved string) error {
 	if err := r.UI.Err(); err != nil {
@@ -199,34 +223,24 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 	if approved != "" {
 		logName = "open-pr"
 	}
-	logPath := r.logPath(logName)
-	ph := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
-	defer ph.Stop()
-	text, runErr := pi.Run(ctx, pi.Session{
-		Dir:      r.Root,
-		Model:    r.Config.Model(phase),
-		Prompt:   promptText,
-		LogPath:  logPath,
-		Activity: ph.Activity,
-	})
-	ph.Stop()
+	result := r.runSession(ctx, phase, "", promptText, note, logName)
 	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
 	if rejectErr != nil {
-		ph.Fail(rejectErr.Error(), existingLogPath(logPath), text)
+		result.display.Fail(rejectErr.Error(), existingLogPath(result.logPath), result.text)
 		return shownError{fmt.Errorf("%s: %w", phase, rejectErr)}
 	}
 	if rejected {
 		r.UI.Info(prApprovalRejectedMessage)
 	}
-	if runErr != nil {
-		ph.Fail(runErr.Error(), existingLogPath(logPath), text)
-		return shownError{fmt.Errorf("%s: %w", phase, runErr)}
+	if result.err != nil {
+		result.display.Fail(result.err.Error(), existingLogPath(result.logPath), result.text)
+		return shownError{fmt.Errorf("%s: %w", phase, result.err)}
 	}
 	if err := r.checkResult(ctx, phase, before, approved); err != nil {
-		ph.Fail(err.Error(), existingLogPath(logPath), text)
+		result.display.Fail(err.Error(), existingLogPath(result.logPath), result.text)
 		return shownError{err}
 	}
-	ph.Done(text)
+	result.display.Done(result.text)
 	return nil
 }
 

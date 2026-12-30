@@ -124,71 +124,62 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 	if last.ID == "" {
 		r.UI.Info(fmt.Sprintf("pear has no pi session of %s for this task. Your feedback goes to a new session.", phase))
 	}
-	runOnce := func(sessionID string, saved pi.SavedSession) (string, string, *ui.Phase, error) {
+	runOnce := func(sessionID string, saved pi.SavedSession) sessionResult {
 		if err := r.UI.Err(); err != nil {
-			return "", "", nil, err
+			return sessionResult{err: err}
 		}
 		prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
 		if err != nil {
-			return "", "", nil, err
+			return sessionResult{err: err}
 		}
 		in, err := r.feedbackInput(ctx, task, phase, text, saved)
 		if err != nil {
-			return "", "", nil, err
+			return sessionResult{err: err}
 		}
-		ph := r.UI.StartPhase(string(phase), r.Config.Model(phase), "feedback")
-		logPath := r.logPath(string(phase))
-		finalText, runErr := pi.Run(ctx, pi.Session{
-			Dir:       r.Root,
-			Model:     r.Config.Model(phase),
-			SessionID: sessionID,
-			Prompt:    prompt(in),
-			LogPath:   logPath,
-			Activity:  ph.Activity,
-		})
-		ph.Stop()
+		result := r.runSession(ctx, phase, sessionID, prompt(in), "feedback", string(phase))
 		prRejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, "")
 		if rejectErr != nil {
-			return finalText, logPath, ph, rejectErr
+			result.err = rejectErr
+			return result
 		}
 		if prRejected {
 			r.UI.Info(prApprovalRejectedMessage)
 		}
-		return finalText, logPath, ph, runErr
+		return result
 	}
-	finalText, logPath, ph, runErr := runOnce(last.ID, last)
-	if runErr != nil && ph == nil {
-		return runErr
+	result := runOnce(last.ID, last)
+	if result.err != nil && result.display == nil {
+		return result.err
 	}
-	if errors.Is(runErr, pi.ErrSessionNotFound) {
+	if errors.Is(result.err, pi.ErrSessionNotFound) {
 		r.UI.Info(fmt.Sprintf("The pi session of %s does not exist any more. Your feedback goes to a new session.", phase))
-		finalText, logPath, ph, runErr = runOnce("", pi.SavedSession{})
-		if runErr != nil && ph == nil {
-			return runErr
+		result = runOnce("", pi.SavedSession{})
+		if result.err != nil && result.display == nil {
+			return result.err
 		}
 	}
 	rejected, rejectErr := artifact.RejectApproval(r.Dir, planBefore)
 	var stateErr error
-	if runErr == nil && rejectErr == nil {
+	if result.err == nil && rejectErr == nil {
 		_, _, stateErr = ReadState(ctx, r.Root, r.Dir, r.Spec)
 	}
 	var failErr error
 	switch {
-	case runErr != nil:
-		failErr = runErr
+	case result.err != nil:
+		failErr = result.err
 	case rejectErr != nil:
 		failErr = rejectErr
 	case stateErr != nil:
 		failErr = stateErr
 	}
 	if failErr != nil {
-		ph.Fail(failErr.Error(), existingLogPath(logPath), finalText)
+		result.display.Fail(failErr.Error(), existingLogPath(result.logPath), result.text)
 		if rejected {
 			r.UI.Info(approvalMessage)
 		}
 		return shownError{fmt.Errorf("%s: %w", phase, failErr)}
 	}
-	ph.Done(finalText)
+	result.display.Done(result.text)
 	if rejected {
 		r.UI.Info(approvalMessage)
 	}
