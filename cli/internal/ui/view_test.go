@@ -371,6 +371,29 @@ func TestViewAlignsLongItem(t *testing.T) {
 	})
 }
 
+func TestViewShowsColumnsOfTableWithoutRows(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{name: "one column with a colon", text: "Title\n:--\n", want: "  ┃ Title\n"},
+		{name: "two columns", text: "| A | B |\n|---|---|\n", want: "  ┃ A; B\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			view := gateview.View{
+				More: []gateview.Group{{Title: "Summary", Agent: true, Text: tc.text}},
+			}
+			var out, errOut bytes.Buffer
+			p := New(&out, &errOut)
+			p.View(view)
+			require.NoError(t, p.Err())
+			assert.Contains(t, out.String(), tc.want)
+		})
+	}
+}
+
 func TestViewShowsNoMarkdownTable(t *testing.T) {
 	fixtures := []string{"ran-task", "failed-task"}
 	gates := []pipeline.GateKind{
