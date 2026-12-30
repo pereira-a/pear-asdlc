@@ -20,61 +20,58 @@ type sectionRule struct {
 var sectionRules = [...]sectionRule{
 	{
 		phase: PhaseIngest, heading: "Dependencies and blockers",
-		columns: []string{"ID", "Depends on", "Status", "Blocking"},
-		values:  map[string][]string{"Blocking": {"yes", "no"}},
+		columns: []string{ColumnID, ColumnDependsOn, ColumnStatus, ColumnBlocking},
+		values:  map[string][]string{ColumnBlocking: {BlockingYes, BlockingNo}},
 	},
 	{
 		phase: PhaseIngest, heading: "Open questions",
-		columns: []string{"ID", "Question", "Blocking", "Who can answer"},
-		values:  map[string][]string{"Blocking": {"yes", "no"}},
+		columns: []string{ColumnID, ColumnQuestion, ColumnBlocking, ColumnWhoCanAnswer},
+		values:  map[string][]string{ColumnBlocking: {BlockingYes, BlockingNo}},
 		counts: []countRule{
 			{field: "open_questions", count: func(items []Item) int {
 				return countItems(items, func(item Item) bool { return !item.Resolved() })
 			}},
 			{field: "blocking_questions", count: func(items []Item) int {
 				return countItems(items, func(item Item) bool {
-					value, _ := item.Value("Blocking")
-					return value == "yes" && !item.Resolved()
+					return item.Blocking() == BlockingYes && !item.Resolved()
 				})
 			}},
 		},
 	},
 	{
 		phase: PhaseIngest, heading: "Assumptions",
-		columns: []string{"ID", "Assumption", "Risk if wrong"},
+		columns: []string{ColumnID, ColumnAssumption, ColumnRiskIfWrong},
 		counts: []countRule{
 			{field: "assumptions", count: func(items []Item) int { return len(items) }},
 		},
 	},
 	{
 		phase: PhaseResearch, heading: "Open questions",
-		columns: []string{"ID", "Question", "Blocking", "Who can answer"},
-		values:  map[string][]string{"Blocking": {"yes", "no"}},
+		columns: []string{ColumnID, ColumnQuestion, ColumnBlocking, ColumnWhoCanAnswer},
+		values:  map[string][]string{ColumnBlocking: {BlockingYes, BlockingNo}},
 		counts: []countRule{
 			{field: "blocking_questions", count: func(items []Item) int {
 				return countItems(items, func(item Item) bool {
-					value, _ := item.Value("Blocking")
-					return value == "yes" && !item.Resolved()
+					return item.Blocking() == BlockingYes && !item.Resolved()
 				})
 			}},
 		},
 	},
 	{
 		phase: PhaseResearch, heading: "Assumptions check",
-		columns: []string{"Ingest ID", "Status", "Evidence"},
-		values:  map[string][]string{"Status": {"confirmed", "contradicted", "unverified"}},
+		columns: []string{ColumnIngestID, ColumnStatus, ColumnEvidence},
+		values:  map[string][]string{ColumnStatus: {AssumptionConfirmed, AssumptionContradicted, AssumptionUnverified}},
 		counts: []countRule{
 			{field: "contradicted_assumptions", count: func(items []Item) int {
 				return countItems(items, func(item Item) bool {
-					value, _ := item.Value("Status")
-					return value == "contradicted"
+					return item.Status() == AssumptionContradicted
 				})
 			}},
 		},
 	},
 	{
 		phase: PhasePlan, heading: "Decisions for review",
-		columns: []string{"ID", "Decision", "Proposal", "Reason"},
+		columns: []string{ColumnID, ColumnDecision, ColumnProposal, ColumnReason},
 		counts: []countRule{
 			{field: "decisions_for_review", count: func(items []Item) int {
 				return countItems(items, func(item Item) bool { return !item.Decided() })
@@ -83,7 +80,7 @@ var sectionRules = [...]sectionRule{
 	},
 	{
 		phase: PhasePlan, heading: "Phases and steps",
-		columns: []string{"Step", "Instruction"},
+		columns: []string{ColumnStep, ColumnInstruction},
 		counts: []countRule{
 			{field: "phases", count: func(items []Item) int { return len(items) }},
 			{field: "steps", count: func(items []Item) int {
@@ -97,50 +94,50 @@ var sectionRules = [...]sectionRule{
 	},
 	{
 		phase: PhasePlan, heading: "Not planned",
-		columns: []string{"Item", "Reason"},
+		columns: []string{ColumnItem, ColumnReason},
 	},
 	{
 		phase: PhaseImplement, heading: "Phase verification",
-		columns: []string{"Phase", "Command", "Result"},
+		columns: []string{ColumnPhase, ColumnCommand, ColumnResult},
 	},
 	{
 		phase: PhaseImplement, heading: "Gate",
-		columns: []string{"Check", "Command", "Exit code", "Result"},
+		columns: []string{ColumnCheck, ColumnCommand, ColumnExitCode, ColumnResult},
 	},
 	{
 		phase: PhaseImplement, heading: "Deviations",
-		columns: []string{"ID", "Step", "What happened", "Needed"},
+		columns: []string{ColumnID, ColumnStep, ColumnWhatHappened, ColumnNeeded},
 		counts: []countRule{
 			{field: "deviations", count: func(items []Item) int { return len(items) }},
 		},
 	},
 	{
 		phase: PhaseVerify, heading: "Acceptance criteria",
-		columns: []string{"AC", "Verdict", "Notes"},
-		values:  map[string][]string{"Verdict": {"met", "partial", "not met", "gone", "not gone"}},
+		columns: []string{ColumnAC, ColumnVerdict, ColumnNotes},
+		values: map[string][]string{ColumnVerdict: {
+			CriterionMet, CriterionPartial, CriterionNotMet, CriterionGone, CriterionNotGone,
+		}},
 	},
 	{
 		phase: PhaseVerify, heading: "Findings",
-		columns: []string{"ID", "Severity", "Finding", "Evidence", "Returns to"},
-		values:  map[string][]string{"Severity": {"blocker", "note"}},
+		columns: []string{ColumnID, ColumnSeverity, ColumnFinding, ColumnEvidence, ColumnReturnsTo},
+		values:  map[string][]string{ColumnSeverity: {SeverityBlocker, SeverityNote}},
 		counts: []countRule{
 			{field: "blockers", count: func(items []Item) int {
 				return countItems(items, func(item Item) bool {
-					value, _ := item.Value("Severity")
-					return value == "blocker"
+					return item.Severity() == SeverityBlocker
 				})
 			}},
 			{field: "notes", count: func(items []Item) int {
 				return countItems(items, func(item Item) bool {
-					value, _ := item.Value("Severity")
-					return value == "note"
+					return item.Severity() == SeverityNote
 				})
 			}},
 		},
 	},
 	{
 		phase: PhasePR, heading: "Needs attention",
-		columns: []string{"ID", "Item", "Needed"},
+		columns: []string{ColumnID, ColumnItem, ColumnNeeded},
 	},
 }
 

@@ -224,8 +224,8 @@ func (b *builder) buildPR() {
 		var entries []Entry
 		for _, item := range needs.Items {
 			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
-				Fields: itemFields(item, "Needed"),
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnItem]),
+				Fields: itemFields(item, artifact.ColumnNeeded),
 			})
 		}
 		b.view.Needs = append(b.view.Needs, Group{
@@ -296,7 +296,8 @@ func (b *builder) buildNoGo() {
 		b.view.More = append(b.view.More, g)
 	}
 	b.view.More = append(b.view.More, b.criteriaGroups("Criteria that are not met", func(verdict string) bool {
-		return verdict == "partial" || verdict == "not met" || verdict == "not gone"
+		return verdict == artifact.CriterionPartial || verdict == artifact.CriterionNotMet ||
+			verdict == artifact.CriterionNotGone
 	})...)
 	if len(notes) > 0 {
 		b.view.More = append(b.view.More, Group{Title: "Notes", Agent: true, Entries: notes})
@@ -311,12 +312,12 @@ func (b *builder) criteriaGroups(title string, keep func(verdict string) bool) [
 	}
 	var entries []Entry
 	for _, item := range criteria.Items {
-		value, _ := item.Value("Verdict")
+		value := item.Verdict()
 		if keep != nil && !keep(value) {
 			continue
 		}
 		text := value
-		if note := strings.TrimSpace(item.Fields["Notes"]); note != "" {
+		if note := strings.TrimSpace(item.Fields[artifact.ColumnNotes]); note != "" {
 			text += ": " + note
 		}
 		entries = append(entries, Entry{ID: entryID(item, true), Text: text})
@@ -330,15 +331,15 @@ func (b *builder) criteriaGroups(title string, keep func(verdict string) bool) [
 // findingGroups splits findings into blockers and notes.
 func findingGroups(items []artifact.Item) (blockers, notes []Entry) {
 	for _, item := range items {
-		value, _ := item.Value("Severity")
+		value := item.Severity()
 		entry := Entry{
-			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Finding"]),
-			Fields: itemFields(item, "Evidence", "Returns to"),
+			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnFinding]),
+			Fields: itemFields(item, artifact.ColumnEvidence, artifact.ColumnReturnsTo),
 		}
 		switch value {
-		case "blocker":
+		case artifact.SeverityBlocker:
 			blockers = append(blockers, entry)
-		case "note":
+		case artifact.SeverityNote:
 			notes = append(notes, entry)
 		}
 	}
@@ -354,13 +355,13 @@ func (b *builder) buildFailed() {
 		b.view.Needs = append(b.view.Needs, problemGroup(phaseVerification))
 	} else {
 		for _, item := range phaseVerification.Items {
-			value, _ := item.Value("Result")
+			value, _ := item.Value(artifact.ColumnResult)
 			if value == "pass" {
 				continue
 			}
 			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Command"]),
-				Fields: itemFields(item, "Result"),
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnCommand]),
+				Fields: itemFields(item, artifact.ColumnResult),
 			})
 		}
 	}
@@ -371,13 +372,13 @@ func (b *builder) buildFailed() {
 			if gateRowNotConfigured(item) {
 				continue
 			}
-			code, _ := item.Value("Exit code")
+			code, _ := item.Value(artifact.ColumnExitCode)
 			if code == "0" {
 				continue
 			}
 			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Command"]),
-				Fields: itemFields(item, "Exit code", "Result"),
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnCommand]),
+				Fields: itemFields(item, artifact.ColumnExitCode, artifact.ColumnResult),
 			})
 		}
 	}
@@ -394,8 +395,8 @@ func (b *builder) buildFailed() {
 		var entries []Entry
 		for _, item := range deviations.Items {
 			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["What happened"]),
-				Fields: itemFields(item, "Step", "Needed"),
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnWhatHappened]),
+				Fields: itemFields(item, artifact.ColumnStep, artifact.ColumnNeeded),
 			})
 		}
 		if len(entries) > 0 {
@@ -444,8 +445,8 @@ func (b *builder) buildQuestions() {
 				resolved = append(resolved, item)
 				continue
 			}
-			value, _ := item.Value("Blocking")
-			if value == "yes" {
+			value := item.Blocking()
+			if value == artifact.BlockingYes {
 				blocking = append(blocking, item)
 			} else {
 				nonBlocking = append(nonBlocking, item)
@@ -461,13 +462,12 @@ func (b *builder) buildQuestions() {
 	} else {
 		var entries []Entry
 		for _, item := range dependencies.Items {
-			value, _ := item.Value("Blocking")
-			if value != "yes" {
+			if item.Blocking() != artifact.BlockingYes {
 				continue
 			}
 			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Depends on"]),
-				Fields: itemFields(item, "Status"),
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnDependsOn]),
+				Fields: itemFields(item, artifact.ColumnStatus),
 			})
 		}
 		if len(entries) > 0 {
@@ -500,8 +500,8 @@ func questionGroup(title string, items []artifact.Item) (Group, bool) {
 	var entries []Entry
 	for _, item := range items {
 		entries = append(entries, Entry{
-			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Question"]),
-			Fields: itemFields(item, "Who can answer"),
+			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnQuestion]),
+			Fields: itemFields(item, artifact.ColumnWhoCanAnswer),
 		})
 	}
 	if len(entries) == 0 {
@@ -523,18 +523,17 @@ func (b *builder) contradictedAssumptions() {
 		b.view.Needs = append(b.view.Needs, problemGroup(ingest))
 	} else {
 		for _, item := range ingest.Items {
-			assumptions[item.ID] = strings.TrimSpace(item.Fields["Assumption"])
+			assumptions[item.ID] = strings.TrimSpace(item.Fields[artifact.ColumnAssumption])
 		}
 	}
 	var entries []Entry
 	for _, item := range check.Items {
-		value, _ := item.Value("Status")
-		if value != "contradicted" {
+		if item.Status() != artifact.AssumptionContradicted {
 			continue
 		}
 		entries = append(entries, Entry{
 			ID: entryID(item, true), Text: assumptions[item.ID],
-			Fields: itemFields(item, "Evidence"),
+			Fields: itemFields(item, artifact.ColumnEvidence),
 		})
 	}
 	if len(entries) > 0 {
@@ -551,7 +550,8 @@ func (b *builder) assumptionsGroups() []Group {
 	var entries []Entry
 	for _, item := range assumptionSection.Items {
 		text := fmt.Sprintf("%s (risk: %s)",
-			strings.TrimSpace(item.Fields["Assumption"]), strings.TrimSpace(item.Fields["Risk if wrong"]))
+			strings.TrimSpace(item.Fields[artifact.ColumnAssumption]),
+			strings.TrimSpace(item.Fields[artifact.ColumnRiskIfWrong]))
 		entries = append(entries, Entry{ID: entryID(item, true), Text: text})
 	}
 	if len(entries) == 0 {
@@ -579,8 +579,8 @@ func (b *builder) buildPlanReview() {
 			var entries []Entry
 			for _, item := range open {
 				entries = append(entries, Entry{
-					ID: entryID(item, false), Text: strings.TrimSpace(item.Fields["Decision"]),
-					Fields: itemFields(item, "Proposal", "Reason"),
+					ID: entryID(item, false), Text: strings.TrimSpace(item.Fields[artifact.ColumnDecision]),
+					Fields: itemFields(item, artifact.ColumnProposal, artifact.ColumnReason),
 				})
 			}
 			b.view.Needs = append(b.view.Needs, Group{
@@ -591,8 +591,8 @@ func (b *builder) buildPlanReview() {
 			var entries []Entry
 			for _, item := range made {
 				entries = append(entries, Entry{
-					ID: entryID(item, false), Text: strings.TrimSpace(item.Fields["Decision"]),
-					Fields: itemFields(item, "Proposal"),
+					ID: entryID(item, false), Text: strings.TrimSpace(item.Fields[artifact.ColumnDecision]),
+					Fields: itemFields(item, artifact.ColumnProposal),
 				})
 			}
 			madeDecisions = append(madeDecisions, Group{
@@ -634,9 +634,9 @@ func (b *builder) buildPlanReview() {
 			if steps == 1 {
 				stepText = "1 step"
 			}
-			text := fmt.Sprintf("%s (%s)", strings.TrimSpace(item.Fields["Goal"]), stepText)
+			text := fmt.Sprintf("%s (%s)", strings.TrimSpace(item.Fields[artifact.ColumnGoal]), stepText)
 			if item.Remark != "" {
-				text = fmt.Sprintf("%s (%s, %s)", strings.TrimSpace(item.Fields["Goal"]), item.Remark, stepText)
+				text = fmt.Sprintf("%s (%s, %s)", strings.TrimSpace(item.Fields[artifact.ColumnGoal]), item.Remark, stepText)
 			}
 			entries = append(entries, Entry{ID: entryID(item, false), Text: text})
 		}
@@ -652,7 +652,7 @@ func (b *builder) buildPlanReview() {
 		var entries []Entry
 		for _, item := range notPlannedSection.Items {
 			text := item.ID
-			if reason := strings.TrimSpace(item.Fields["Reason"]); reason != "" {
+			if reason := strings.TrimSpace(item.Fields[artifact.ColumnReason]); reason != "" {
 				text += ": " + reason
 			}
 			entries = append(entries, Entry{Text: text})

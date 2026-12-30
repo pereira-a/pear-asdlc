@@ -25,17 +25,41 @@ func (i Item) Value(column string) (value, remark string) {
 	return splitValue(raw)
 }
 
+// Blocking returns the value of the Blocking column.
+func (i Item) Blocking() string {
+	value, _ := i.Value(ColumnBlocking)
+	return value
+}
+
+// Severity returns the value of the Severity column.
+func (i Item) Severity() string {
+	value, _ := i.Value(ColumnSeverity)
+	return value
+}
+
+// Status returns the value of the Status column.
+func (i Item) Status() string {
+	value, _ := i.Value(ColumnStatus)
+	return value
+}
+
+// Verdict returns the value of the Verdict column.
+func (i Item) Verdict() string {
+	value, _ := i.Value(ColumnVerdict)
+	return value
+}
+
 // Decided reports whether a decision is already made.
 func (i Item) Decided() bool {
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(i.Remark)), "decided") {
 		return true
 	}
-	return strings.HasPrefix(strings.TrimSpace(i.Fields["Proposal"]), "Decided:")
+	return strings.HasPrefix(strings.TrimSpace(i.Fields[ColumnProposal]), "Decided:")
 }
 
 // Resolved reports whether a question is resolved.
 func (i Item) Resolved() bool {
-	_, remark := i.Value("Blocking")
+	_, remark := i.Value(ColumnBlocking)
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(remark)), "resolved")
 }
 
@@ -111,7 +135,7 @@ func (d *Document) itemsPhases(text string, section ItemSection) ItemSection {
 				return section
 			}
 			phases = append(phases, Item{
-				ID: id, Remark: remark, Fields: map[string]string{"Goal": goal},
+				ID: id, Remark: remark, Fields: map[string]string{ColumnGoal: goal},
 			})
 			hasTable = append(hasTable, false)
 			current = len(phases) - 1

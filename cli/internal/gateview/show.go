@@ -132,8 +132,8 @@ func (b *builder) buildShowPR() {
 			var entries []Entry
 			for _, item := range needs.Items {
 				entries = append(entries, Entry{
-					ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
-					Fields: itemFields(item, "Needed"),
+					ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnItem]),
+					Fields: itemFields(item, artifact.ColumnNeeded),
 				})
 			}
 			b.view.Needs = append(b.view.Needs, Group{
