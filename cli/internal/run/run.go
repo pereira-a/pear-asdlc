@@ -298,7 +298,7 @@ func (r *Runner) addUserCommits(ctx context.Context, task artifact.Task, in *pro
 }
 
 // hasUserCommit reports whether one of the commits is from the user.
-func hasUserCommit(commits []taskCommit) bool {
+func hasUserCommit(commits []gateview.Commit) bool {
 	for _, c := range commits {
 		if c.Author == gateview.AuthorYou {
 			return true
@@ -308,7 +308,7 @@ func hasUserCommit(commits []taskCommit) bool {
 }
 
 // hasUnverifiedCommit reports whether one of the commits is not verified.
-func hasUnverifiedCommit(commits []taskCommit) bool {
+func hasUnverifiedCommit(commits []gateview.Commit) bool {
 	for _, c := range commits {
 		if !c.Verified {
 			return true

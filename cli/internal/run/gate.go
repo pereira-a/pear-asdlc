@@ -135,14 +135,9 @@ func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeli
 	}
 	var commits []gateview.Commit
 	if action.Gate == pipeline.GateFinalReview {
-		list, err := taskCommits(ctx, r.Root, task)
+		commits, err = taskCommits(ctx, r.Root, task)
 		if err != nil {
 			return "", err
-		}
-		for _, c := range list {
-			commits = append(commits, gateview.Commit{
-				Hash: c.Hash, Subject: c.Subject, Author: c.Author, Verified: c.Verified,
-			})
 		}
 	}
 	view := gateview.Build(gateview.Input{

@@ -9,17 +9,9 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 )
 
-// taskCommit is one commit of the task branch with its author and its verification.
-type taskCommit struct {
-	Hash     string
-	Subject  string
-	Author   gateview.Author
-	Verified bool
-}
-
 // taskCommits returns the task commits of the branch, oldest first.
 // It returns nil when the branch or implement.md does not exist.
-func taskCommits(ctx context.Context, root string, task artifact.Task) ([]taskCommit, error) {
+func taskCommits(ctx context.Context, root string, task artifact.Task) ([]gateview.Commit, error) {
 	impl := task.Implement
 	if impl == nil {
 		return nil, nil
@@ -39,7 +31,7 @@ func taskCommits(ctx context.Context, root string, task artifact.Task) ([]taskCo
 	if err != nil {
 		return nil, err
 	}
-	result := make([]taskCommit, 0, len(commits))
+	result := make([]gateview.Commit, 0, len(commits))
 	for _, c := range commits {
 		author := gateview.AuthorYou
 		if impl.Commits == nil {
@@ -47,7 +39,7 @@ func taskCommits(ctx context.Context, root string, task artifact.Task) ([]taskCo
 		} else if hasCommit(impl.Commits, c.Hash) {
 			author = gateview.AuthorAgent
 		}
-		result = append(result, taskCommit{
+		result = append(result, gateview.Commit{
 			Hash:     c.Hash,
 			Subject:  c.Subject,
 			Author:   author,
