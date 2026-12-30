@@ -324,7 +324,12 @@ func TestItemsReportsProblem(t *testing.T) {
 			docs, err := artifact.ReadDocuments(dir)
 			require.NoError(t, err)
 			s := docs[tc.phase].Items(tc.heading)
-			assert.Equal(t, tc.problem, s.Problem)
+			if tc.problem == "" {
+				assert.NoError(t, s.Problem)
+			} else {
+				require.Error(t, s.Problem)
+				assert.Equal(t, tc.problem, s.Problem.Error())
+			}
 			assert.Equal(t, tc.raw, s.Raw)
 		})
 	}
@@ -444,13 +449,25 @@ func TestCheckCounts(t *testing.T) {
 			require.NoError(t, err)
 			s := docs[tc.phase].Items(tc.heading)
 			if tc.problem {
-				require.NotEmpty(t, s.Problem)
+				require.Error(t, s.Problem)
 			} else {
-				require.Empty(t, s.Problem)
+				require.NoError(t, s.Problem)
 			}
-			assert.Equal(t, tc.expected, docs[tc.phase].CheckCounts(s))
+			assert.Equal(t, tc.expected, errorTexts(docs[tc.phase].CheckCounts(s)))
 		})
 	}
+}
+
+// errorTexts turns errors into text for test comparisons and keeps nil as nil.
+func errorTexts(errs []error) []string {
+	if len(errs) == 0 {
+		return nil
+	}
+	out := make([]string, len(errs))
+	for i, err := range errs {
+		out[i] = err.Error()
+	}
+	return out
 }
 
 func TestItemsReadsLocalTasks(t *testing.T) {

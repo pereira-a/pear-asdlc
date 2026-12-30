@@ -17,89 +17,104 @@ func plainInline(s string) string {
 	for i := 0; i < len(s); {
 		switch s[i] {
 		case '`':
-			j := i
-			for j < len(s) && s[j] == '`' {
-				j++
-			}
-			run := j - i
-			closeAt := findBacktickRun(s, j, run)
-			if closeAt < 0 {
-				b.WriteString(s[i:j])
-				i = j
-				continue
-			}
-			b.WriteString(s[j:closeAt])
-			i = closeAt + run
+			i = plainCodeSpan(&b, s, i)
 		case '\\':
-			if i+1 < len(s) {
-				r, size := utf8.DecodeRuneInString(s[i+1:])
-				if unicode.IsPunct(r) {
-					b.WriteRune(r)
-					i += 1 + size
-					continue
-				}
-			}
-			b.WriteByte(s[i])
-			i++
+			i = plainEscape(&b, s, i)
 		case '[':
-			label, url, end, ok := parseLink(s, i)
-			if !ok {
-				b.WriteByte(s[i])
-				i++
-				continue
-			}
-			text := plainInline(label)
-			if label == url {
-				b.WriteString(text)
-			} else {
-				b.WriteString(text)
-				b.WriteString(" (")
-				b.WriteString(url)
-				b.WriteByte(')')
-			}
-			i = end
+			i = plainLink(&b, s, i)
 		case '<':
-			if strings.HasPrefix(s[i:], "<br>") {
-				b.WriteByte(' ')
-				i += len("<br>")
-				continue
-			}
-			if end := strings.IndexByte(s[i:], '>'); end > 1 {
-				inner := s[i+1 : i+end]
-				if strings.HasPrefix(inner, "http://") || strings.HasPrefix(inner, "https://") {
-					b.WriteString(inner)
-					i += end + 1
-					continue
-				}
-			}
-			b.WriteByte(s[i])
-			i++
+			i = plainAngle(&b, s, i)
 		case '*', '_', '~':
-			marker, length := emphasisMarker(s, i)
-			if marker == "" {
-				b.WriteByte(s[i])
-				i++
-				continue
-			}
-			if !canOpen(s, i, length) {
-				b.WriteString(marker)
-				i += length
-				continue
-			}
-			closeAt := findClose(s, i+length, marker)
-			if closeAt < 0 {
-				b.WriteString(marker)
-				i += length
-				continue
-			}
-			b.WriteString(plainInline(s[i+length : closeAt]))
-			i = closeAt + length
+			i = plainEmphasis(&b, s, i)
 		default:
 			b.WriteByte(s[i])
 			i++
 		}
 	}
 	return b.String()
+}
+
+// plainCodeSpan removes a code span marker at s[i] and returns the next index.
+func plainCodeSpan(b *strings.Builder, s string, i int) int {
+	j := i
+	for j < len(s) && s[j] == '`' {
+		j++
+	}
+	run := j - i
+	closeAt := findBacktickRun(s, j, run)
+	if closeAt < 0 {
+		b.WriteString(s[i:j])
+		return j
+	}
+	b.WriteString(s[j:closeAt])
+	return closeAt + run
+}
+
+// plainEscape removes a backslash before punctuation at s[i].
+func plainEscape(b *strings.Builder, s string, i int) int {
+	if i+1 < len(s) {
+		r, size := utf8.DecodeRuneInString(s[i+1:])
+		if unicode.IsPunct(r) {
+			b.WriteRune(r)
+			return i + 1 + size
+		}
+	}
+	b.WriteByte(s[i])
+	return i + 1
+}
+
+// plainLink replaces a link at s[i] with its text and URL.
+func plainLink(b *strings.Builder, s string, i int) int {
+	label, url, end, ok := parseLink(s, i)
+	if !ok {
+		b.WriteByte(s[i])
+		return i + 1
+	}
+	text := plainInline(label)
+	b.WriteString(text)
+	if label != url {
+		b.WriteString(" (")
+		b.WriteString(url)
+		b.WriteByte(')')
+	}
+	return end
+}
+
+// plainAngle replaces a line break tag or an autolink at s[i].
+func plainAngle(b *strings.Builder, s string, i int) int {
+	if strings.HasPrefix(s[i:], "<br>") {
+		b.WriteByte(' ')
+		return i + len("<br>")
+	}
+	if end := strings.IndexByte(s[i:], '>'); end > 1 {
+		inner := s[i+1 : i+end]
+		if strings.HasPrefix(inner, "http://") || strings.HasPrefix(inner, "https://") {
+			b.WriteString(inner)
+			return i + end + 1
+		}
+	}
+	b.WriteByte(s[i])
+	return i + 1
+}
+
+// plainEmphasis removes an emphasis or strike marker at s[i].
+func plainEmphasis(b *strings.Builder, s string, i int) int {
+	marker, length := emphasisMarker(s, i)
+	if marker == "" {
+		b.WriteByte(s[i])
+		return i + 1
+	}
+	if !canOpen(s, i, length) {
+		b.WriteString(marker)
+		return i + length
+	}
+	closeAt := findClose(s, i+length, marker)
+	if closeAt < 0 {
+		b.WriteString(marker)
+		return i + length
+	}
+	b.WriteString(plainInline(s[i+length : closeAt]))
+	return closeAt + length
 }
 
 // findBacktickRun returns the index of the next run of exactly n backticks.
@@ -182,36 +197,43 @@ func canOpen(s string, i, length int) bool {
 func findClose(s string, start int, marker string) int {
 	for i := start; i+len(marker) <= len(s); i++ {
 		if s[i] == '`' {
-			j := i
-			for j < len(s) && s[j] == '`' {
-				j++
-			}
-			run := j - i
-			closeAt := findBacktickRun(s, j, run)
-			if closeAt < 0 {
-				i = j - 1
-				continue
-			}
-			i = closeAt + run - 1
+			i = skipBacktickRun(s, i) - 1
 			continue
 		}
-		if !strings.HasPrefix(s[i:], marker) {
-			continue
+		if strings.HasPrefix(s[i:], marker) && i != start && closeMarkerAt(s, i, marker) {
+			return i
 		}
-		if i == start {
-			continue
-		}
-		r, _ := utf8.DecodeLastRuneInString(s[:i])
-		if unicode.IsSpace(r) {
-			continue
-		}
-		if i+len(marker) < len(s) {
-			next, _ := utf8.DecodeRuneInString(s[i+len(marker):])
-			if unicode.IsLetter(next) || unicode.IsDigit(next) {
-				continue
-			}
-		}
-		return i
 	}
 	return -1
+}
+
+// skipBacktickRun returns the index after a backtick run at s[i], or after its
+// closing run when it has one.
+func skipBacktickRun(s string, i int) int {
+	j := i
+	for j < len(s) && s[j] == '`' {
+		j++
+	}
+	run := j - i
+	closeAt := findBacktickRun(s, j, run)
+	if closeAt < 0 {
+		return j
+	}
+	return closeAt + run
+}
+
+// closeMarkerAt reports whether marker at s[i] can close the emphasis span.
+func closeMarkerAt(s string, i int, marker string) bool {
+	r, _ := utf8.DecodeLastRuneInString(s[:i])
+	if unicode.IsSpace(r) {
+		return false
+	}
+	after := i + len(marker)
+	if after < len(s) {
+		next, _ := utf8.DecodeRuneInString(s[after:])
+		if unicode.IsLetter(next) || unicode.IsDigit(next) {
+			return false
+		}
+	}
+	return true
 }

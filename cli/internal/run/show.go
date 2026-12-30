@@ -20,16 +20,12 @@ func Show(ctx context.Context, root, dir string, phase artifact.Phase, full bool
 	if err != nil {
 		return gateview.View{}, err
 	}
-	path := filepath.Join(dir, string(phase)+".md")
+	path := filepath.Join(dir, phase.File())
 	if err := checkArtifact(path); err != nil {
 		return gateview.View{}, err
 	}
-	docs, err := artifact.ReadDocuments(dir)
-	if err != nil {
-		return gateview.View{}, err
-	}
 	phaseStatus := findPhaseStatus(status, phase)
-	in := gateview.Input{Dir: dir, Task: task, Documents: docs}
+	in := gateview.Input{Dir: dir, Task: task, Documents: task.Documents}
 	if full {
 		return gateview.Full(in, phaseStatus), nil
 	}
@@ -38,7 +34,7 @@ func Show(ctx context.Context, root, dir string, phase artifact.Phase, full bool
 
 // OpenArtifact opens the artifact of one phase in the editor.
 func OpenArtifact(ctx context.Context, dir string, phase artifact.Phase) error {
-	path := filepath.Join(dir, string(phase)+".md")
+	path := filepath.Join(dir, phase.File())
 	if err := checkArtifact(path); err != nil {
 		return err
 	}

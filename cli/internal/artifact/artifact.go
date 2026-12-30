@@ -1,7 +1,10 @@
 // Package artifact reads and validates the frontmatter of the task artifacts.
 package artifact
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Phase names one phase of the pipeline.
 type Phase string
@@ -16,18 +19,28 @@ const (
 	PhasePR        Phase = "pr"
 )
 
+// File returns the artifact file name of the phase.
+func (p Phase) File() string {
+	return string(p) + ".md"
+}
+
+// phases lists the phases in pipeline order. Nothing changes it.
+var phases = []Phase{
+	PhaseIngest, PhaseResearch, PhasePlan,
+	PhaseImplement, PhaseVerify, PhasePR,
+}
+
+// Phases returns the six phases in pipeline order.
+func Phases() []Phase {
+	return slices.Clone(phases)
+}
+
 // ParsePhase returns the phase with the given name.
 func ParsePhase(name string) (Phase, error) {
-	allowed := []string{"ingest", "research", "plan", "implement", "verify", "pr"}
-	for _, phase := range []Phase{
-		PhaseIngest, PhaseResearch, PhasePlan,
-		PhaseImplement, PhaseVerify, PhasePR,
-	} {
-		if string(phase) == name {
-			return phase, nil
-		}
+	if phase := Phase(name); slices.Contains(phases, phase) {
+		return phase, nil
 	}
-	return "", fmt.Errorf("unknown phase %q, want %s", name, joinOptions(allowed))
+	return "", fmt.Errorf("unknown phase %q, want %s", name, joinOptions(phases))
 }
 
 // Status is the lifecycle status of an artifact.
@@ -156,5 +169,6 @@ type Task struct {
 	Implement   *Implement
 	Verify      *Verify
 	PR          *PR
-	SpecChanged bool // true when spec.md differs from the task spec
+	Documents   Documents // the files that the typed structs were built from
+	SpecChanged bool      // true when spec.md differs from the task spec
 }

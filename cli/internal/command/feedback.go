@@ -2,14 +2,11 @@ package command
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/config"
-	"github.com/pereira-a/pear-asdlc/cli/internal/run"
-	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 // newFeedback returns the feedback command.
@@ -20,15 +17,7 @@ func newFeedback() *cobra.Command {
 		Short: "Send feedback to one phase of a task and stop",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			wd, err := os.Getwd()
-			if err != nil {
-				return fmt.Errorf("get working directory: %w", err)
-			}
-			root, err := artifact.FindRoot(wd)
-			if err != nil {
-				return err
-			}
-			dir, err := artifact.TaskDir(root, args[0])
+			root, dir, err := resolveTask(args[0], false)
 			if err != nil {
 				return err
 			}
@@ -36,14 +25,7 @@ func newFeedback() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			runner := &run.Runner{
-				Root:   root,
-				Dir:    dir,
-				TaskID: args[0],
-				Config: cfg,
-				In:     cmd.InOrStdin(),
-				UI:     ui.New(cmd.OutOrStdout(), cmd.ErrOrStderr()),
-			}
+			runner := newRunner(cmd, root, dir, args[0], cfg)
 			if err := runner.Feedback(cmd.Context(), artifact.Phase(args[1]), text, !cmd.Flags().Changed("text")); err != nil {
 				cmd.SilenceErrors = true
 				return err

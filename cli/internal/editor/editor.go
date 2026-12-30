@@ -24,14 +24,7 @@ func Open(ctx context.Context, path string) error {
 	// The editor reacts to SIGINT itself. pear catches SIGINT and does nothing.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
-	defer func() {
-		signal.Stop(sig)
-		close(sig)
-	}()
-	go func() {
-		for range sig {
-		}
-	}()
+	defer signal.Stop(sig)
 
 	cmd := exec.CommandContext(ctx, program, append(args, path)...)
 	cmd.Stdin = os.Stdin

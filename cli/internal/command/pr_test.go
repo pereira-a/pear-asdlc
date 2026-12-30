@@ -15,7 +15,7 @@ import (
 )
 
 // prPreparedContent returns a valid prepared pr.md.
-func prPreparedContent(taskID, head, headCommit string) string {
+func prPreparedContent(_ string, _ string, headCommit string) string {
 	return fmt.Sprintf("---\n"+
 		"task_id: %s\n"+
 		"phase: pr\n"+
@@ -45,7 +45,7 @@ func prPreparedContent(taskID, head, headCommit string) string {
 		"`feat: add thing (%s)`\n\n"+
 		"## Description\n\n"+
 		"The description.\n",
-		taskID, headCommit, head, taskID)
+		runTaskID, headCommit, "feat/task-one", runTaskID)
 }
 
 // setupPRRepo creates a git repo with a task that is ready for the final review.
@@ -68,9 +68,9 @@ func setupPRRepo(t *testing.T) (root, dir, tip, specPath string) {
 }
 
 // writePreparedPR writes a valid prepared pr.md into dir.
-func writePreparedPR(t *testing.T, dir, head, headCommit string) {
+func writePreparedPR(t *testing.T, dir, _ string, headCommit string) {
 	t.Helper()
-	writeArtifact(t, filepath.Join(dir, "pr.md"), prPreparedContent(runTaskID, head, headCommit))
+	writeArtifact(t, filepath.Join(dir, "pr.md"), prPreparedContent(runTaskID, "feat/task-one", headCommit))
 }
 
 // approvePRFile sets the approval of pr.md to its current digest.

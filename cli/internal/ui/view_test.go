@@ -15,6 +15,15 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
+// styledLetters returns the escape codes that Lip Gloss emits for the needs title.
+func styledLetters(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		b.WriteString("\x1b[1;4;33;4m" + string(r) + "\x1b[m")
+	}
+	return b.String()
+}
+
 func TestViewShowsTitleAndFieldsFirst(t *testing.T) {
 	view := gateview.View{
 		Title:    "plan: done",
@@ -39,7 +48,8 @@ func TestViewShowsTitleAndFieldsFirst(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	plain := New(&out, &errOut)
-	require.NoError(t, plain.View(view))
+	plain.View(view)
+	require.NoError(t, plain.Err())
 	text := out.String()
 	order := []string{
 		"  plan: done\n",
@@ -60,7 +70,8 @@ func TestViewShowsTitleAndFieldsFirst(t *testing.T) {
 
 	var termOut, termErr bytes.Buffer
 	terminal := NewTerminal(&termOut, &termErr, func() (int, int, error) { return 80, 24, nil })
-	require.NoError(t, terminal.View(view))
+	terminal.View(view)
+	require.NoError(t, terminal.Err())
 	assert.Contains(t, termOut.String(), "  \x1b[1mplan: done\x1b[m\n")
 }
 
@@ -104,7 +115,8 @@ func TestViewStylesTerminalOutput(t *testing.T) {
 
 	var termOut, termErr bytes.Buffer
 	terminal := NewTerminal(&termOut, &termErr, func() (int, int, error) { return 80, 24, nil })
-	require.NoError(t, terminal.View(view))
+	terminal.View(view)
+	require.NoError(t, terminal.Err())
 
 	const reset = "\x1b[m"
 	cases := []struct {
@@ -114,8 +126,8 @@ func TestViewStylesTerminalOutput(t *testing.T) {
 		{
 			name: "title in Needs",
 			lines: []string{
-				"\x1b[33m▶ \x1b[m\x1b[1;4;33mOpen decisions" + reset,
-				"\x1b[33m▶ \x1b[m\x1b[1;4;33mNot planned" + reset,
+				"\x1b[33m▶ \x1b[m" + styledLetters("Open decisions"),
+				"\x1b[33m▶ \x1b[m" + styledLetters("Not planned"),
 			},
 		},
 		{
@@ -166,7 +178,8 @@ func TestViewStylesTerminalOutput(t *testing.T) {
 
 	var plainOut, plainErr bytes.Buffer
 	plain := New(&plainOut, &plainErr)
-	require.NoError(t, plain.View(view))
+	plain.View(view)
+	require.NoError(t, plain.Err())
 	assert.NotContains(t, plainOut.String(), "\x1b")
 }
 
@@ -200,7 +213,8 @@ func TestViewStacksLongFields(t *testing.T) {
 	t.Run("plain mode", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := New(&out, &errOut)
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		expected := []string{
 			"▶ review plan.md",
 			"",
@@ -224,7 +238,8 @@ func TestViewStacksLongFields(t *testing.T) {
 	t.Run("80 columns", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 80, 24, nil })
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		expected := []string{
 			"▶ review plan.md",
 			"",
@@ -249,7 +264,8 @@ func TestViewStacksLongFields(t *testing.T) {
 	t.Run("20 columns", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 20, 24, nil })
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		expected := []string{
 			"▶ review plan.md",
 			"",
@@ -303,7 +319,8 @@ func TestViewAlignsLongItem(t *testing.T) {
 	t.Run("80 columns", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 80, 24, nil })
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		plain := ansi.Strip(out.String())
 		lines := strings.Split(plain, "\n")
 		for _, line := range lines {
@@ -341,9 +358,10 @@ func TestViewAlignsLongItem(t *testing.T) {
 	t.Run("20 columns", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := NewTerminal(&out, &errOut, func() (int, int, error) { return 20, 24, nil })
-		require.NoError(t, p.View(view))
+		p.View(view)
+		require.NoError(t, p.Err())
 		plain := ansi.Strip(out.String())
-		for _, line := range strings.Split(plain, "\n") {
+		for line := range strings.SplitSeq(plain, "\n") {
 			assert.LessOrEqual(t, ansi.StringWidth(line), 20, line)
 		}
 		assert.Equal(t, 80, strings.Count(plain, "alpha"))
@@ -366,10 +384,11 @@ func TestViewShowsNoMarkdownTable(t *testing.T) {
 				view := fixtureView(t, fixture, gate)
 				var out, errOut bytes.Buffer
 				p := New(&out, &errOut)
-				require.NoError(t, p.View(view))
+				p.View(view)
+				require.NoError(t, p.Err())
 				hasRaw := viewHasRaw(view)
 				rawFound := false
-				for _, line := range strings.Split(out.String(), "\n") {
+				for line := range strings.SplitSeq(out.String(), "\n") {
 					content := lineContent(line)
 					if !strings.HasPrefix(content, "|") {
 						continue
@@ -398,11 +417,13 @@ func TestViewHasSameContentInPlainMode(t *testing.T) {
 				view := fixtureView(t, fixture, gate)
 				var plainOut, plainErr bytes.Buffer
 				plain := New(&plainOut, &plainErr)
-				require.NoError(t, plain.View(view))
+				plain.View(view)
+				require.NoError(t, plain.Err())
 
 				var termOut, termErr bytes.Buffer
 				terminal := NewTerminal(&termOut, &termErr, func() (int, int, error) { return 80, 24, nil })
-				require.NoError(t, terminal.View(view))
+				terminal.View(view)
+				require.NoError(t, terminal.Err())
 
 				assert.NotContains(t, plainOut.String(), "\x1b")
 				assert.NotContains(t, plainOut.String(), "\r")
@@ -457,11 +478,11 @@ func viewHasRaw(view gateview.View) bool {
 }
 
 func lineContent(line string) string {
-	if strings.HasPrefix(line, "  ┃ ") {
-		return strings.TrimPrefix(line, "  ┃ ")
+	if after, ok := strings.CutPrefix(line, "  ┃ "); ok {
+		return after
 	}
-	if strings.HasPrefix(line, "    ") {
-		return strings.TrimPrefix(line, "    ")
+	if after, ok := strings.CutPrefix(line, "    "); ok {
+		return after
 	}
 	return strings.TrimLeft(line, " ")
 }

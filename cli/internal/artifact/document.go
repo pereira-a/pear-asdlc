@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 )
 
 // Document is one artifact file of a task.
@@ -29,81 +29,26 @@ type TextSection struct {
 
 // Exists reports whether the file of the document exists.
 func (d *Document) Exists() bool {
-	return d != nil && d.exists
+	return d.exists
 }
 
 // Fields returns the frontmatter fields in file order.
 func (d *Document) Fields() []Field {
-	if d == nil || d.fields == nil {
+	if d.fields == nil {
 		return nil
 	}
-	return append([]Field(nil), d.fields.ordered...)
+	return slices.Clone(d.fields.fm.Order)
 }
 
 // Sections returns the sections of the document in file order.
 func (d *Document) Sections() []TextSection {
-	if d == nil || !d.exists {
+	if !d.exists {
 		return nil
 	}
-	lines := strings.Split(string(d.data), "\n")
-	start := 0
-	if len(lines) > 0 && strings.TrimSuffix(lines[0], "\r") == "---" {
-		for i := 1; i < len(lines); i++ {
-			if strings.TrimSuffix(lines[i], "\r") == "---" {
-				start = i + 1
-				break
-			}
-		}
-	}
-
 	var sections []TextSection
-	var heading string
-	var sectionLines []string
-	hasHeading := false
-	flush := func() {
-		text := strings.TrimSpace(strings.Join(sectionLines, "\n"))
-		if !hasHeading && text == "" {
-			return
-		}
-		sections = append(sections, TextSection{Heading: heading, Text: text})
+	for _, section := range documentSections(d.data) {
+		sections = append(sections, TextSection{Heading: section.Heading, Text: section.Text})
 	}
-
-	inFence := false
-	var fenceCh byte
-	fenceLen := 0
-	for _, raw := range lines[start:] {
-		line := strings.TrimSuffix(raw, "\r")
-		if inFence {
-			if sectionFenceEnd(line, fenceCh, fenceLen) {
-				inFence = false
-			}
-			sectionLines = append(sectionLines, line)
-			continue
-		}
-		if ch, n, ok := sectionFenceStart(line); ok {
-			inFence = true
-			fenceCh = ch
-			fenceLen = n
-			sectionLines = append(sectionLines, line)
-			continue
-		}
-		if strings.HasPrefix(line, "## ") {
-			flush()
-			heading = strings.TrimSpace(line[3:])
-			sectionLines = nil
-			hasHeading = true
-			continue
-		}
-		if strings.HasPrefix(line, "# ") {
-			flush()
-			heading = strings.TrimSpace(line[2:])
-			sectionLines = nil
-			hasHeading = true
-			continue
-		}
-		sectionLines = append(sectionLines, line)
-	}
-	flush()
 	return sections
 }
 
@@ -112,14 +57,10 @@ func (d *Document) Sections() []TextSection {
 // error only when a file exists and pear cannot read it.
 func ReadDocuments(dir string) (Documents, error) {
 	docs := Documents{}
-	phases := []Phase{
-		PhaseIngest, PhaseResearch, PhasePlan,
-		PhaseImplement, PhaseVerify, PhasePR,
-	}
 	taskID := filepath.Base(filepath.Clean(dir))
 	var errs []error
-	for _, phase := range phases {
-		file := string(phase) + ".md"
+	for _, phase := range Phases() {
+		file := phase.File()
 		doc := &Document{phase: phase, file: file}
 		path := filepath.Join(dir, file)
 		data, err := os.ReadFile(path)
@@ -143,50 +84,17 @@ func ReadDocuments(dir string) (Documents, error) {
 		doc.fields = f
 		docs[phase] = doc
 	}
-	if len(errs) > 0 {
-		return docs, errors.Join(errs...)
-	}
-	return docs, nil
+	return docs, errors.Join(errs...)
 }
 
 // Text returns the text of a section and why pear cannot read the section.
-func (d *Document) Text(heading string) (text, problem string) {
-	if d == nil || !d.exists {
-		name := "unknown.md"
-		if d != nil {
-			name = d.file
-		}
-		return "", name + " does not exist"
+func (d *Document) Text(heading string) (text string, err error) {
+	if !d.exists {
+		return "", fmt.Errorf("%s does not exist", d.file)
 	}
-	if !sectionExists(d.data, heading) {
-		return "", fmt.Sprintf("%s has no section %q", d.file, heading)
+	text, ok := findSection(d.data, heading)
+	if !ok {
+		return "", fmt.Errorf("%s has no section %q", d.file, heading)
 	}
-	return Section(d.data, heading), ""
-}
-
-// sectionExists reports whether data has the second-level heading outside a fence.
-func sectionExists(data []byte, heading string) bool {
-	lines := strings.Split(string(data), "\n")
-	inFence := false
-	var fenceCh byte
-	fenceLen := 0
-	for _, line := range lines {
-		line = strings.TrimSuffix(line, "\r")
-		if inFence {
-			if sectionFenceEnd(line, fenceCh, fenceLen) {
-				inFence = false
-			}
-			continue
-		}
-		if ch, n, ok := sectionFenceStart(line); ok {
-			inFence = true
-			fenceCh = ch
-			fenceLen = n
-			continue
-		}
-		if line == "## "+heading {
-			return true
-		}
-	}
-	return false
+	return text, nil
 }

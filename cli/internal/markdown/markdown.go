@@ -1,7 +1,11 @@
 // Package markdown reads the Markdown blocks and inline text of artifacts.
 package markdown
 
-import "strings"
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
 
 // Kind names the kind of a Markdown block.
 type Kind string
@@ -27,74 +31,101 @@ type Block struct {
 
 // Blocks returns the Markdown blocks of text.
 func Blocks(text string) []Block {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
+	lines := splitLines(text)
 	var blocks []Block
 	for i := 0; i < len(lines); {
-		line := lines[i]
-		if strings.TrimSpace(line) == "" {
+		if strings.TrimSpace(lines[i]) == "" {
 			i++
 			continue
 		}
-		if ch, n, ok := fenceStart(line); ok {
-			i++
-			var code []string
-			for i < len(lines) && !fenceEnd(lines[i], ch, n) {
-				code = append(code, lines[i])
-				i++
-			}
-			if i < len(lines) {
-				i++
-			}
-			blocks = append(blocks, Block{Kind: KindCode, Text: strings.Join(code, "\n")})
-			continue
-		}
-		if isTableStart(lines, i) {
-			columns := parseTableRow(lines[i])
-			i += 2
-			var rows [][]string
-			for i < len(lines) && strings.HasPrefix(lines[i], "|") {
-				rows = append(rows, parseTableRow(lines[i]))
-				i++
-			}
-			blocks = append(blocks, Block{Kind: KindTable, Columns: columns, Rows: rows})
-			continue
-		}
-		if level, heading, ok := headingLine(line); ok {
-			blocks = append(blocks, Block{Kind: KindHeading, Level: level, Text: heading})
-			i++
-			continue
-		}
-		if level, marker, itemText, ok := listItem(line); ok {
-			parts := []string{itemText}
-			i++
-			for i < len(lines) && isContinuation(lines, i) {
-				parts = append(parts, strings.TrimSpace(lines[i]))
-				i++
-			}
-			blocks = append(blocks, Block{
-				Kind: KindListItem, Text: strings.Join(parts, " "), Level: level, Marker: marker,
-			})
-			continue
-		}
-		parts := []string{strings.TrimSpace(line)}
-		i++
-		for i < len(lines) && isContinuation(lines, i) {
-			parts = append(parts, strings.TrimSpace(lines[i]))
-			i++
-		}
-		blocks = append(blocks, Block{Kind: KindParagraph, Text: strings.Join(parts, " ")})
+		block, next := nextBlock(lines, i)
+		blocks = append(blocks, block)
+		i = next
 	}
 	return blocks
 }
 
-// Intro returns the text above the first heading of level 3 or more, and the
-// text of the headings at that level.
-func Intro(text string) (intro string, headings []string) {
+// nextBlock reads the block that starts at lines[i] and returns the index of
+// the line after it.
+func nextBlock(lines []string, i int) (Block, int) {
+	line := lines[i]
+	if ch, n, ok := fenceStart(line); ok {
+		return codeBlock(lines, i, ch, n)
+	}
+	if isTableStart(lines, i) {
+		return tableBlock(lines, i)
+	}
+	if level, heading, ok := headingLine(line); ok {
+		return Block{Kind: KindHeading, Level: level, Text: heading}, i + 1
+	}
+	if level, marker, itemText, ok := listItem(line); ok {
+		text, next := continuationText(lines, i+1, itemText)
+		return Block{Kind: KindListItem, Text: text, Level: level, Marker: marker}, next
+	}
+	text, next := continuationText(lines, i+1, strings.TrimSpace(line))
+	return Block{Kind: KindParagraph, Text: text}, next
+}
+
+// codeBlock reads a fenced code block that starts at lines[i].
+func codeBlock(lines []string, i int, ch byte, n int) (Block, int) {
+	i++
+	var code []string
+	for i < len(lines) && !fenceEnd(lines[i], ch, n) {
+		code = append(code, lines[i])
+		i++
+	}
+	if i < len(lines) {
+		i++
+	}
+	return Block{Kind: KindCode, Text: strings.Join(code, "\n")}, i
+}
+
+// tableBlock reads a table that starts at lines[i].
+func tableBlock(lines []string, i int) (Block, int) {
+	columns := parseTableRow(lines[i])
+	i += 2
+	var rows [][]string
+	for i < len(lines) && strings.HasPrefix(lines[i], "|") {
+		rows = append(rows, parseTableRow(lines[i]))
+		i++
+	}
+	return Block{Kind: KindTable, Columns: columns, Rows: rows}, i
+}
+
+// continuationText joins the continuation lines of a paragraph or list item.
+func continuationText(lines []string, i int, first string) (string, int) {
+	parts := []string{first}
+	for i < len(lines) && isContinuation(lines, i) {
+		parts = append(parts, strings.TrimSpace(lines[i]))
+		i++
+	}
+	return strings.Join(parts, " "), i
+}
+
+// Section is one heading and the text below it. A section with level 0 is
+// the text above the first heading.
+type Section struct {
+	Heading string
+	Level   int
+	Text    string
+}
+
+// headingAt is a heading line found outside a code fence.
+type headingAt struct {
+	index int
+	level int
+	text  string
+}
+
+// splitLines normalizes line endings and splits text into lines.
+func splitLines(text string) []string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-	first := -1
-	firstLevel := 0
+	return strings.Split(text, "\n")
+}
+
+// scanHeadings returns the ATX headings outside code fences, in line order.
+func scanHeadings(lines []string) []headingAt {
+	var headings []headingAt
 	inFence := false
 	var fenceCh byte
 	fenceLen := 0
@@ -111,37 +142,62 @@ func Intro(text string) (intro string, headings []string) {
 			fenceLen = n
 			continue
 		}
-		level, _, ok := headingLine(line)
-		if ok && level >= 3 {
-			first = i
-			firstLevel = level
-			break
+		if level, heading, ok := headingLine(line); ok {
+			headings = append(headings, headingAt{index: i, level: level, text: heading})
 		}
 	}
+	return headings
+}
+
+// Sections splits text at the headings of at most maxLevel. Headings with
+// extra spaces are still headings, and every heading of level 1 or 2 ends the
+// section before it.
+func Sections(text string, maxLevel int) []Section {
+	lines := splitLines(text)
+	headings := slices.DeleteFunc(scanHeadings(lines), func(h headingAt) bool { return h.level > maxLevel })
+	// The end of the text closes the last section, as a heading would.
+	ends := append(headings, headingAt{index: len(lines)})
+	body := func(start, end int) string {
+		return strings.TrimSpace(strings.Join(lines[start:end], "\n"))
+	}
+	var sections []Section
+	if above := body(0, ends[0].index); above != "" {
+		sections = append(sections, Section{Text: above})
+	}
+	for i, h := range headings {
+		sections = append(sections, Section{Heading: h.text, Level: h.level, Text: body(h.index+1, ends[i+1].index)})
+	}
+	return sections
+}
+
+// TrailingSection returns the text below the first heading with the given
+// level and text, up to the end of text. Unlike Sections, inner headings do
+// not end it. It reports whether the heading exists.
+func TrailingSection(text string, level int, heading string) (string, bool) {
+	lines := splitLines(text)
+	for _, h := range scanHeadings(lines) {
+		if h.level == level && h.text == heading {
+			return strings.TrimSpace(strings.Join(lines[h.index+1:], "\n")), true
+		}
+	}
+	return "", false
+}
+
+// Intro returns the text above the first heading of level 3 or more, and the
+// text of the headings at that level.
+func Intro(text string) (intro string, headings []string) {
+	lines := splitLines(text)
+	found := scanHeadings(lines)
+	first := slices.IndexFunc(found, func(h headingAt) bool { return h.level >= 3 })
 	if first < 0 {
-		return strings.TrimSpace(text), nil
+		return strings.TrimSpace(strings.Join(lines, "\n")), nil
 	}
-	intro = strings.TrimSpace(strings.Join(lines[:first], "\n"))
-	inFence = false
-	for _, line := range lines[first:] {
-		if inFence {
-			if fenceEnd(line, fenceCh, fenceLen) {
-				inFence = false
-			}
-			continue
-		}
-		if ch, n, ok := fenceStart(line); ok {
-			inFence = true
-			fenceCh = ch
-			fenceLen = n
-			continue
-		}
-		level, heading, ok := headingLine(line)
-		if ok && level == firstLevel {
-			headings = append(headings, heading)
+	for _, h := range found[first:] {
+		if h.level == found[first].level {
+			headings = append(headings, h.text)
 		}
 	}
-	return intro, headings
+	return strings.TrimSpace(strings.Join(lines[:found[first].index], "\n")), headings
 }
 
 // isContinuation reports whether lines[i] continues a paragraph or list item.
@@ -200,39 +256,25 @@ func fenceEnd(line string, ch byte, length int) bool {
 
 // headingLine returns the level and text of an ATX heading line.
 func headingLine(line string) (int, string, bool) {
-	trimmed := strings.TrimLeft(line, " ")
-	level := 0
-	for level < len(trimmed) && trimmed[level] == '#' {
-		level++
-	}
-	if level == 0 || level > 6 || level == len(trimmed) {
+	line = strings.TrimLeft(line, " ")
+	text := strings.TrimLeft(line, "#")
+	level := len(line) - len(text)
+	if level == 0 || level > 6 || !strings.HasPrefix(text, " ") && !strings.HasPrefix(text, "\t") {
 		return 0, "", false
 	}
-	if trimmed[level] != ' ' && trimmed[level] != '\t' {
-		return 0, "", false
-	}
-	return level, strings.TrimSpace(trimmed[level:]), true
+	return level, strings.TrimSpace(text), true
 }
+
+// listMarker is the spaces, the marker and the text of a list item line.
+var listMarker = regexp.MustCompile(`^( *)([-*+]|[0-9]+\.) (.*)$`)
 
 // listItem returns the level, marker and text of a list item line.
 func listItem(line string) (int, string, string, bool) {
-	trimmed := strings.TrimLeft(line, " ")
-	level := len(line) - len(trimmed)
-	if trimmed == "" {
+	m := listMarker.FindStringSubmatch(line)
+	if m == nil {
 		return 0, "", "", false
 	}
-	if (trimmed[0] == '-' || trimmed[0] == '*' || trimmed[0] == '+') &&
-		len(trimmed) > 1 && trimmed[1] == ' ' {
-		return level, string(trimmed[0]), strings.TrimSpace(trimmed[2:]), true
-	}
-	j := 0
-	for j < len(trimmed) && trimmed[j] >= '0' && trimmed[j] <= '9' {
-		j++
-	}
-	if j > 0 && j+1 < len(trimmed) && trimmed[j] == '.' && trimmed[j+1] == ' ' {
-		return level, trimmed[:j+1], strings.TrimSpace(trimmed[j+2:]), true
-	}
-	return 0, "", "", false
+	return len(m[1]), m[2], strings.TrimSpace(m[3]), true
 }
 
 // isTableStart reports whether lines[i] starts a table with a valid delimiter row.
@@ -256,20 +298,12 @@ func isTableStart(lines []string, i int) bool {
 	return true
 }
 
+// delimiterCell is a cell such as "---" or ":---:".
+var delimiterCell = regexp.MustCompile(`^:?-+:?$`)
+
 // isDelimiterCell reports whether cell is a table delimiter cell.
 func isDelimiterCell(cell string) bool {
-	cell = strings.TrimSpace(cell)
-	cell = strings.TrimPrefix(cell, ":")
-	cell = strings.TrimSuffix(cell, ":")
-	if cell == "" {
-		return false
-	}
-	for i := 0; i < len(cell); i++ {
-		if cell[i] != '-' {
-			return false
-		}
-	}
-	return true
+	return delimiterCell.MatchString(strings.TrimSpace(cell))
 }
 
 // parseTableRow returns the cells of a table line.
@@ -285,6 +319,8 @@ func parseTableRow(line string) []string {
 	tickLen := 0
 	endedWithPipe := false
 	for i := 0; i < len(s); {
+		// Accept an escaped pipe inside a code span too, because models often
+		// forget the backslash rules for code spans.
 		if s[i] == '\\' && i+1 < len(s) && s[i+1] == '|' {
 			cur.WriteByte('|')
 			i += 2

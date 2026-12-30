@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -20,8 +21,7 @@ const DefaultHarness = "pi"
 
 // Config holds the settings of pear for one project.
 type Config struct {
-	Harness string
-	Models  map[artifact.Phase]string
+	Models map[artifact.Phase]string
 }
 
 // file is the shape of pear.yaml. A missing key keeps its default.
@@ -32,7 +32,7 @@ type file struct {
 
 // Load reads pear.yaml in root. A missing or empty file gives the defaults.
 func Load(root string) (Config, error) {
-	cfg := Config{Harness: DefaultHarness, Models: defaultModels()}
+	cfg := Config{Models: defaultModels()}
 	path := filepath.Join(root, "pear.yaml")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -42,16 +42,13 @@ func Load(root string) (Config, error) {
 		return Config{}, fmt.Errorf("read pear.yaml: %w", err)
 	}
 	var f file
-	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
 		return Config{}, fmt.Errorf("pear.yaml: %w", err)
 	}
-	if f.Harness != "" {
-		if f.Harness != DefaultHarness {
-			return Config{}, fmt.Errorf("pear.yaml: field %q: unknown value %q, want %s", "harness", f.Harness, DefaultHarness)
-		}
-		cfg.Harness = f.Harness
+	if f.Harness != "" && f.Harness != DefaultHarness {
+		return Config{}, fmt.Errorf("pear.yaml: field %q: unknown value %q, want %s", "harness", f.Harness, DefaultHarness)
 	}
 	for name, model := range f.Models {
 		phase := artifact.Phase(name)
@@ -71,15 +68,18 @@ func (c Config) Model(phase artifact.Phase) string {
 	return c.Models[phase]
 }
 
+// defaultDeepSeekModel is the default model of the phases that run with DeepSeek.
+const defaultDeepSeekModel = "deepseek/deepseek-flash"
+
 // defaultModels returns the model of each phase when pear.yaml names none.
 func defaultModels() map[artifact.Phase]string {
 	return map[artifact.Phase]string{
-		artifact.PhaseIngest:    "deepseek/deepseek-flash",
-		artifact.PhaseResearch:  "deepseek/deepseek-flash",
+		artifact.PhaseIngest:    defaultDeepSeekModel,
+		artifact.PhaseResearch:  defaultDeepSeekModel,
 		artifact.PhasePlan:      "anthropic/claude-opus-5-6",
-		artifact.PhaseImplement: "deepseek/deepseek-flash",
+		artifact.PhaseImplement: defaultDeepSeekModel,
 		artifact.PhaseVerify:    "anthropic/claude-opus-5-6",
-		artifact.PhasePR:        "deepseek/deepseek-flash",
+		artifact.PhasePR:        defaultDeepSeekModel,
 	}
 }
 

@@ -1,7 +1,6 @@
 package artifact
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -18,90 +17,20 @@ type Field struct {
 
 // fields reads the fields of one artifact file and collects its problems.
 type fields struct {
-	file    string
-	taskID  string
-	phase   string
-	data    []byte
-	values  map[string]yaml.Node
-	ordered []Field
-	errs    []error
+	file   string
+	taskID string
+	phase  string
+	fm     *Frontmatter
+	errs   []error
 }
 
 // newFields reads the frontmatter of one artifact file.
 func newFields(file, taskID, phase string, data []byte) (*fields, error) {
-	block, err := frontmatter(data)
+	fm, err := NewFrontmatter(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
-	var values map[string]yaml.Node
-	if err := yaml.Unmarshal(block, &values); err != nil {
-		return nil, fmt.Errorf("%s: read frontmatter: %w", file, err)
-	}
-	if values == nil {
-		values = map[string]yaml.Node{}
-	}
-	var root yaml.Node
-	if err := yaml.Unmarshal(block, &root); err != nil {
-		return nil, fmt.Errorf("%s: read frontmatter: %w", file, err)
-	}
-	return &fields{
-		file: file, taskID: taskID, phase: phase, data: data, values: values,
-		ordered: orderedFields(&root),
-	}, nil
-}
-
-// orderedFields returns the root mapping fields in file order.
-func orderedFields(root *yaml.Node) []Field {
-	if root == nil || len(root.Content) == 0 {
-		return nil
-	}
-	mapping := root.Content[0]
-	if mapping == nil || mapping.Kind != yaml.MappingNode {
-		return nil
-	}
-	fields := make([]Field, 0, len(mapping.Content)/2)
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		key, value := mapping.Content[i], mapping.Content[i+1]
-		fields = append(fields, Field{Name: key.Value, Value: nodeValue(value)})
-	}
-	return fields
-}
-
-// nodeValue returns the text of one frontmatter value node.
-func nodeValue(node *yaml.Node) string {
-	if node == nil {
-		return ""
-	}
-	switch node.Kind {
-	case yaml.ScalarNode:
-		return node.Value
-	case yaml.SequenceNode:
-		values := make([]string, 0, len(node.Content))
-		for _, item := range node.Content {
-			values = append(values, item.Value)
-		}
-		return strings.Join(values, ", ")
-	default:
-		data, err := yaml.Marshal(node)
-		if err != nil {
-			return ""
-		}
-		return strings.TrimSpace(string(data))
-	}
-}
-
-// frontmatter returns the text between the first line "---" and a later line "---".
-func frontmatter(data []byte) ([]byte, error) {
-	lines := strings.Split(string(data), "\n")
-	if strings.TrimSuffix(lines[0], "\r") != "---" {
-		return nil, errors.New(`no frontmatter between two "---" lines`)
-	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSuffix(lines[i], "\r") == "---" {
-			return []byte(strings.Join(lines[1:i], "\n")), nil
-		}
-	}
-	return nil, errors.New(`no frontmatter between two "---" lines`)
+	return &fields{file: file, taskID: taskID, phase: phase, fm: fm}, nil
 }
 
 // errf records one problem with the file and the field.
@@ -112,7 +41,7 @@ func (f *fields) errf(format string, args ...any) {
 
 // value returns the text of a field and whether it has a value.
 func (f *fields) value(name string) (string, bool) {
-	n, ok := f.values[name]
+	n, ok := f.fm.Values[name]
 	if !ok || n.Value == "" {
 		return "", false
 	}
@@ -131,17 +60,17 @@ func (f *fields) text(name string, required bool) (string, bool) {
 	return v, true
 }
 
-// enum returns the value of a field when it is one of the allowed values.
-func (f *fields) enum(name string, allowed []string, required bool) (string, bool) {
-	v, ok := f.text(name, required)
+// oneOf returns the value of a field when it is one of the allowed values.
+func (f *fields) oneOf[T ~string](name string, allowed ...T) T {
+	v, ok := f.text(name, true)
 	if !ok {
-		return "", false
+		return ""
 	}
-	if slices.Contains(allowed, v) {
-		return v, true
+	if !slices.Contains(allowed, T(v)) {
+		f.errf("field %q: unknown value %q, want %s", name, v, joinOptions(allowed))
+		return ""
 	}
-	f.errf("field %q: unknown value %q, want %s", name, v, joinOptions(allowed))
-	return "", false
+	return T(v)
 }
 
 // integer returns the value of a numeric field that is at least min.
@@ -161,7 +90,7 @@ func (f *fields) integer(name string, min int, required bool) (int, bool) {
 // list returns the values of a list field. A missing field or a value that
 // is not a list records a problem.
 func (f *fields) list(name string) []string {
-	n, ok := f.values[name]
+	n, ok := f.fm.Values[name]
 	if !ok {
 		f.errf("field %q: missing value", name)
 		return nil
@@ -183,7 +112,7 @@ func (f *fields) list(name string) []string {
 
 // commits returns the hashes of a list field. A missing field gives nil.
 func (f *fields) commits(name string) []string {
-	n, ok := f.values[name]
+	n, ok := f.fm.Values[name]
 	if !ok {
 		return nil
 	}
@@ -215,9 +144,13 @@ func (f *fields) identity() {
 }
 
 // joinOptions gives the list of allowed values for an error text.
-func joinOptions(allowed []string) string {
-	if len(allowed) == 1 {
-		return allowed[0]
+func joinOptions[T ~string](allowed []T) string {
+	parts := make([]string, len(allowed))
+	for i, value := range allowed {
+		parts[i] = string(value)
 	}
-	return strings.Join(allowed[:len(allowed)-1], ", ") + " or " + allowed[len(allowed)-1]
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " or " + parts[len(parts)-1]
 }

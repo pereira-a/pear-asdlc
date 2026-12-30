@@ -2,10 +2,13 @@ package gateview
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/markdown"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
@@ -49,56 +52,81 @@ func (b *builder) artifactPath() string {
 	if b.in.Action.Phase == "" {
 		return ""
 	}
-	return filepath.Join(b.in.Dir, string(b.in.Action.Phase)+".md")
+	return filepath.Join(b.in.Dir, b.in.Action.Phase.File())
 }
 
 // items reads an item section and checks its counts one time.
 func (b *builder) items(phase artifact.Phase, heading string) artifact.ItemSection {
 	doc := b.in.Documents[phase]
-	if doc == nil {
-		return artifact.ItemSection{
-			File: string(phase) + ".md", Heading: heading,
-			Problem: string(phase) + ".md does not exist",
-		}
-	}
 	s := doc.Items(heading)
 	key := string(phase) + ":" + heading
 	if !b.checked[key] {
 		b.checked[key] = true
-		b.view.Warnings = append(b.view.Warnings, doc.CheckCounts(s)...)
+		for _, err := range doc.CheckCounts(s) {
+			b.view.Warnings = append(b.view.Warnings, err.Error())
+		}
 	}
 	return s
 }
 
 // sectionText reads the prose of a section.
-func (b *builder) sectionText(phase artifact.Phase, heading string) (string, string) {
-	doc := b.in.Documents[phase]
-	if doc == nil {
-		return "", string(phase) + ".md does not exist"
+func (b *builder) sectionText(phase artifact.Phase, heading string) (string, error) {
+	return b.in.Documents[phase].Text(heading)
+}
+
+// problemText turns a read problem into text for the view.
+func problemText(err error) string {
+	if err == nil {
+		return ""
 	}
-	return doc.Text(heading)
+	return err.Error()
 }
 
 // problemGroup returns a group for a section that pear cannot read.
 func problemGroup(s artifact.ItemSection) Group {
-	return Group{Title: s.Heading, Agent: true, Problem: s.Problem, Raw: s.Raw}
+	return Group{Title: s.Heading, Agent: true, Problem: problemText(s.Problem), Raw: s.Raw}
 }
 
 // textProblemGroup returns a group for prose that pear cannot read.
-func textProblemGroup(heading, problem string) Group {
-	return Group{Title: heading, Agent: true, Problem: problem}
+func textProblemGroup(heading string, problem error) Group {
+	return Group{Title: heading, Agent: true, Problem: problemText(problem)}
 }
 
-// summaryGroup returns the summary group of a phase file.
-func (b *builder) summaryGroup(phase artifact.Phase) (Group, bool) {
-	text, problem := b.sectionText(phase, "Summary")
-	if problem != "" {
-		return textProblemGroup("Summary", problem), true
+// sectionGroups reads one section and turns its items into a group.
+// It returns a problem group when pear cannot read the section, and nothing
+// when it has no entries.
+func (b *builder) sectionGroups(phase artifact.Phase, heading, title string,
+	entry func(artifact.Item) (Entry, bool)) []Group {
+	s := b.items(phase, heading)
+	if s.Problem != nil {
+		return []Group{problemGroup(s)}
 	}
-	if strings.TrimSpace(text) == "" {
-		return Group{}, false
+	var entries []Entry
+	for _, item := range s.Items {
+		if e, ok := entry(item); ok {
+			entries = append(entries, e)
+		}
 	}
-	return Group{Title: "Summary", Agent: true, Text: text}, true
+	if len(entries) == 0 {
+		return nil
+	}
+	return []Group{{Title: title, Agent: true, Entries: entries}}
+}
+
+// needsAttentionGroups returns the Needs attention group of pr.md.
+func (b *builder) needsAttentionGroups() []Group {
+	return b.sectionGroups(artifact.PhasePR, "Needs attention", "Needs attention",
+		func(item artifact.Item) (Entry, bool) {
+			return Entry{
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnItem]),
+				Fields: itemFields(item, artifact.ColumnNeeded),
+			}, true
+		})
+}
+
+// summaryGroups returns the summary group of a phase file, a problem group, or nil.
+func (b *builder) summaryGroups(phase artifact.Phase) []Group {
+	return b.proseGroups(phase, "Summary")
 }
 
 // entryID returns the ID of an entry and keeps its remark when asked.
@@ -132,60 +160,61 @@ func itemFields(item artifact.Item, columns ...string) []Field {
 // buildFinalReview adds the groups for GateFinalReview.
 func (b *builder) buildFinalReview() {
 	verify := b.in.Task.Verify
+	b.view.Needs = append(b.view.Needs, verdictGroup(verify))
+	needs, notes, criteriaGroups := b.finalReviewFindings(verify)
+	b.view.Needs = append(b.view.Needs, needs...)
+	b.view.Needs = append(b.view.Needs, b.unverifiedCommitGroups()...)
+	b.view.More = append(b.view.More, b.finalReviewMore(verify, notes, criteriaGroups)...)
+}
+
+// verdictGroup returns the Verdict group of the final review.
+func verdictGroup(verify *artifact.Verify) Group {
 	verdict := Group{Title: "Verdict", Agent: false}
 	if verify == nil {
 		verdict.Problem = "verify.md does not exist"
-	} else {
-		verdict.Text = string(verify.Verdict)
+		return verdict
 	}
-	b.view.Needs = append(b.view.Needs, verdict)
+	verdict.Text = string(verify.Verdict)
+	return verdict
+}
 
-	var notes []Entry
-	var criteriaGroups []Group
-	if verify != nil && verify.Verdict != artifact.VerdictSkipped {
-		findings := b.items(artifact.PhaseVerify, "Findings")
-		if findings.Problem != "" {
-			b.view.Needs = append(b.view.Needs, problemGroup(findings))
-		} else {
-			var blockers []Entry
-			blockers, notes = findingGroups(findings.Items)
-			if len(blockers) > 0 {
-				b.view.Needs = append(b.view.Needs, Group{
-					Title: "Blockers", Agent: true, Entries: blockers,
-				})
-			}
-		}
-		criteriaGroups = b.criteriaGroups("Acceptance criteria", func(string) bool { return true })
+// finalReviewFindings returns the blockers, notes and criteria of the final review.
+func (b *builder) finalReviewFindings(verify *artifact.Verify) (blockers, notes, criteria []Group) {
+	if verify == nil || verify.Verdict == artifact.VerdictSkipped {
+		return nil, nil, nil
 	}
+	blockers, notes = b.findingGroups()
+	return blockers, notes, b.criteriaGroups("Acceptance criteria", nil)
+}
 
+// unverifiedCommitGroups returns the Commits that are not verified group.
+func (b *builder) unverifiedCommitGroups() []Group {
 	var unverified []Entry
 	for _, commit := range b.in.Commits {
 		if commit.Verified {
 			continue
 		}
 		unverified = append(unverified, Entry{
-			ID:   shortHash(commit.Hash),
+			ID:   git.ShortHash(commit.Hash),
 			Text: fmt.Sprintf("%s (%s)", commit.Subject, commit.Author),
 		})
 	}
-	if len(unverified) > 0 {
-		b.view.Needs = append(b.view.Needs, Group{
-			Title: "Commits that are not verified", Agent: false, Entries: unverified,
-		})
+	if len(unverified) == 0 {
+		return nil
 	}
+	return []Group{{Title: "Commits that are not verified", Agent: false, Entries: unverified}}
+}
 
+// finalReviewMore returns the More groups of the final review.
+func (b *builder) finalReviewMore(verify *artifact.Verify, notes, criteriaGroups []Group) []Group {
+	var groups []Group
 	if verify != nil {
-		if g, ok := b.summaryGroup(artifact.PhaseVerify); ok {
-			b.view.More = append(b.view.More, g)
-		}
+		groups = append(groups, b.summaryGroups(artifact.PhaseVerify)...)
 	}
-	if len(notes) > 0 {
-		b.view.More = append(b.view.More, Group{Title: "Notes", Agent: true, Entries: notes})
-	}
-	b.view.More = append(b.view.More, criteriaGroups...)
-
+	groups = append(groups, notes...)
+	groups = append(groups, criteriaGroups...)
 	if impl := b.in.Task.Implement; impl != nil {
-		b.view.More = append(b.view.More, Group{
+		groups = append(groups, Group{
 			Title: "Branch and diff", Agent: false,
 			Entries: []Entry{
 				{Text: "Branch: " + impl.Branch},
@@ -194,19 +223,25 @@ func (b *builder) buildFinalReview() {
 		})
 	}
 	if len(b.in.Commits) > 0 {
-		var entries []Entry
-		for _, commit := range b.in.Commits {
-			state := "not verified"
-			if commit.Verified {
-				state = "verified"
-			}
-			entries = append(entries, Entry{
-				ID:   shortHash(commit.Hash),
-				Text: fmt.Sprintf("%s, %s: %s", commit.Author, state, commit.Subject),
-			})
-		}
-		b.view.More = append(b.view.More, Group{Title: "Commits", Agent: false, Entries: entries})
+		groups = append(groups, Group{Title: "Commits", Agent: false, Entries: b.commitEntries()})
 	}
+	return groups
+}
+
+// commitEntries returns the commit entries of the More groups.
+func (b *builder) commitEntries() []Entry {
+	var entries []Entry
+	for _, commit := range b.in.Commits {
+		state := "not verified"
+		if commit.Verified {
+			state = "verified"
+		}
+		entries = append(entries, Entry{
+			ID:   git.ShortHash(commit.Hash),
+			Text: fmt.Sprintf("%s, %s: %s", commit.Author, state, commit.Subject),
+		})
+	}
+	return entries
 }
 
 // buildPR adds the groups for the pull request gates.
@@ -216,21 +251,7 @@ func (b *builder) buildPR() {
 			Title: "Failure", Agent: true, Text: pr.Failure,
 		})
 	}
-	needs := b.items(artifact.PhasePR, "Needs attention")
-	if needs.Problem != "" {
-		b.view.Needs = append(b.view.Needs, problemGroup(needs))
-	} else if len(needs.Items) > 0 {
-		var entries []Entry
-		for _, item := range needs.Items {
-			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
-				Fields: itemFields(item, "Needed"),
-			})
-		}
-		b.view.Needs = append(b.view.Needs, Group{
-			Title: "Needs attention", Agent: true, Entries: entries,
-		})
-	}
+	b.view.Needs = append(b.view.Needs, b.needsAttentionGroups()...)
 	pr := b.in.Task.PR
 	if pr == nil || pr.HeadCommit == "" {
 		return
@@ -247,7 +268,7 @@ func (b *builder) buildPR() {
 		}}},
 	})
 	b.view.More = append(b.view.More, Group{Title: "Title", Agent: true, Text: pr.Title})
-	b.view.More = append(b.view.More, Group{Title: "Description", Agent: true, Text: pr.Description})
+	b.view.More = append(b.view.More, Group{Title: titleDescription, Agent: true, Text: pr.Description})
 }
 
 // listText returns the text of a list field.
@@ -258,229 +279,164 @@ func listText(values []string) string {
 	return strings.Join(values, ", ")
 }
 
-// shortHash returns the first 7 characters of a hash.
-func shortHash(hash string) string {
-	if len(hash) < 7 {
-		return hash
-	}
-	return hash[:7]
-}
-
 // Retry gives the blockers and warnings for the run after a NO_GO.
 func Retry(docs artifact.Documents) View {
 	b := &builder{in: Input{Documents: docs}, checked: map[string]bool{}}
-	findings := b.items(artifact.PhaseVerify, "Findings")
-	if findings.Problem != "" {
-		b.view.More = append(b.view.More, problemGroup(findings))
-		return b.view
-	}
-	var blockers, _ = findingGroups(findings.Items)
-	if len(blockers) > 0 {
-		b.view.More = append(b.view.More, Group{
-			Title: "Blockers", Agent: true, Entries: blockers,
-		})
-	}
+	b.view.More, _ = b.findingGroups()
 	return b.view
 }
 
 // buildNoGo adds the groups for GateNoGo and GateRepeatedNoGo.
 func (b *builder) buildNoGo() {
-	findings := b.items(artifact.PhaseVerify, "Findings")
-	var notes []Entry
-	if findings.Problem != "" {
-		b.view.Needs = append(b.view.Needs, problemGroup(findings))
-	} else {
-		var blockers []Entry
-		blockers, notes = findingGroups(findings.Items)
-		if len(blockers) > 0 {
-			b.view.Needs = append(b.view.Needs, Group{
-				Title: "Blockers", Agent: true, Entries: blockers,
-			})
-		}
-	}
-
-	if g, ok := b.summaryGroup(artifact.PhaseVerify); ok {
-		b.view.More = append(b.view.More, g)
-	}
+	blockers, notes := b.findingGroups()
+	b.view.Needs = append(b.view.Needs, blockers...)
+	b.view.More = append(b.view.More, b.summaryGroups(artifact.PhaseVerify)...)
 	b.view.More = append(b.view.More, b.criteriaGroups("Criteria that are not met", func(verdict string) bool {
-		return verdict == "partial" || verdict == "not met" || verdict == "not gone"
+		return verdict == artifact.CriterionPartial || verdict == artifact.CriterionNotMet ||
+			verdict == artifact.CriterionNotGone
 	})...)
-	if len(notes) > 0 {
-		b.view.More = append(b.view.More, Group{Title: "Notes", Agent: true, Entries: notes})
-	}
+	b.view.More = append(b.view.More, notes...)
 }
 
 // criteriaGroups returns the acceptance criteria group, a problem group, or nil.
 func (b *builder) criteriaGroups(title string, keep func(verdict string) bool) []Group {
-	criteria := b.items(artifact.PhaseVerify, "Acceptance criteria")
-	if criteria.Problem != "" {
-		return []Group{problemGroup(criteria)}
-	}
-	var entries []Entry
-	for _, item := range criteria.Items {
-		value, _ := item.Value("Verdict")
-		if keep != nil && !keep(value) {
-			continue
-		}
-		text := value
-		if note := strings.TrimSpace(item.Fields["Notes"]); note != "" {
-			text += ": " + note
-		}
-		entries = append(entries, Entry{ID: entryID(item, true), Text: text})
-	}
-	if len(entries) == 0 {
-		return nil
-	}
-	return []Group{{Title: title, Agent: true, Entries: entries}}
+	return b.sectionGroups(artifact.PhaseVerify, "Acceptance criteria", title,
+		func(item artifact.Item) (Entry, bool) {
+			text := item.Verdict()
+			if keep != nil && !keep(text) {
+				return Entry{}, false
+			}
+			if note := strings.TrimSpace(item.Fields[artifact.ColumnNotes]); note != "" {
+				text += ": " + note
+			}
+			return Entry{ID: entryID(item, true), Text: text}, true
+		})
 }
 
-// findingGroups splits findings into blockers and notes.
-func findingGroups(items []artifact.Item) (blockers, notes []Entry) {
-	for _, item := range items {
-		value, _ := item.Value("Severity")
-		entry := Entry{
-			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Finding"]),
-			Fields: itemFields(item, "Evidence", "Returns to"),
-		}
-		switch value {
-		case "blocker":
-			blockers = append(blockers, entry)
-		case "note":
-			notes = append(notes, entry)
-		}
+// findingGroups returns the blockers, or the problem of the section, and the notes.
+func (b *builder) findingGroups() (blockers, notes []Group) {
+	bySeverity := func(title, severity string) []Group {
+		return b.sectionGroups(artifact.PhaseVerify, "Findings", title,
+			func(item artifact.Item) (Entry, bool) {
+				return Entry{
+					ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnFinding]),
+					Fields: itemFields(item, artifact.ColumnEvidence, artifact.ColumnReturnsTo),
+				}, item.Severity() == severity
+			})
 	}
-	return blockers, notes
+	blockers = bySeverity(titleBlockers, artifact.SeverityBlocker)
+	if len(blockers) > 0 && blockers[0].Problem != "" {
+		return blockers, nil
+	}
+	return blockers, bySeverity(titleNotes, artifact.SeverityNote)
 }
 
 // buildFailed adds the groups for GateFailed.
 func (b *builder) buildFailed() {
+	b.view.Needs = append(b.view.Needs, b.failedCommandGroups()...)
+	b.view.Needs = append(b.view.Needs, b.deviationGroups()...)
+	b.view.More = append(b.view.More, b.failedMore()...)
+}
+
+// failedCommandGroups returns the problem groups and the Commands that did not
+// pass group of Phase verification and Gate.
+func (b *builder) failedCommandGroups() []Group {
 	phaseVerification := b.items(artifact.PhaseImplement, "Phase verification")
 	gate := b.items(artifact.PhaseImplement, "Gate")
 	var entries []Entry
-	if phaseVerification.Problem != "" {
-		b.view.Needs = append(b.view.Needs, problemGroup(phaseVerification))
+	var groups []Group
+	if phaseVerification.Problem != nil {
+		groups = append(groups, problemGroup(phaseVerification))
 	} else {
-		for _, item := range phaseVerification.Items {
-			value, _ := item.Value("Result")
-			if value == "pass" {
-				continue
-			}
-			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Command"]),
-				Fields: itemFields(item, "Result"),
-			})
-		}
+		entries = append(entries, phaseVerificationEntries(phaseVerification.Items)...)
 	}
-	if gate.Problem != "" {
-		b.view.Needs = append(b.view.Needs, problemGroup(gate))
+	if gate.Problem != nil {
+		groups = append(groups, problemGroup(gate))
 	} else {
-		for _, item := range gate.Items {
-			if gateRowNotConfigured(item) {
-				continue
-			}
-			code, _ := item.Value("Exit code")
-			if code == "0" {
-				continue
-			}
-			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Command"]),
-				Fields: itemFields(item, "Exit code", "Result"),
-			})
-		}
+		entries = append(entries, gateEntries(gate.Items)...)
 	}
 	if len(entries) > 0 {
-		b.view.Needs = append(b.view.Needs, Group{
+		groups = append(groups, Group{
 			Title: "Commands that did not pass", Agent: true, Entries: entries,
 		})
 	}
+	return groups
+}
 
-	deviations := b.items(artifact.PhaseImplement, "Deviations")
-	if deviations.Problem != "" {
-		b.view.Needs = append(b.view.Needs, problemGroup(deviations))
-	} else {
-		var entries []Entry
-		for _, item := range deviations.Items {
-			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["What happened"]),
-				Fields: itemFields(item, "Step", "Needed"),
-			})
+// phaseVerificationEntries returns the entries of the Phase verification rows that did not pass.
+func phaseVerificationEntries(items []artifact.Item) []Entry {
+	var entries []Entry
+	for _, item := range items {
+		value, _ := item.Value(artifact.ColumnResult)
+		if value == "pass" {
+			continue
 		}
-		if len(entries) > 0 {
-			b.view.Needs = append(b.view.Needs, Group{Title: "Deviations", Agent: true, Entries: entries})
-		}
+		entries = append(entries, Entry{
+			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnCommand]),
+			Fields: itemFields(item, artifact.ColumnResult),
+		})
 	}
+	return entries
+}
 
-	if g, ok := b.summaryGroup(artifact.PhaseImplement); ok {
-		b.view.More = append(b.view.More, g)
+// gateEntries returns the entries of the Gate rows that did not pass.
+func gateEntries(items []artifact.Item) []Entry {
+	var entries []Entry
+	for _, item := range items {
+		if gateRowNotConfigured(item) {
+			continue
+		}
+		code, _ := item.Value(artifact.ColumnExitCode)
+		if code == "0" {
+			continue
+		}
+		entries = append(entries, Entry{
+			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnCommand]),
+			Fields: itemFields(item, artifact.ColumnExitCode, artifact.ColumnResult),
+		})
 	}
+	return entries
+}
+
+// deviationGroups returns the Deviations problem group or the Deviations group.
+func (b *builder) deviationGroups() []Group {
+	return b.sectionGroups(artifact.PhaseImplement, "Deviations", "Deviations",
+		func(item artifact.Item) (Entry, bool) {
+			return Entry{
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnWhatHappened]),
+				Fields: itemFields(item, artifact.ColumnStep, artifact.ColumnNeeded),
+			}, true
+		})
+}
+
+// failedMore returns the More groups of GateFailed.
+func (b *builder) failedMore() []Group {
+	var groups []Group
+	groups = append(groups, b.summaryGroups(artifact.PhaseImplement)...)
 	if impl := b.in.Task.Implement; impl != nil {
-		b.view.More = append(b.view.More, Group{
+		groups = append(groups, Group{
 			Title: "Steps done", Agent: false,
 			Text: fmt.Sprintf("%d of %d", impl.StepsDone, impl.StepsTotal),
 		})
 	}
+	return groups
 }
 
 // gateRowNotConfigured reports whether a Gate row has the value not configured.
 func gateRowNotConfigured(item artifact.Item) bool {
-	cells := []string{item.ID}
-	for _, text := range item.Fields {
-		cells = append(cells, text)
-	}
-	for _, cell := range cells {
+	cells := append(slices.Collect(maps.Values(item.Fields)), item.ID)
+	return slices.ContainsFunc(cells, func(cell string) bool {
 		plain := strings.ToLower(strings.TrimSpace(markdown.Plain(cell)))
-		if plain == "not configured" || strings.HasPrefix(plain, "not configured,") ||
-			strings.HasPrefix(plain, "not configured (") {
-			return true
-		}
-	}
-	return false
+		return plain == "not configured" || strings.HasPrefix(plain, "not configured,") ||
+			strings.HasPrefix(plain, "not configured (")
+	})
 }
 
 // buildQuestions adds the groups for GateQuestions.
 func (b *builder) buildQuestions() {
 	phase := b.in.Action.Phase
-	open := b.items(phase, "Open questions")
-	var nonBlocking, resolved []artifact.Item
-	if open.Problem != "" {
-		b.view.Needs = append(b.view.Needs, problemGroup(open))
-	} else {
-		var blocking []artifact.Item
-		for _, item := range open.Items {
-			if item.Resolved() {
-				resolved = append(resolved, item)
-				continue
-			}
-			value, _ := item.Value("Blocking")
-			if value == "yes" {
-				blocking = append(blocking, item)
-			} else {
-				nonBlocking = append(nonBlocking, item)
-			}
-		}
-		if g, ok := questionGroup("Blocking questions", blocking); ok {
-			b.view.Needs = append(b.view.Needs, g)
-		}
-	}
-	dependencies := b.items(artifact.PhaseIngest, "Dependencies and blockers")
-	if dependencies.Problem != "" {
-		b.view.Needs = append(b.view.Needs, problemGroup(dependencies))
-	} else {
-		var entries []Entry
-		for _, item := range dependencies.Items {
-			value, _ := item.Value("Blocking")
-			if value != "yes" {
-				continue
-			}
-			entries = append(entries, Entry{
-				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Depends on"]),
-				Fields: itemFields(item, "Status"),
-			})
-		}
-		if len(entries) > 0 {
-			b.view.Needs = append(b.view.Needs, Group{Title: "Blocking dependencies", Agent: true, Entries: entries})
-		}
-	}
+	nonBlocking, resolved := b.openQuestions(phase)
+	b.view.Needs = append(b.view.Needs, b.blockingDependencies()...)
 	if phase == artifact.PhaseResearch {
 		b.contradictedAssumptions()
 	}
@@ -497,9 +453,47 @@ func (b *builder) buildQuestions() {
 			Entries: []Entry{{Text: strings.Join(ids, ", ")}},
 		})
 	}
-	if g, ok := b.summaryGroup(phase); ok {
-		b.view.More = append([]Group{g}, b.view.More...)
+	b.view.More = slices.Concat(b.summaryGroups(phase), b.view.More)
+}
+
+// openQuestions adds the blocking questions and returns the non-blocking and
+// resolved items for the More groups.
+func (b *builder) openQuestions(phase artifact.Phase) (nonBlocking, resolved []artifact.Item) {
+	open := b.items(phase, "Open questions")
+	if open.Problem != nil {
+		b.view.Needs = append(b.view.Needs, problemGroup(open))
+		return nil, nil
 	}
+	var blocking []artifact.Item
+	for _, item := range open.Items {
+		if item.Resolved() {
+			resolved = append(resolved, item)
+			continue
+		}
+		if item.Blocking() == artifact.BlockingYes {
+			blocking = append(blocking, item)
+		} else {
+			nonBlocking = append(nonBlocking, item)
+		}
+	}
+	if g, ok := questionGroup("Blocking questions", blocking); ok {
+		b.view.Needs = append(b.view.Needs, g)
+	}
+	return nonBlocking, resolved
+}
+
+// blockingDependencies returns the Blocking dependencies group of ingest.md.
+func (b *builder) blockingDependencies() []Group {
+	return b.sectionGroups(artifact.PhaseIngest, "Dependencies and blockers", "Blocking dependencies",
+		func(item artifact.Item) (Entry, bool) {
+			if item.Blocking() != artifact.BlockingYes {
+				return Entry{}, false
+			}
+			return Entry{
+				ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnDependsOn]),
+				Fields: itemFields(item, artifact.ColumnStatus),
+			}, true
+		})
 }
 
 // questionGroup returns a group of question entries.
@@ -507,8 +501,8 @@ func questionGroup(title string, items []artifact.Item) (Group, bool) {
 	var entries []Entry
 	for _, item := range items {
 		entries = append(entries, Entry{
-			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Question"]),
-			Fields: itemFields(item, "Who can answer"),
+			ID: entryID(item, true), Text: strings.TrimSpace(item.Fields[artifact.ColumnQuestion]),
+			Fields: itemFields(item, artifact.ColumnWhoCanAnswer),
 		})
 	}
 	if len(entries) == 0 {
@@ -520,28 +514,27 @@ func questionGroup(title string, items []artifact.Item) (Group, bool) {
 // contradictedAssumptions adds the contradicted assumptions group for research.
 func (b *builder) contradictedAssumptions() {
 	check := b.items(artifact.PhaseResearch, "Assumptions check")
-	if check.Problem != "" {
+	if check.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(check))
 		return
 	}
 	ingest := b.items(artifact.PhaseIngest, "Assumptions")
 	assumptions := map[string]string{}
-	if ingest.Problem != "" {
+	if ingest.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(ingest))
 	} else {
 		for _, item := range ingest.Items {
-			assumptions[item.ID] = strings.TrimSpace(item.Fields["Assumption"])
+			assumptions[item.ID] = strings.TrimSpace(item.Fields[artifact.ColumnAssumption])
 		}
 	}
 	var entries []Entry
 	for _, item := range check.Items {
-		value, _ := item.Value("Status")
-		if value != "contradicted" {
+		if item.Status() != artifact.AssumptionContradicted {
 			continue
 		}
 		entries = append(entries, Entry{
 			ID: entryID(item, true), Text: assumptions[item.ID],
-			Fields: itemFields(item, "Evidence"),
+			Fields: itemFields(item, artifact.ColumnEvidence),
 		})
 	}
 	if len(entries) > 0 {
@@ -551,128 +544,100 @@ func (b *builder) contradictedAssumptions() {
 
 // assumptionsGroups returns the assumptions group from ingest, or a problem group.
 func (b *builder) assumptionsGroups() []Group {
-	assumptionSection := b.items(artifact.PhaseIngest, "Assumptions")
-	if assumptionSection.Problem != "" {
-		return []Group{problemGroup(assumptionSection)}
-	}
-	var entries []Entry
-	for _, item := range assumptionSection.Items {
-		text := fmt.Sprintf("%s (risk: %s)",
-			strings.TrimSpace(item.Fields["Assumption"]), strings.TrimSpace(item.Fields["Risk if wrong"]))
-		entries = append(entries, Entry{ID: entryID(item, true), Text: text})
-	}
-	if len(entries) == 0 {
-		return nil
-	}
-	return []Group{{Title: "Assumptions", Agent: true, Entries: entries}}
+	return b.sectionGroups(artifact.PhaseIngest, "Assumptions", "Assumptions",
+		func(item artifact.Item) (Entry, bool) {
+			return Entry{ID: entryID(item, true), Text: fmt.Sprintf("%s (risk: %s)",
+				strings.TrimSpace(item.Fields[artifact.ColumnAssumption]),
+				strings.TrimSpace(item.Fields[artifact.ColumnRiskIfWrong]))}, true
+		})
 }
 
 // buildPlanReview adds the groups for GatePlanReview.
 func (b *builder) buildPlanReview() {
-	var madeDecisions []Group
+	madeDecisions := b.decisionsGroups()
+	b.view.More = slices.Concat(
+		b.summaryGroups(artifact.PhasePlan),
+		b.approachGroups(),
+		b.phaseGroups(),
+		madeDecisions,
+		b.assumptionsGroups(),
+		b.notPlannedGroups(),
+	)
+}
+
+// decisionsGroups adds the open decisions group and returns the group of
+// decisions that are already made.
+func (b *builder) decisionsGroups() []Group {
 	decisions := b.items(artifact.PhasePlan, "Decisions for review")
-	if decisions.Problem != "" {
+	if decisions.Problem != nil {
 		b.view.Needs = append(b.view.Needs, problemGroup(decisions))
-	} else {
-		var open, made []artifact.Item
-		for _, item := range decisions.Items {
-			if item.Decided() {
-				made = append(made, item)
-			} else {
-				open = append(open, item)
-			}
-		}
-		if len(open) > 0 {
-			var entries []Entry
-			for _, item := range open {
-				entries = append(entries, Entry{
-					ID: entryID(item, false), Text: strings.TrimSpace(item.Fields["Decision"]),
-					Fields: itemFields(item, "Proposal", "Reason"),
-				})
-			}
-			b.view.Needs = append(b.view.Needs, Group{
-				Title: "Open decisions", Agent: true, Entries: entries, LongFields: true,
-			})
-		}
-		if len(made) > 0 {
-			var entries []Entry
-			for _, item := range made {
-				entries = append(entries, Entry{
-					ID: entryID(item, false), Text: strings.TrimSpace(item.Fields["Decision"]),
-					Fields: itemFields(item, "Proposal"),
-				})
-			}
-			madeDecisions = append(madeDecisions, Group{
-				Title: "Decisions already made", Agent: true, Entries: entries,
-			})
+		return nil
+	}
+	var open, made []Entry
+	for _, item := range decisions.Items {
+		entry := Entry{ID: entryID(item, false), Text: strings.TrimSpace(item.Fields[artifact.ColumnDecision])}
+		if item.Decided() {
+			entry.Fields = itemFields(item, artifact.ColumnProposal)
+			made = append(made, entry)
+		} else {
+			entry.Fields = itemFields(item, artifact.ColumnProposal, artifact.ColumnReason)
+			open = append(open, entry)
 		}
 	}
-
-	var summary, approach, phases, notPlanned []Group
-	assumptions := b.assumptionsGroups()
-	if g, ok := b.summaryGroup(artifact.PhasePlan); ok {
-		summary = append(summary, g)
+	if len(open) > 0 {
+		b.view.Needs = append(b.view.Needs, Group{
+			Title: "Open decisions", Agent: true, Entries: open, LongFields: true,
+		})
 	}
-
-	approachText, approachProblem := b.sectionText(artifact.PhasePlan, "Approach")
-	if approachProblem != "" {
-		approach = append(approach, textProblemGroup("Approach", approachProblem))
-	} else {
-		intro, headings := markdown.Intro(approachText)
-		note := ""
-		if len(headings) > 0 {
-			note = "plan.md has more: " + strings.Join(headings, ", ")
-		}
-		if strings.TrimSpace(intro) != "" || note != "" {
-			approach = append(approach, Group{
-				Title: "Approach", Agent: true, Text: intro, Note: note,
-			})
-		}
+	if len(made) == 0 {
+		return nil
 	}
+	return []Group{{Title: "Decisions already made", Agent: true, Entries: made}}
+}
 
-	phaseSection := b.items(artifact.PhasePlan, "Phases and steps")
-	if phaseSection.Problem != "" {
-		phases = append(phases, problemGroup(phaseSection))
-	} else {
-		var entries []Entry
-		for _, item := range phaseSection.Items {
+// approachGroups returns the Approach group of plan.md.
+func (b *builder) approachGroups() []Group {
+	text, problem := b.sectionText(artifact.PhasePlan, "Approach")
+	if problem != nil {
+		return []Group{textProblemGroup("Approach", problem)}
+	}
+	intro, headings := markdown.Intro(text)
+	note := ""
+	if len(headings) > 0 {
+		note = "plan.md has more: " + strings.Join(headings, ", ")
+	}
+	if strings.TrimSpace(intro) == "" && note == "" {
+		return nil
+	}
+	return []Group{{Title: "Approach", Agent: true, Text: intro, Note: note}}
+}
+
+// phaseGroups returns the Phases group of plan.md.
+func (b *builder) phaseGroups() []Group {
+	return b.sectionGroups(artifact.PhasePlan, "Phases and steps", "Phases",
+		func(item artifact.Item) (Entry, bool) {
 			steps := len(item.Items)
 			stepText := fmt.Sprintf("%d steps", steps)
 			if steps == 1 {
 				stepText = "1 step"
 			}
-			text := fmt.Sprintf("%s (%s)", strings.TrimSpace(item.Fields["Goal"]), stepText)
+			goal := strings.TrimSpace(item.Fields[artifact.ColumnGoal])
+			text := fmt.Sprintf("%s (%s)", goal, stepText)
 			if item.Remark != "" {
-				text = fmt.Sprintf("%s (%s, %s)", strings.TrimSpace(item.Fields["Goal"]), item.Remark, stepText)
+				text = fmt.Sprintf("%s (%s, %s)", goal, item.Remark, stepText)
 			}
-			entries = append(entries, Entry{ID: entryID(item, false), Text: text})
-		}
-		if len(entries) > 0 {
-			phases = append(phases, Group{Title: "Phases", Agent: true, Entries: entries})
-		}
-	}
+			return Entry{ID: entryID(item, false), Text: text}, true
+		})
+}
 
-	notPlannedSection := b.items(artifact.PhasePlan, "Not planned")
-	if notPlannedSection.Problem != "" {
-		notPlanned = append(notPlanned, problemGroup(notPlannedSection))
-	} else {
-		var entries []Entry
-		for _, item := range notPlannedSection.Items {
+// notPlannedGroups returns the Not planned group of plan.md.
+func (b *builder) notPlannedGroups() []Group {
+	return b.sectionGroups(artifact.PhasePlan, "Not planned", "Not planned",
+		func(item artifact.Item) (Entry, bool) {
 			text := item.ID
-			if reason := strings.TrimSpace(item.Fields["Reason"]); reason != "" {
+			if reason := strings.TrimSpace(item.Fields[artifact.ColumnReason]); reason != "" {
 				text += ": " + reason
 			}
-			entries = append(entries, Entry{Text: text})
-		}
-		if len(entries) > 0 {
-			notPlanned = append(notPlanned, Group{Title: "Not planned", Agent: true, Entries: entries})
-		}
-	}
-
-	b.view.More = append(b.view.More, summary...)
-	b.view.More = append(b.view.More, approach...)
-	b.view.More = append(b.view.More, phases...)
-	b.view.More = append(b.view.More, madeDecisions...)
-	b.view.More = append(b.view.More, assumptions...)
-	b.view.More = append(b.view.More, notPlanned...)
+			return Entry{Text: text}, true
+		})
 }

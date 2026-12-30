@@ -2,11 +2,14 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/proc"
 )
 
 // Commit is one commit of a branch.
@@ -15,20 +18,20 @@ type Commit struct {
 	Subject string
 }
 
+// ShortHash returns the first 7 characters of a hash.
+func ShortHash(hash string) string {
+	return hash[:min(len(hash), 7)]
+}
+
 // Commits returns the commits in from..branch, oldest first.
 func Commits(ctx context.Context, dir, from, branch string) ([]Commit, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "log", "--reverse", "--format=%H%x09%s", from+"..refs/heads/"+branch, "--")
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("git log %s..%s: %s", from, branch, msg)
-		}
-		return nil, fmt.Errorf("git log %s..%s: %w", from, branch, err)
+	stdout, err := cmd.Output()
+	if err != nil {
+		return nil, gitError(fmt.Sprintf("git log %s..%s", from, branch), err)
 	}
 	var commits []Commit
-	for _, line := range strings.Split(stdout.String(), "\n") {
+	for line := range strings.SplitSeq(string(stdout), "\n") {
 		if line == "" {
 			continue
 		}
@@ -45,19 +48,20 @@ func Commits(ctx context.Context, dir, from, branch string) ([]Commit, error) {
 // It returns "" when the branch does not exist.
 func BranchTip(ctx context.Context, dir, branch string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && stderr.Len() == 0 {
-			return "", nil
-		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return "", fmt.Errorf("git rev-parse %s: %s", branch, msg)
-		}
-		return "", fmt.Errorf("git rev-parse %s: %w", branch, err)
+	stdout, err := cmd.Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(exitErr.Stderr) == 0 {
+		return "", nil
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	if err != nil {
+		return "", gitError("git rev-parse "+branch, err)
+	}
+	return strings.TrimSpace(string(stdout)), nil
+}
+
+// gitError names the command and gives its stderr text, or err without one.
+func gitError(command string, err error) error {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(bytes.TrimSpace(exitErr.Stderr)) > 0 {
+		return proc.CommandError(command, nil, string(exitErr.Stderr))
+	}
+	return proc.CommandError(command, err, "")
 }

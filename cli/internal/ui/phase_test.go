@@ -26,8 +26,7 @@ func TestPhaseMovesElapsedTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScreen(t, 80, 24)
 		p := NewTerminal(sc, sc, func() (int, int, error) { return 80, 24, nil })
-		ph, err := p.StartPhase("implement", "model", "")
-		require.NoError(t, err)
+		ph := p.StartPhase("implement", "model", "")
 		defer ph.Stop()
 
 		time.Sleep(3 * time.Second)
@@ -42,8 +41,7 @@ func TestPhaseShowsActivityLive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc := newScreen(t, 80, 24)
 		p := NewTerminal(sc, sc, func() (int, int, error) { return 80, 24, nil })
-		ph, err := p.StartPhase("implement", "model", "")
-		require.NoError(t, err)
+		ph := p.StartPhase("implement", "model", "")
 		defer ph.Stop()
 
 		for i := 1; i <= 12; i++ {
@@ -77,13 +75,12 @@ func TestPhaseErasesLiveAreaWhenDone(t *testing.T) {
 		_, err := sc.Write([]byte("before\n"))
 		require.NoError(t, err)
 		p := NewTerminal(sc, sc, func() (int, int, error) { return 80, 24, nil })
-		ph, err := p.StartPhase("implement", "model", "")
-		require.NoError(t, err)
+		ph := p.StartPhase("implement", "model", "")
 		defer ph.Stop()
 		ph.Activity(activity.Activity{Kind: activity.KindMessage, ID: "m1", Text: "working"})
 		waitTick(t)
 
-		require.NoError(t, ph.Done("The final message."))
+		ph.Done("The final message.")
 
 		assert.Equal(t, []string{
 			"before",
@@ -98,8 +95,7 @@ func TestPhaseStaysInsideTerminal(t *testing.T) {
 		for _, width := range []int{1, 10, 40} {
 			sc := newScreen(t, width, 5)
 			p := NewTerminal(sc, sc, func() (int, int, error) { return width, 5, nil })
-			ph, err := p.StartPhase("implement", "model", "")
-			require.NoError(t, err)
+			ph := p.StartPhase("implement", "model", "")
 			ph.Activity(activity.Activity{
 				Kind: activity.KindTool, ID: "long", Tool: "bash",
 				Target: strings.Repeat("x", 100),
@@ -108,7 +104,7 @@ func TestPhaseStaysInsideTerminal(t *testing.T) {
 				Kind: activity.KindTool, ID: "multi", Tool: "bash",
 				Target: "echo one\necho two",
 			})
-			for i := 0; i < 6; i++ {
+			for i := range 6 {
 				ph.Activity(activity.Activity{
 					Kind: activity.KindMessage, ID: fmt.Sprintf("m%d", i),
 					Text: "你好世界你好世界你好世界",
@@ -131,8 +127,7 @@ func TestPhaseErasesWrappedLinesAfterResize(t *testing.T) {
 		p := NewTerminal(sc, sc, func() (int, int, error) {
 			return int(width.Load()), 24, nil
 		})
-		ph, err := p.StartPhase("implement", "model", "")
-		require.NoError(t, err)
+		ph := p.StartPhase("implement", "model", "")
 		defer ph.Stop()
 		ph.Activity(activity.Activity{
 			Kind: activity.KindMessage, ID: "m1", Text: strings.Repeat("a", 60),
@@ -151,13 +146,12 @@ func TestPhaseShowsFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := New(&out, &errOut)
-		ph, err := p.StartPhase("implement", "model", "")
-		require.NoError(t, err)
+		ph := p.StartPhase("implement", "model", "")
 		ph.Activity(activity.Activity{
 			Kind: activity.KindTool, ID: "fail", Tool: "bash", Target: "false", Failed: true,
 		})
 
-		require.NoError(t, ph.Fail("provider failed", "/tmp/phase.jsonl", "All the final message.\nSecond line."))
+		ph.Fail("provider failed", "/tmp/phase.jsonl", "All the final message.\nSecond line.")
 
 		assert.Contains(t, errOut.String(), "✗ implement  failed")
 		assert.Contains(t, errOut.String(), "  Reason: provider failed")
@@ -169,9 +163,8 @@ func TestPhaseShowsFailure(t *testing.T) {
 
 		var outTwo, errTwo bytes.Buffer
 		pTwo := New(&outTwo, &errTwo)
-		phTwo, err := pTwo.StartPhase("implement", "model", "")
-		require.NoError(t, err)
-		require.NoError(t, phTwo.Fail("provider failed", "", "Only message."))
+		phTwo := pTwo.StartPhase("implement", "model", "")
+		phTwo.Fail("provider failed", "", "Only message.")
 		assert.NotContains(t, errTwo.String(), "Log:")
 		assert.Contains(t, outTwo.String(), "  ┃ Only message.")
 	})
@@ -181,8 +174,7 @@ func TestPhaseWritesPlainLines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		p := New(&out, &errOut)
-		ph, err := p.StartPhase("implement", "model", "")
-		require.NoError(t, err)
+		ph := p.StartPhase("implement", "model", "")
 		ph.Activity(activity.Activity{Kind: activity.KindMessage, ID: "m1", Text: "working"})
 		ph.Activity(activity.Activity{Kind: activity.KindTool, ID: "t1", Tool: "bash", Target: "echo hi"})
 		ph.Activity(activity.Activity{
@@ -191,7 +183,7 @@ func TestPhaseWritesPlainLines(t *testing.T) {
 		})
 		ph.Activity(activity.Activity{Kind: activity.KindCompaction, Text: "threshold"})
 
-		require.NoError(t, ph.Done("The complete message."))
+		ph.Done("The complete message.")
 
 		all := out.String() + errOut.String()
 		assert.NotContains(t, all, "\x1b")

@@ -2,7 +2,6 @@
 package pi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
+	"github.com/pereira-a/pear-asdlc/cli/internal/proc"
 )
 
 // Session holds what pear gives to one pi process.
@@ -34,13 +34,15 @@ func Skills(ctx context.Context, dir string) ([]string, error) {
 	cmd := exec.CommandContext(ctx, "pi", "--mode", "rpc", "--no-session")
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(`{"id":"1","type":"get_commands"}` + "\n")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, commandError("pi get_commands", err, stderr.String())
+	stdout, err := cmd.Output()
+	if err != nil {
+		stderr := ""
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			stderr = string(exitErr.Stderr)
+		}
+		return nil, proc.CommandError("pi get_commands", err, stderr)
 	}
-	return parseSkills(stdout.Bytes())
+	return parseSkills(stdout)
 }
 
 // commandResponse is one record of the RPC response of get_commands.
@@ -59,7 +61,7 @@ type commandResponse struct {
 
 // parseSkills returns the skill names of the get_commands response.
 func parseSkills(data []byte) ([]string, error) {
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue
@@ -79,8 +81,8 @@ func parseSkills(data []byte) ([]string, error) {
 		}
 		var skills []string
 		for _, c := range r.Data.Commands {
-			if c.Source == "skill" && strings.HasPrefix(c.Name, "skill:") {
-				skills = append(skills, strings.TrimPrefix(c.Name, "skill:"))
+			if name, ok := strings.CutPrefix(c.Name, "skill:"); ok && c.Source == "skill" {
+				skills = append(skills, name)
 			}
 		}
 		return skills, nil
@@ -90,7 +92,8 @@ func parseSkills(data []byte) ([]string, error) {
 
 // Run runs one headless phase in JSON mode and returns the text of the last
 // assistant message, together with any error. It fails when the stream does
-// not settle with a stop.
+// not settle with a stop. pi can exit with code 0 after a failed response, so
+// the event stream decides the result.
 func Run(ctx context.Context, s Session) (string, error) {
 	var log io.Writer
 	if s.LogPath != "" {
@@ -127,7 +130,7 @@ func Run(ctx context.Context, s Session) (string, error) {
 		return events.text, ErrSessionNotFound
 	}
 	if runErr != nil {
-		return events.text, commandError("pi", runErr, stderr.String())
+		return events.text, proc.CommandError("pi", runErr, stderr.String())
 	}
 	return events.result(stderr.String())
 }
@@ -157,12 +160,4 @@ func openLog(path string) (*os.File, error) {
 		return nil, fmt.Errorf("create log file %s: %w", path, err)
 	}
 	return file, nil
-}
-
-// commandError gives an error with the command name and the stderr text.
-func commandError(name string, err error, stderr string) error {
-	if msg := strings.TrimSpace(stderr); msg != "" {
-		return fmt.Errorf("%s: %w: %s", name, err, msg)
-	}
-	return fmt.Errorf("%s: %w", name, err)
 }

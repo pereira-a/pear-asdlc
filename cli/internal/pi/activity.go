@@ -41,6 +41,9 @@ type activityUpdate struct {
 	Content      string `json:"content"`
 }
 
+// roleAssistant is the message role that carries assistant text.
+const roleAssistant = "assistant"
+
 // activityReader maps pi events to activities that do not name pi.
 type activityReader struct {
 	dir           string
@@ -63,11 +66,7 @@ func newActivityReader(dir string, report func(activity.Activity)) *activityRead
 
 // nextMessage starts a new message number and clears the text buffers.
 func (r *activityReader) nextMessage() {
-	if r.messageNumber == 0 {
-		r.messageNumber = 1
-	} else {
-		r.messageNumber++
-	}
+	r.messageNumber++
 	r.texts = map[int]string{}
 }
 
@@ -87,7 +86,7 @@ func (r *activityReader) read(line []byte) {
 	}
 	switch ev.Type {
 	case "message_start":
-		if ev.Message != nil && ev.Message.Role == "assistant" {
+		if ev.Message != nil && ev.Message.Role == roleAssistant {
 			r.nextMessage()
 		}
 	case "message_update":
@@ -139,7 +138,7 @@ func (r *activityReader) readMessageUpdate(update *activityUpdate) {
 
 // readMessageEnd reads one completed message.
 func (r *activityReader) readMessageEnd(message *activityMessage) {
-	if message == nil || message.Role != "assistant" {
+	if message == nil || message.Role != roleAssistant {
 		return
 	}
 	if r.messageNumber == 0 {
@@ -206,10 +205,7 @@ func toolTarget(dir string, raw json.RawMessage) string {
 			continue
 		}
 		if key == "path" && dir != "" {
-			prefix := dir + string(filepath.Separator)
-			if rest, cut := strings.CutPrefix(value, prefix); cut {
-				value = rest
-			}
+			value = strings.TrimPrefix(value, dir+string(filepath.Separator))
 		}
 		parts = append(parts, value)
 	}

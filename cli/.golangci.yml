@@ -3,6 +3,22 @@ version: "2"
 # The default linters. Add a rule only when it catches a real problem.
 linters:
   default: standard
+  enable:
+    - gocognit
+    - modernize
+    - goconst
+    - dupl
+    - unparam
+    - nestif
+  settings:
+    gocognit:
+      min-complexity: 20
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - goconst
+          - dupl
 
 formatters:
   enable:

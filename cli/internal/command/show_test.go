@@ -332,9 +332,10 @@ func editTaskFile(t *testing.T, root, name, old, new string) {
 	require.NoError(t, os.WriteFile(path, []byte(updated), 0o644))
 }
 
-func writeCommandEditor(t *testing.T, name string, code int) (bin, logPath string) {
+func writeCommandEditor(t *testing.T, _ string, code int) (bin, logPath string) {
 	t.Helper()
 
+	const name = "nvim"
 	bin = t.TempDir()
 	logPath = filepath.Join(t.TempDir(), name+".log")
 	script := fmt.Sprintf("#!/bin/sh\n{\n  printf '%%s\\n' %q\n  for arg in \"$@\"; do printf '%%s\\n' \"$arg\"; done\n} > %q\nexit %d\n",
@@ -354,7 +355,7 @@ func readEditorLog(t *testing.T, path string) []string {
 func assertNoRawTableLine(t *testing.T, stdout string) {
 	t.Helper()
 
-	for _, line := range strings.Split(stdout, "\n") {
+	for line := range strings.SplitSeq(stdout, "\n") {
 		if strings.HasPrefix(viewLineContent(line), "|") {
 			t.Errorf("line with a raw table: %q", line)
 		}
@@ -365,7 +366,7 @@ func assertFirstGateRow(t *testing.T, stdout string) {
 	t.Helper()
 
 	first := ""
-	for _, line := range strings.Split(stdout, "\n") {
+	for line := range strings.SplitSeq(stdout, "\n") {
 		content := viewLineContent(line)
 		if strings.Contains(content, "Check: Format") {
 			first = content

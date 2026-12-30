@@ -68,11 +68,6 @@ func TestDocumentFields(t *testing.T) {
 		assert.Empty(t, missing.Fields())
 	})
 
-	t.Run("nil document", func(t *testing.T) {
-		var doc *artifact.Document
-		assert.False(t, doc.Exists())
-		assert.Empty(t, doc.Fields())
-	})
 }
 
 func TestDocumentSections(t *testing.T) {

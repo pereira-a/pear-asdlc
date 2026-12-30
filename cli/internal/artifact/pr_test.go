@@ -380,6 +380,29 @@ func TestPRApproval(t *testing.T) {
 	}
 }
 
+func TestPRDigestStable(t *testing.T) {
+	withFence := strings.Replace(preparedPR,
+		"The description.\n\n## Changes\n\n- One change.\n",
+		"The description.\n\n"+
+			"```text\n## Inside a fence\n```\n\n"+
+			"### Detail one\n\nBody one.\n\n"+
+			"## Changes\n\n- One change.\n\n"+
+			"### Detail two\n\nBody two.\n", 1)
+	require.NotEqual(t, preparedPR, withFence)
+
+	dir := writePRFile(t, withFence)
+	task, err := artifact.Load(dir)
+	require.NoError(t, err)
+	require.NotNil(t, task.PR)
+
+	assert.Equal(t, "The description.\n\n"+
+		"```text\n## Inside a fence\n```\n\n"+
+		"### Detail one\n\nBody one.\n\n"+
+		"## Changes\n\n- One change.\n\n"+
+		"### Detail two\n\nBody two.", task.PR.Description)
+	assert.Equal(t, "sha256:a5b761f0c7374db9cfaa7ba645e25ff8a55721c58ce7e92917505d1faf017127", task.PR.Digest)
+}
+
 func TestApprovePR(t *testing.T) {
 	loadPR := func(t *testing.T, dir string) *artifact.PR {
 		t.Helper()

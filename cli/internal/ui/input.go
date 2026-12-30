@@ -55,18 +55,12 @@ func newInputModel(p *Printer) inputModel {
 
 // resize sets the size of the text area for the terminal size.
 func (m *inputModel) resize(width, height int) {
-	keyWidth := width - 3
-	if keyWidth < 1 {
-		keyWidth = 1
-	}
+	keyWidth := max(width-3, 1)
 	m.keyRows = wrapWords(keyText, keyWidth)
 	if len(m.keyRows) < 1 {
 		m.keyRows = []string{keyText}
 	}
-	maxHeight := height - 1 - len(m.keyRows)
-	if maxHeight < 1 {
-		maxHeight = 1
-	}
+	maxHeight := max(height-1-len(m.keyRows), 1)
 	m.area.MaxHeight = maxHeight
 	m.area.SetWidth(width)
 }
@@ -113,7 +107,7 @@ func (m inputModel) View() tea.View {
 	var b strings.Builder
 	for _, row := range m.keyRows {
 		b.WriteString("  ")
-		b.WriteString(m.p.colored(styleLabel, row))
+		b.WriteString(m.p.styled(m.p.styles.label, row))
 		b.WriteString("\n")
 	}
 	b.WriteString(m.area.View())
@@ -150,18 +144,13 @@ func runInput(m inputModel, input io.Reader, options ...tea.ProgramOption) (stri
 // ReadText reads one text from the user in terminal or plain mode.
 func (p *Printer) ReadText(in *bufio.Reader, source io.Reader) (string, error) {
 	if p.terminal {
-		if file, ok := source.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
-			text, err := runInput(newInputModel(p), source)
-			if err != nil {
-				return "", err
-			}
-			if infoErr := p.Info(text); infoErr != nil {
-				return "", infoErr
-			}
-			return text, nil
+		text, ok, err := p.readTerminalText(source)
+		if ok {
+			return text, err
 		}
 	}
-	if err := p.Info(keyTextNoTerminal); err != nil {
+	p.Info(keyTextNoTerminal)
+	if err := p.Err(); err != nil {
 		return "", err
 	}
 	line, err := in.ReadString('\n')
@@ -174,4 +163,19 @@ func (p *Printer) ReadText(in *bufio.Reader, source io.Reader) (string, error) {
 	line = strings.TrimSuffix(line, "\n")
 	line = strings.TrimSuffix(line, "\r")
 	return line, nil
+}
+
+// readTerminalText reads one text in the terminal input area.
+// It reports whether the terminal input was used.
+func (p *Printer) readTerminalText(source io.Reader) (string, bool, error) {
+	file, ok := source.(*os.File)
+	if !ok || !term.IsTerminal(int(file.Fd())) {
+		return "", false, nil
+	}
+	text, err := runInput(newInputModel(p), source)
+	if err != nil {
+		return "", true, err
+	}
+	p.Info(text)
+	return text, true, p.Err()
 }

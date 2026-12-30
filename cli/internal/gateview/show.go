@@ -1,8 +1,10 @@
 package gateview
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
@@ -15,25 +17,17 @@ func Show(in Input, status pipeline.PhaseStatus) View {
 	switch status.Phase {
 	case artifact.PhaseIngest:
 		b.buildQuestions()
-		if g, ok := b.proseGroup(artifact.PhaseIngest, "Acceptance criteria"); ok {
-			b.view.More = append(b.view.More, g)
-		}
+		b.view.More = append(b.view.More, b.proseGroups(artifact.PhaseIngest, "Acceptance criteria")...)
 		b.view.More = append(b.view.More, b.assumptionsGroups()...)
 	case artifact.PhaseResearch:
 		b.buildQuestions()
-		if g, ok := b.proseGroup(artifact.PhaseResearch, "Constraints"); ok {
-			b.view.More = append(b.view.More, g)
-		}
-		if g, ok := b.proseGroup(artifact.PhaseResearch, "Risks"); ok {
-			b.view.More = append(b.view.More, g)
-		}
+		b.view.More = append(b.view.More, b.proseGroups(artifact.PhaseResearch, "Constraints")...)
+		b.view.More = append(b.view.More, b.proseGroups(artifact.PhaseResearch, "Risks")...)
 	case artifact.PhasePlan:
 		b.buildPlanReview()
 	case artifact.PhaseImplement:
 		b.buildFailed()
-		if g, ok := b.proseGroup(artifact.PhaseImplement, "Gate"); ok {
-			b.view.More = append(b.view.More, g)
-		}
+		b.view.More = append(b.view.More, b.proseGroups(artifact.PhaseImplement, "Gate")...)
 	case artifact.PhaseVerify:
 		b.buildShowVerify()
 	case artifact.PhasePR:
@@ -46,17 +40,10 @@ func Show(in Input, status pipeline.PhaseStatus) View {
 // Full builds the complete view of one phase for pear show.
 func Full(in Input, status pipeline.PhaseStatus) View {
 	b := newShowBuilder(in, status)
-	doc := b.in.Documents[status.Phase]
-	if doc != nil {
-		for _, section := range doc.Sections() {
-			title := section.Heading
-			if title == "" {
-				title = "Text"
-			}
-			b.view.More = append(b.view.More, Group{
-				Title: title, Agent: true, Text: section.Text,
-			})
-		}
+	for _, section := range b.in.Documents[status.Phase].Sections() {
+		b.view.More = append(b.view.More, Group{
+			Title: cmp.Or(section.Heading, "Text"), Agent: true, Text: section.Text,
+		})
 	}
 	return b.view
 }
@@ -66,7 +53,7 @@ func newShowBuilder(in Input, status pipeline.PhaseStatus) *builder {
 	b := &builder{in: in, checked: map[string]bool{}}
 	b.in.Action = pipeline.Action{Phase: status.Phase}
 	b.view.Title = fmt.Sprintf("%s: %s", status.Phase, status.State)
-	b.view.Artifact = filepath.Join(in.Dir, string(status.Phase)+".md")
+	b.view.Artifact = filepath.Join(in.Dir, status.Phase.File())
 	if status.State == pipeline.StateOutOfDate {
 		b.view.Warnings = append(b.view.Warnings,
 			fmt.Sprintf("%s is out of date: %s", status.Phase, status.Reason))
@@ -81,12 +68,7 @@ func (b *builder) moveNeedsForState(status pipeline.PhaseStatus) {
 	case pipeline.StateBlocked, pipeline.StateNeedsReview, pipeline.StateFailed:
 		return
 	}
-	if len(b.view.Needs) == 0 {
-		b.view.Needs = nil
-		return
-	}
-	moved := append([]Group{}, b.view.Needs...)
-	b.view.More = append(moved, b.view.More...)
+	b.view.More = slices.Concat(b.view.Needs, b.view.More)
 	b.view.Needs = nil
 }
 
@@ -94,101 +76,55 @@ func (b *builder) moveNeedsForState(status pipeline.PhaseStatus) {
 func (b *builder) buildShowVerify() {
 	verify := b.in.Task.Verify
 	if verify != nil && verify.Verdict == artifact.VerdictSkipped {
-		if g, ok := b.summaryGroup(artifact.PhaseVerify); ok {
-			b.view.More = append(b.view.More, g)
-		}
+		b.view.More = append(b.view.More, b.summaryGroups(artifact.PhaseVerify)...)
 		return
 	}
-	findings := b.items(artifact.PhaseVerify, "Findings")
-	var notes []Entry
-	if findings.Problem != "" {
-		b.view.Needs = append(b.view.Needs, problemGroup(findings))
-	} else {
-		var blockers []Entry
-		blockers, notes = findingGroups(findings.Items)
-		if len(blockers) > 0 {
-			b.view.Needs = append(b.view.Needs, Group{
-				Title: "Blockers", Agent: true, Entries: blockers,
-			})
-		}
-	}
-	if g, ok := b.summaryGroup(artifact.PhaseVerify); ok {
-		b.view.More = append(b.view.More, g)
-	}
+	blockers, notes := b.findingGroups()
+	b.view.Needs = append(b.view.Needs, blockers...)
+	b.view.More = append(b.view.More, b.summaryGroups(artifact.PhaseVerify)...)
 	b.view.More = append(b.view.More,
-		b.criteriaGroups("Acceptance criteria", func(string) bool { return true })...)
-	if len(notes) > 0 {
-		b.view.More = append(b.view.More, Group{Title: "Notes", Agent: true, Entries: notes})
-	}
-	if g, ok := b.proseGroup(artifact.PhaseVerify, "Gate (re-run)"); ok {
-		b.view.More = append(b.view.More, g)
-	}
+		b.criteriaGroups("Acceptance criteria", nil)...)
+	b.view.More = append(b.view.More, notes...)
+	b.view.More = append(b.view.More, b.proseGroups(artifact.PhaseVerify, "Gate (re-run)")...)
 }
 
 // buildShowPR adds the groups of pr to a show view.
 func (b *builder) buildShowPR() {
-	if doc := b.in.Documents[artifact.PhasePR]; doc != nil {
-		if _, problem := doc.Text("Needs attention"); problem == "" {
-			needs := b.items(artifact.PhasePR, "Needs attention")
-			if needs.Problem != "" {
-				b.view.Needs = append(b.view.Needs, problemGroup(needs))
-			} else if len(needs.Items) > 0 {
-				var entries []Entry
-				for _, item := range needs.Items {
-					entries = append(entries, Entry{
-						ID: entryID(item, true), Text: strings.TrimSpace(item.Fields["Item"]),
-						Fields: itemFields(item, "Needed"),
-					})
-				}
-				b.view.Needs = append(b.view.Needs, Group{
-					Title: "Needs attention", Agent: true, Entries: entries,
-				})
-			}
-		}
+	if _, problem := b.in.Documents[artifact.PhasePR].Text("Needs attention"); problem == nil {
+		b.view.Needs = append(b.view.Needs, b.needsAttentionGroups()...)
 	}
-	if g, ok := b.proseGroup(artifact.PhasePR, "Title"); ok {
-		b.view.More = append(b.view.More, g)
-	}
-	if g, ok := b.descriptionGroup(); ok {
-		b.view.More = append(b.view.More, g)
-	}
+	b.view.More = append(b.view.More, b.proseGroups(artifact.PhasePR, "Title")...)
+	b.view.More = append(b.view.More, b.descriptionGroups()...)
 }
 
-// proseGroup returns a group of prose, a problem group, or nothing.
-func (b *builder) proseGroup(phase artifact.Phase, heading string) (Group, bool) {
+// proseGroups returns a group of prose, a problem group, or nil.
+func (b *builder) proseGroups(phase artifact.Phase, heading string) []Group {
 	text, problem := b.sectionText(phase, heading)
-	if problem != "" {
-		return textProblemGroup(heading, problem), true
+	if problem != nil {
+		return []Group{textProblemGroup(heading, problem)}
 	}
 	if strings.TrimSpace(text) == "" {
-		return Group{}, false
+		return nil
 	}
-	return Group{Title: heading, Agent: true, Text: text}, true
+	return []Group{{Title: heading, Agent: true, Text: text}}
 }
 
-// descriptionGroup joins the submitted description and the sections below it.
-func (b *builder) descriptionGroup() (Group, bool) {
+// descriptionGroups joins the submitted description and the sections below it.
+func (b *builder) descriptionGroups() []Group {
 	doc := b.in.Documents[artifact.PhasePR]
-	if doc == nil {
-		return textProblemGroup("Description", "pr.md does not exist"), true
-	}
 	if text, ok := doc.PRDescription(); ok {
 		if strings.TrimSpace(text) == "" {
-			return Group{}, false
+			return nil
 		}
-		return Group{Title: "Description", Agent: true, Text: text}, true
+		return []Group{{Title: titleDescription, Agent: true, Text: text}}
 	}
 	sections := doc.Sections()
-	start := -1
-	for i, section := range sections {
-		if section.Heading == "Description (as submitted)" {
-			start = i
-			break
-		}
-	}
+	start := slices.IndexFunc(sections, func(s artifact.TextSection) bool {
+		return s.Heading == "Description (as submitted)"
+	})
 	if start < 0 {
 		_, problem := doc.Text("Description (as submitted)")
-		return textProblemGroup("Description", problem), true
+		return []Group{textProblemGroup(titleDescription, problem)}
 	}
 	end := len(sections)
 	if end > start+1 && sections[end-1].Heading == "Changelog" {
@@ -212,47 +148,33 @@ func (b *builder) descriptionGroup() (Group, bool) {
 	}
 	joined := strings.Join(parts, "\n\n")
 	if strings.TrimSpace(joined) == "" {
-		return Group{}, false
+		return nil
 	}
-	return Group{Title: "Description", Agent: true, Text: joined}, true
+	return []Group{{Title: titleDescription, Agent: true, Text: joined}}
 }
 
 // frontmatterGroups returns the Result and Details groups of a phase.
 func (b *builder) frontmatterGroups(phase artifact.Phase) []Group {
 	doc := b.in.Documents[phase]
-	if doc == nil {
-		return nil
-	}
 	fields := doc.Fields()
 	if len(fields) == 0 {
 		return nil
 	}
-	resultNames := resultFieldNames(phase)
-	wantResult := make(map[string]bool, len(resultNames))
-	for _, name := range resultNames {
-		wantResult[name] = true
-	}
-	present := make(map[string]bool, len(fields))
 	values := make(map[string]string, len(fields))
 	for _, field := range fields {
-		present[field.Name] = true
-		values[field.Name] = frontmatterValue(field.Value)
+		values[field.Name] = cmp.Or(field.Value, "-")
 	}
-	var result []Field
+	resultNames := resultFieldNames(phase)
+	var result, details []Field
 	for _, name := range resultNames {
-		if !present[name] {
-			continue
+		if value, ok := values[name]; ok {
+			result = append(result, Field{Label: name, Text: value})
 		}
-		result = append(result, Field{Label: name, Text: values[name]})
 	}
-	var details []Field
 	for _, field := range fields {
-		if wantResult[field.Name] {
-			continue
+		if !slices.Contains(resultNames, field.Name) {
+			details = append(details, Field{Label: field.Name, Text: values[field.Name]})
 		}
-		details = append(details, Field{
-			Label: field.Name, Text: frontmatterValue(field.Value),
-		})
 	}
 	var groups []Group
 	if len(result) > 0 {
@@ -268,45 +190,44 @@ func (b *builder) frontmatterGroups(phase artifact.Phase) []Group {
 	return groups
 }
 
-// frontmatterValue returns the shown text of one frontmatter value.
-func frontmatterValue(value string) string {
-	if value == "" {
-		return "-"
-	}
-	return value
-}
+// Names of frontmatter fields shown in the view.
+const (
+	fieldGate    = "gate"
+	fieldStatus  = "status"
+	fieldVersion = "version"
+)
 
 // resultFieldNames returns the Result fields of a phase.
 func resultFieldNames(phase artifact.Phase) []string {
 	switch phase {
 	case artifact.PhaseIngest:
 		return []string{
-			"version", "status", "gate", "open_questions",
+			fieldVersion, fieldStatus, fieldGate, "open_questions",
 			"blocking_questions", "assumptions",
 		}
 	case artifact.PhaseResearch:
 		return []string{
-			"version", "status", "gate", "blocking_questions",
+			fieldVersion, fieldStatus, fieldGate, "blocking_questions",
 			"contradicted_assumptions",
 		}
 	case artifact.PhasePlan:
 		return []string{
-			"version", "status", "review", "decisions_for_review",
+			fieldVersion, fieldStatus, "review", "decisions_for_review",
 			"phases", "steps",
 		}
 	case artifact.PhaseImplement:
 		return []string{
-			"version", "status", "gate", "steps_done", "steps_total",
+			fieldVersion, fieldStatus, fieldGate, "steps_done", "steps_total",
 			"deviations", "branch", "commits",
 		}
 	case artifact.PhaseVerify:
 		return []string{
-			"version", "status", "verdict", "returns_to", "blockers",
+			fieldVersion, fieldStatus, "verdict", "returns_to", "blockers",
 			"notes", "no_go_count", "verified_commit", "skipped_by", "skip_reason",
 		}
 	case artifact.PhasePR:
 		return []string{
-			"version", "status", "pr_url", "pr_number", "state", "base", "head",
+			fieldVersion, fieldStatus, "pr_url", "pr_number", "state", "base", "head",
 			"review", "labels", "reviewers", "failure",
 		}
 	}

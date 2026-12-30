@@ -24,39 +24,57 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 	}
 	choices := action.Choices()
 	for {
-		lines := make([]string, 0, len(choices)+2)
-		for i, choice := range choices {
-			lines = append(lines, fmt.Sprintf("%d) %s", i+1, choiceLabel(choice)))
-		}
-		if artifactPath != "" {
-			lines = append(lines, "o) open "+filepath.Base(artifactPath)+" in your editor")
-		}
-		lines = append(lines, "q) quit")
-		if err := r.UI.Info(lines...); err != nil {
+		r.UI.Info(gateLines(choices, artifactPath)...)
+		if err := r.UI.Err(); err != nil {
 			return err
 		}
-		line, err := readLine(in)
+		text, err := gateText(in)
 		if err != nil {
-			return errStopped
+			return err
 		}
-		text := strings.TrimSpace(line)
 		if text == "q" {
 			return errStopped
 		}
 		if text == "o" && artifactPath != "" {
 			if err := editor.Open(ctx, artifactPath); err != nil {
-				if failErr := r.UI.Failure(err.Error()); failErr != nil {
-					return failErr
-				}
+				r.UI.Failure(err.Error())
 			}
 			return nil
 		}
-		n, convErr := strconv.Atoi(text)
-		if convErr != nil || n < 1 || n > len(choices) {
-			continue
+		if choice, ok := parseChoice(text, choices); ok {
+			return r.applyChoice(ctx, in, task, action, choice)
 		}
-		return r.applyChoice(ctx, in, task, action, choices[n-1])
 	}
+}
+
+// gateLines returns the choice lines shown at a gate.
+func gateLines(choices []pipeline.Choice, artifactPath string) []string {
+	lines := make([]string, 0, len(choices)+2)
+	for i, choice := range choices {
+		lines = append(lines, fmt.Sprintf("%d) %s", i+1, choiceLabel(choice)))
+	}
+	if artifactPath != "" {
+		lines = append(lines, "o) open "+filepath.Base(artifactPath)+" in your editor")
+	}
+	return append(lines, "q) quit")
+}
+
+// gateText reads one trimmed line of the gate prompt.
+func gateText(in *bufio.Reader) (string, error) {
+	line, err := readLine(in)
+	if err != nil {
+		return "", errStopped
+	}
+	return strings.TrimSpace(line), nil
+}
+
+// parseChoice returns the choice for one line of input.
+func parseChoice(text string, choices []pipeline.Choice) (pipeline.Choice, bool) {
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 1 || n > len(choices) {
+		return pipeline.Choice{}, false
+	}
+	return choices[n-1], true
 }
 
 // choiceLabel returns the text of one choice.
@@ -94,13 +112,9 @@ func (r *Runner) applyChoice(ctx context.Context, in *bufio.Reader, task artifac
 	case pipeline.ChoiceOpen:
 		return r.openPR(ctx, task)
 	case pipeline.ChoiceVerify:
-		return r.runVerifyChoice(ctx, promptInput{
-			TaskID: r.TaskID, Phase: artifact.PhaseVerify, Headless: true, VerifyAgain: true,
-		})
+		return r.runVerifyChoice(ctx, verifyAgainPrompt(r.TaskID))
 	case pipeline.ChoiceSkip:
-		return r.runVerifyChoice(ctx, promptInput{
-			TaskID: r.TaskID, Phase: artifact.PhaseVerify, Headless: true, SkipVerify: true,
-		})
+		return r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID))
 	default:
 		return fmt.Errorf("unknown choice %q", choice.Kind)
 	}
@@ -117,6 +131,7 @@ func (r *Runner) runVerifyChoice(ctx context.Context, in promptInput) error {
 
 // approve writes the plan approval when the next action did not change.
 func (r *Runner) approve(ctx context.Context, action pipeline.Action) error {
+	// Read the state again, because it can change while the user thinks.
 	_, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 	if err != nil {
 		return err
@@ -129,28 +144,18 @@ func (r *Runner) approve(ctx context.Context, action pipeline.Action) error {
 
 // showGate writes the summary, the reason, the path and the view of the gate.
 func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeline.Action) (string, error) {
-	docs, err := artifact.ReadDocuments(r.Dir)
-	if err != nil {
-		return "", err
-	}
 	var commits []gateview.Commit
 	if action.Gate == pipeline.GateFinalReview {
-		list, err := taskCommits(ctx, r.Root, task)
+		var err error
+		commits, err = taskCommits(ctx, r.Root, task)
 		if err != nil {
 			return "", err
 		}
-		for _, c := range list {
-			commits = append(commits, gateview.Commit{
-				Hash: c.Hash, Subject: c.Subject, Author: c.Author, Verified: c.Verified,
-			})
-		}
 	}
 	view := gateview.Build(gateview.Input{
-		Dir: r.Dir, Task: task, Action: action, Documents: docs, Commits: commits,
+		Dir: r.Dir, Task: task, Action: action, Documents: task.Documents, Commits: commits,
 	})
-	if err := r.UI.View(view); err != nil {
-		return "", err
-	}
+	r.UI.View(view)
 	return view.Artifact, nil
 }
 

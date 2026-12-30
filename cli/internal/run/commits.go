@@ -2,23 +2,17 @@ package run
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 )
 
-// taskCommit is one commit of the task branch with its author and its verification.
-type taskCommit struct {
-	Hash     string
-	Subject  string
-	Author   string // agent, you or unknown
-	Verified bool
-}
-
 // taskCommits returns the task commits of the branch, oldest first.
 // It returns nil when the branch or implement.md does not exist.
-func taskCommits(ctx context.Context, root string, task artifact.Task) ([]taskCommit, error) {
+func taskCommits(ctx context.Context, root string, task artifact.Task) ([]gateview.Commit, error) {
 	impl := task.Implement
 	if impl == nil {
 		return nil, nil
@@ -34,57 +28,33 @@ func taskCommits(ctx context.Context, root string, task artifact.Task) ([]taskCo
 	if err != nil {
 		return nil, err
 	}
-	verified, err := verifiedCommits(ctx, root, task, commits)
+	unverified, err := unverifiedCommits(ctx, root, task, commits)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]taskCommit, 0, len(commits))
+	result := make([]gateview.Commit, 0, len(commits))
 	for _, c := range commits {
-		author := "you"
+		author := gateview.AuthorYou
 		if impl.Commits == nil {
-			author = "unknown"
-		} else if hasCommit(impl.Commits, c.Hash) {
-			author = "agent"
+			author = gateview.AuthorUnknown
+		} else if slices.ContainsFunc(impl.Commits, func(short string) bool { return strings.HasPrefix(c.Hash, short) }) {
+			author = gateview.AuthorAgent
 		}
-		result = append(result, taskCommit{
+		result = append(result, gateview.Commit{
 			Hash:     c.Hash,
 			Subject:  c.Subject,
 			Author:   author,
-			Verified: verified[c.Hash],
+			Verified: !slices.Contains(unverified, c),
 		})
 	}
 	return result, nil
 }
 
-// verifiedCommits returns the full hashes of the commits that verify checked.
-// It returns an empty set when verify is missing or its verdict is not GO.
-func verifiedCommits(ctx context.Context, root string, task artifact.Task, commits []git.Commit) (map[string]bool, error) {
-	verified := map[string]bool{}
+// unverifiedCommits returns the commits that verify did not check. These are all
+// commits when verify is missing or its verdict is not GO.
+func unverifiedCommits(ctx context.Context, root string, task artifact.Task, commits []git.Commit) ([]git.Commit, error) {
 	if task.Verify == nil || task.Verify.Verdict != artifact.VerdictGo {
-		return verified, nil
+		return commits, nil
 	}
-	after, err := git.Commits(ctx, root, task.Verify.VerifiedCommit, task.Implement.Branch)
-	if err != nil {
-		return nil, err
-	}
-	notVerified := map[string]bool{}
-	for _, c := range after {
-		notVerified[c.Hash] = true
-	}
-	for _, c := range commits {
-		if !notVerified[c.Hash] {
-			verified[c.Hash] = true
-		}
-	}
-	return verified, nil
-}
-
-// hasCommit reports whether one of the hashes is a prefix of the full hash.
-func hasCommit(hashes []string, full string) bool {
-	for _, h := range hashes {
-		if strings.HasPrefix(full, h) {
-			return true
-		}
-	}
-	return false
+	return git.Commits(ctx, root, task.Verify.VerifiedCommit, task.Implement.Branch)
 }

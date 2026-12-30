@@ -52,7 +52,8 @@ func newStreamWriter(log io.Writer, reader *activityReader) *streamWriter {
 	return &streamWriter{log: log, reader: reader}
 }
 
-// Write writes p to the log and reads the complete records in p.
+// Write writes p to the log and reads the complete records in p. A pipe can
+// deliver half a record, so it keeps the rest in a buffer.
 func (w *streamWriter) Write(p []byte) (int, error) {
 	if w.log != nil {
 		if _, err := w.log.Write(p); err != nil {
@@ -61,12 +62,12 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 	}
 	w.buf = append(w.buf, p...)
 	for {
-		i := bytes.IndexByte(w.buf, '\n')
-		if i < 0 {
+		line, rest, ok := bytes.Cut(w.buf, []byte("\n"))
+		if !ok {
 			break
 		}
-		line := bytes.TrimSuffix(w.buf[:i], []byte("\r"))
-		w.buf = w.buf[i+1:]
+		w.buf = rest
+		line = bytes.TrimSuffix(line, []byte("\r"))
 		w.readRecord(line)
 		if w.reader != nil {
 			w.reader.read(line)
@@ -94,7 +95,7 @@ func (w *streamWriter) readRecord(line []byte) {
 		w.settled = true
 		w.aborted = ev.Aborted
 	case "message_end":
-		if ev.Message == nil || ev.Message.Role != "assistant" {
+		if ev.Message == nil || ev.Message.Role != roleAssistant {
 			return
 		}
 		w.hasAssistant = true

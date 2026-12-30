@@ -45,14 +45,14 @@ func TestWrapLines(t *testing.T) {
 	t.Run("wide characters stay inside the width", func(t *testing.T) {
 		got := wrapLines("你好世界", 4)
 		assert.Equal(t, "你好\n世界", got)
-		for _, line := range strings.Split(got, "\n") {
+		for line := range strings.SplitSeq(got, "\n") {
 			assert.LessOrEqual(t, ansi.StringWidth(line), 4)
 		}
 	})
 
 	t.Run("words fit within the width", func(t *testing.T) {
 		got := wrapLines("alpha beta gamma delta", 10)
-		for _, line := range strings.Split(got, "\n") {
+		for line := range strings.SplitSeq(got, "\n") {
 			assert.LessOrEqual(t, ansi.StringWidth(line), 10)
 		}
 		assert.Contains(t, got, "\n")

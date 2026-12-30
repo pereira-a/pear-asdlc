@@ -3,74 +3,40 @@ package artifact
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 )
 
 // Load reads and validates the artifacts in a task folder.
 // It uses the folder name as the task ID and returns an empty Task on a problem.
 func Load(dir string) (Task, error) {
-	taskID := filepath.Base(filepath.Clean(dir))
-	task := Task{ID: taskID}
-	var errs []error
-
-	if v, err := loadArtifact(dir, taskID, "ingest", parseIngest); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Ingest = v
+	docs, readErr := ReadDocuments(dir)
+	ingest, ingestErr := parseDocument(docs[PhaseIngest], parseIngest)
+	research, researchErr := parseDocument(docs[PhaseResearch], parseResearch)
+	plan, planErr := parseDocument(docs[PhasePlan], parsePlan)
+	implement, implementErr := parseDocument(docs[PhaseImplement], parseImplement)
+	verify, verifyErr := parseDocument(docs[PhaseVerify], parseVerify)
+	pr, prErr := parseDocument(docs[PhasePR], parsePR)
+	if err := errors.Join(readErr, ingestErr, researchErr, planErr, implementErr, verifyErr, prErr); err != nil {
+		return Task{}, err
 	}
-	if v, err := loadArtifact(dir, taskID, "research", parseResearch); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Research = v
+	task := Task{
+		ID: filepath.Base(filepath.Clean(dir)), Documents: docs,
+		Ingest: ingest, Research: research, Plan: plan,
+		Implement: implement, Verify: verify, PR: pr,
 	}
-	if v, err := loadArtifact(dir, taskID, "plan", parsePlan); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Plan = v
-	}
-	if v, err := loadArtifact(dir, taskID, "implement", parseImplement); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Implement = v
-	}
-	if v, err := loadArtifact(dir, taskID, "verify", parseVerify); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.Verify = v
-	}
-	if v, err := loadArtifact(dir, taskID, "pr", parsePR); err != nil {
-		errs = append(errs, err)
-	} else {
-		task.PR = v
-	}
-
-	if len(errs) > 0 {
-		return Task{}, errors.Join(errs...)
-	}
-	if errs := compareVersions(&task); len(errs) > 0 {
-		return Task{}, errors.Join(errs...)
+	if err := errors.Join(compareVersions(&task)...); err != nil {
+		return Task{}, err
 	}
 	return task, nil
 }
 
-// loadArtifact reads and parses one artifact file. A missing file gives a nil artifact.
-func loadArtifact[T any](dir, taskID, phase string, parse func(*fields) (*T, []error)) (*T, error) {
-	file := phase + ".md"
-	path := filepath.Join(dir, file)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+// parseDocument builds the typed artifact from a document that was already read.
+// A missing file gives a nil artifact.
+func parseDocument[T any](doc *Document, parse func(*fields) (*T, []error)) (*T, error) {
+	if doc == nil || !doc.exists || doc.fields == nil {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	f, err := newFields(file, taskID, phase, data)
-	if err != nil {
-		return nil, err
-	}
-	value, errs := parse(f)
+	value, errs := parse(doc.fields)
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}

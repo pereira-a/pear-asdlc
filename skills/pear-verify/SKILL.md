@@ -124,7 +124,8 @@ Only when the user asks for it in this chat. Never decide to skip yourself.
     Without `commits`, the author is unknown. An unplanned change with
     no recorded reason is then a blocker.
 
-    Anything else is a `note`.
+    A `note` is duplicated logic that an existing helper would remove,
+    or any other finding that is not a blocker.
 
 11. **Set the verdict.** `NO_GO` if there is at least one blocker.
     Otherwise `GO`. For `NO_GO`, set `returns_to` to the earliest phase

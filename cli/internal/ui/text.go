@@ -13,14 +13,12 @@ import (
 func clean(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\t", "    ")
-	s = ansi.Strip(s)
-	var b strings.Builder
-	for _, r := range s {
+	return strings.Map(func(r rune) rune {
 		if r == '\n' || (r >= 0x20 && r != 0x7f) {
-			b.WriteRune(r)
+			return r
 		}
-	}
-	return b.String()
+		return -1
+	}, ansi.Strip(s))
 }
 
 // wrapLines wraps text at width cells. Width 0 means no wrap.
@@ -28,17 +26,13 @@ func wrapLines(text string, width int) string {
 	if width == 0 {
 		return text
 	}
-	if width < 1 {
-		width = 1
-	}
+	width = max(width, 1)
 	return ansi.Wrap(text, width, "")
 }
 
 // formatElapsed returns a duration as mm:ss, or h:mm:ss from one hour.
 func formatElapsed(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
+	d = max(d, 0)
 	hours := int(d / time.Hour)
 	minutes := int(d/time.Minute) % 60
 	seconds := int(d/time.Second) % 60
@@ -49,13 +43,14 @@ func formatElapsed(d time.Duration) string {
 }
 
 // wrapWords wraps text at spaces. It divides a word only when the word is wider than width.
+// It does not use ansi.Wrap, because ansi.Wrap can split AC-7 after the hyphen.
 func wrapWords(text string, width int) []string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if width <= 0 {
 		return strings.Split(text, "\n")
 	}
 	var out []string
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		words := strings.Fields(line)
 		if len(words) == 0 {
 			out = append(out, "")
