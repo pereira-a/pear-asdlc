@@ -32,7 +32,9 @@ func newShow() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return ui.New(cmd.OutOrStdout(), cmd.ErrOrStderr()).View(view)
+			printer := ui.New(cmd.OutOrStdout(), cmd.ErrOrStderr())
+			printer.View(view)
+			return printer.Err()
 		},
 	}
 	cmd.Flags().BoolVar(&full, "full", false, "show the complete artifact")

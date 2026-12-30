@@ -32,7 +32,8 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 			lines = append(lines, "o) open "+filepath.Base(artifactPath)+" in your editor")
 		}
 		lines = append(lines, "q) quit")
-		if err := r.UI.Info(lines...); err != nil {
+		r.UI.Info(lines...)
+		if err := r.UI.Err(); err != nil {
 			return err
 		}
 		line, err := readLine(in)
@@ -45,9 +46,7 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 		}
 		if text == "o" && artifactPath != "" {
 			if err := editor.Open(ctx, artifactPath); err != nil {
-				if failErr := r.UI.Failure(err.Error()); failErr != nil {
-					return failErr
-				}
+				r.UI.Failure(err.Error())
 			}
 			return nil
 		}
@@ -94,13 +93,9 @@ func (r *Runner) applyChoice(ctx context.Context, in *bufio.Reader, task artifac
 	case pipeline.ChoiceOpen:
 		return r.openPR(ctx, task)
 	case pipeline.ChoiceVerify:
-		return r.runVerifyChoice(ctx, promptInput{
-			TaskID: r.TaskID, Phase: artifact.PhaseVerify, Headless: true, VerifyAgain: true,
-		})
+		return r.runVerifyChoice(ctx, verifyAgainPrompt(r.TaskID))
 	case pipeline.ChoiceSkip:
-		return r.runVerifyChoice(ctx, promptInput{
-			TaskID: r.TaskID, Phase: artifact.PhaseVerify, Headless: true, SkipVerify: true,
-		})
+		return r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID))
 	default:
 		return fmt.Errorf("unknown choice %q", choice.Kind)
 	}
@@ -117,6 +112,7 @@ func (r *Runner) runVerifyChoice(ctx context.Context, in promptInput) error {
 
 // approve writes the plan approval when the next action did not change.
 func (r *Runner) approve(ctx context.Context, action pipeline.Action) error {
+	// Read the state again, because it can change while the user thinks.
 	_, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 	if err != nil {
 		return err
@@ -143,9 +139,7 @@ func (r *Runner) showGate(ctx context.Context, task artifact.Task, action pipeli
 	view := gateview.Build(gateview.Input{
 		Dir: r.Dir, Task: task, Action: action, Documents: docs, Commits: commits,
 	})
-	if err := r.UI.View(view); err != nil {
-		return "", err
-	}
+	r.UI.View(view)
 	return view.Artifact, nil
 }
 

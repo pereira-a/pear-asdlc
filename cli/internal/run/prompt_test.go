@@ -11,12 +11,7 @@ import (
 
 func TestPromptKeepsFeedback(t *testing.T) {
 	feedback := "@start\n\n\"quotes\" and $HOME"
-	result := prompt(promptInput{
-		TaskID:   "task-one",
-		Phase:    artifact.PhasePlan,
-		Headless: true,
-		Feedback: feedback,
-	})
+	result := prompt(feedbackPrompt("task-one", artifact.PhasePlan, "", feedback, false))
 
 	want := "<feedback>\n" + feedback + "\n</feedback>\n"
 	assert.Contains(t, result, want)
@@ -31,9 +26,7 @@ func TestPromptForPR(t *testing.T) {
 	}{
 		{
 			name: "prepare run",
-			in: promptInput{
-				TaskID: "task-one", Phase: artifact.PhasePR, Headless: true, PR: true,
-			},
+			in:   preparePRPrompt("task-one"),
 			want: "/skill:pear-pr Task ID: task-one\n" +
 				"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n" +
 				"The user approves the pull request in pear, not in this session. Write it in pr.md with status prepared. Do not push and do not open a pull request.\n" +
@@ -41,10 +34,7 @@ func TestPromptForPR(t *testing.T) {
 		},
 		{
 			name: "feedback run in a new session",
-			in: promptInput{
-				TaskID: "task-one", Phase: artifact.PhasePR, Headless: true, PR: true,
-				Feedback: "make it shorter",
-			},
+			in:   feedbackPrompt("task-one", artifact.PhasePR, "", "make it shorter", false),
 			want: "/skill:pear-pr Task ID: task-one\n" +
 				"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n" +
 				"The user approves the pull request in pear, not in this session. Write it in pr.md with status prepared. Do not push and do not open a pull request.\n" +
@@ -55,16 +45,14 @@ func TestPromptForPR(t *testing.T) {
 		},
 		{
 			name: "open run",
-			in: promptInput{
-				TaskID: "task-one", Phase: artifact.PhasePR, Headless: true,
-				Open: true, Commit: "f7a8b9c0123456789abcdef0123456789abcdef0",
-			},
+			in:   openPRPrompt("task-one", "f7a8b9c0123456789abcdef0123456789abcdef0"),
 			want: "/skill:pear-pr Task ID: task-one\n" +
 				"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n" +
 				"The user approved pr.md in pear. Push the branch and open the pull request with exactly the content of pr.md.\n" +
 				"The approved commit is f7a8b9c0123456789abcdef0123456789abcdef0. If the branch is at a different commit, push nothing and record the failure.\n" +
 				"An earlier run can have opened the pull request. Look for it before you push.\n" +
-				"In pr.md, change only status, pr_url, pr_number and failure.\n",
+				"In pr.md, change only status, pr_url, pr_number and failure.\n" +
+				"The user reviewed the change and wants the pull request.\n",
 		},
 	}
 	for _, tc := range cases {
@@ -90,12 +78,7 @@ func TestPromptLimitsVerifyFeedback(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := prompt(promptInput{
-				TaskID:   "task-one",
-				Phase:    tc.phase,
-				Headless: true,
-				Feedback: tc.feedback,
-			})
+			result := prompt(feedbackPrompt("task-one", tc.phase, "", tc.feedback, false))
 
 			if tc.wantLine {
 				assert.Contains(t, result, line)

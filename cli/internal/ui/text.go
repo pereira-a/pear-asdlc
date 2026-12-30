@@ -45,6 +45,7 @@ func formatElapsed(d time.Duration) string {
 }
 
 // wrapWords wraps text at spaces. It divides a word only when the word is wider than width.
+// It does not use ansi.Wrap, because ansi.Wrap can split AC-7 after the hyphen.
 func wrapWords(text string, width int) []string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if width <= 0 {

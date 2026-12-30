@@ -28,14 +28,51 @@ var errStopped = errors.New("stopped: the task waits for you")
 // errNotSent is returned when the user sends no feedback.
 var errNotSent = errors.New("stopped: no feedback was sent")
 
-// shownError is an error that Fail has already printed.
-type shownError struct {
-	err error
+// PhaseError is a failure of one phase session. It carries the phase, the
+// cause, the log path and the last message so the runner can print it once.
+type PhaseError struct {
+	Phase       artifact.Phase
+	Cause       error
+	LogPath     string
+	LastMessage string
+
+	display *ui.Phase
+	printed bool
 }
 
-func (e shownError) Error() string { return e.err.Error() }
+func (e *PhaseError) Error() string {
+	msg := e.Cause.Error()
+	prefix := string(e.Phase) + ": "
+	if strings.HasPrefix(msg, prefix) {
+		return msg
+	}
+	return prefix + msg
+}
 
-func (e shownError) Unwrap() error { return e.err }
+func (e *PhaseError) Unwrap() error { return e.Cause }
+
+// printPhaseError prints a PhaseError once.
+func (r *Runner) printPhaseError(e *PhaseError) {
+	if e.printed {
+		return
+	}
+	e.printed = true
+	if e.display != nil {
+		e.display.Fail(e.Cause.Error(), existingLogPath(e.LogPath), e.LastMessage)
+		return
+	}
+	r.UI.Failure(e.Cause.Error())
+}
+
+// showPhaseError prints a PhaseError in err and reports whether err is one.
+func (r *Runner) showPhaseError(err error) bool {
+	e, ok := errors.AsType[*PhaseError](err)
+	if !ok {
+		return false
+	}
+	r.printPhaseError(e)
+	return true
+}
 
 // Runner runs the phases of one task and stops at each gate.
 type Runner struct {
@@ -56,23 +93,35 @@ func (r *Runner) Run(ctx context.Context) error {
 }
 
 // report prints the error of an operation, except an error that Fail printed.
+// It joins the error with the first terminal write error, so neither is lost.
 func (r *Runner) report(err error) error {
 	if err == nil {
-		return nil
+		return r.UI.Err()
 	}
-	if _, ok := errors.AsType[shownError](err); ok {
-		return err
+	if r.showPhaseError(err) {
+		return joinError(err, r.UI.Err())
 	}
 	if errors.Is(err, errStopped) || errors.Is(err, errNotSent) {
-		if writeErr := r.UI.Stopped(err.Error()); writeErr != nil {
-			return writeErr
-		}
+		r.UI.Stopped(err.Error())
+		return joinError(err, r.UI.Err())
+	}
+	r.UI.Failure(err.Error())
+	return joinError(err, r.UI.Err())
+}
+
+// joinError returns err and writeErr together. It does not repeat writeErr
+// when err already carries it.
+func joinError(err, writeErr error) error {
+	if writeErr == nil {
 		return err
 	}
-	if writeErr := r.UI.Failure(err.Error()); writeErr != nil {
+	if err == nil {
 		return writeErr
 	}
-	return err
+	if errors.Is(err, writeErr) {
+		return err
+	}
+	return errors.Join(err, writeErr)
 }
 
 // run runs the phases until the task is done or a gate needs the user.
@@ -102,16 +151,12 @@ func (r *Runner) run(ctx context.Context) error {
 		case pipeline.ActionRun:
 			if skipVerify && status.Next.Phase == artifact.PhaseVerify {
 				skipVerify = false
-				if err := r.runVerifyChoice(ctx, promptInput{
-					TaskID: r.TaskID, Phase: artifact.PhaseVerify, Headless: true, SkipVerify: true,
-				}); err != nil {
+				if err := r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID)); err != nil {
 					return err
 				}
 				continue
 			}
-			if err := r.showSpecChange(task, status); err != nil {
-				return err
-			}
+			r.showSpecChange(task, status)
 			if err := r.runPhase(ctx, task, status.Next); err != nil {
 				return err
 			}
@@ -122,9 +167,9 @@ func (r *Runner) run(ctx context.Context) error {
 }
 
 // showSpecChange tells the user that the task spec changed and names the phases with results.
-func (r *Runner) showSpecChange(task artifact.Task, status pipeline.Status) error {
+func (r *Runner) showSpecChange(task artifact.Task, status pipeline.Status) {
 	if !task.SpecChanged || task.Ingest == nil {
-		return nil
+		return
 	}
 	names := make([]string, 0, len(status.Phases))
 	for _, phase := range status.Phases {
@@ -132,7 +177,7 @@ func (r *Runner) showSpecChange(task artifact.Task, status pipeline.Status) erro
 			names = append(names, string(phase.Phase))
 		}
 	}
-	return r.UI.Info(
+	r.UI.Info(
 		"The task spec changed. Ingest is out of date.",
 		"Phases with results: "+strings.Join(names, ", "),
 	)
@@ -163,9 +208,7 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 		if err != nil {
 			return err
 		}
-		if err := r.UI.View(gateview.Retry(docs)); err != nil {
-			return err
-		}
+		r.UI.View(gateview.Retry(docs))
 	}
 	in, err := r.promptInput(ctx, task, action)
 	if err != nil {
@@ -174,13 +217,47 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	return r.runHeadless(ctx, phase, prompt(in), note, "")
 }
 
+// sessionResult is what one pi session produced.
+type sessionResult struct {
+	text    string
+	logPath string
+	display *ui.Phase
+	err     error
+}
+
+// runSession starts the display, runs pi, stops the display and protects pr.md.
+func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix, approved string) sessionResult {
+	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
+	if err != nil {
+		return sessionResult{err: err}
+	}
+	logPath := r.logPath(logPrefix)
+	ph := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
+	text, runErr := pi.Run(ctx, pi.Session{
+		Dir:       r.Root,
+		Model:     r.Config.Model(phase),
+		SessionID: sessionID,
+		Prompt:    promptText,
+		LogPath:   logPath,
+		Activity:  ph.Activity,
+	})
+	ph.Stop()
+	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
+	if rejectErr != nil {
+		return sessionResult{text: text, logPath: logPath, display: ph, err: rejectErr}
+	}
+	if rejected {
+		r.UI.Info(prApprovalRejectedMessage)
+	}
+	return sessionResult{text: text, logPath: logPath, display: ph, err: runErr}
+}
+
 // runHeadless runs one phase in a new headless pi session and checks its result.
 func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note, approved string) error {
-	before, err := readArtifact(r.Dir, phase)
-	if err != nil {
+	if err := r.UI.Err(); err != nil {
 		return err
 	}
-	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
+	before, err := readArtifact(r.Dir, phase)
 	if err != nil {
 		return err
 	}
@@ -188,45 +265,24 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 	if approved != "" {
 		logName = "open-pr"
 	}
-	logPath := r.logPath(logName)
-	ph, err := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
-	if err != nil {
-		return fmt.Errorf("%s: %w", phase, err)
+	result := r.runSession(ctx, phase, "", promptText, note, logName, approved)
+	if result.err != nil && result.display == nil {
+		return result.err
 	}
-	defer ph.Stop()
-	text, runErr := pi.Run(ctx, pi.Session{
-		Dir:      r.Root,
-		Model:    r.Config.Model(phase),
-		Prompt:   promptText,
-		LogPath:  logPath,
-		Activity: ph.Activity,
-	})
-	ph.Stop()
-	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
-	if rejectErr != nil {
-		if failErr := ph.Fail(rejectErr.Error(), existingLogPath(logPath), text); failErr != nil {
-			return failErr
+	if result.err != nil {
+		return &PhaseError{
+			Phase: phase, Cause: result.err, LogPath: result.logPath,
+			LastMessage: result.text, display: result.display,
 		}
-		return shownError{fmt.Errorf("%s: %w", phase, rejectErr)}
-	}
-	if rejected {
-		if infoErr := r.UI.Info(prApprovalRejectedMessage); infoErr != nil {
-			return infoErr
-		}
-	}
-	if runErr != nil {
-		if failErr := ph.Fail(runErr.Error(), existingLogPath(logPath), text); failErr != nil {
-			return failErr
-		}
-		return shownError{fmt.Errorf("%s: %w", phase, runErr)}
 	}
 	if err := r.checkResult(ctx, phase, before, approved); err != nil {
-		if failErr := ph.Fail(err.Error(), existingLogPath(logPath), text); failErr != nil {
-			return failErr
+		return &PhaseError{
+			Phase: phase, Cause: err, LogPath: result.logPath,
+			LastMessage: result.text, display: result.display,
 		}
-		return shownError{err}
 	}
-	return ph.Done(text)
+	result.display.Done(result.text)
+	return nil
 }
 
 // checkResult checks that the phase changed its artifact and that the next
@@ -236,6 +292,7 @@ func (r *Runner) checkResult(ctx context.Context, phase artifact.Phase, before [
 	if err != nil {
 		return err
 	}
+	// An unchanged artifact would make the loop run this phase again, forever.
 	if bytes.Equal(before, after) {
 		return fmt.Errorf("%s: pi did not change %s.md", phase, phase)
 	}
@@ -267,15 +324,7 @@ func existingLogPath(path string) string {
 
 // promptInput builds the input of the prompt for a headless phase.
 func (r *Runner) promptInput(ctx context.Context, task artifact.Task, action pipeline.Action) (promptInput, error) {
-	in := promptInput{
-		TaskID:   r.TaskID,
-		Phase:    action.Phase,
-		Headless: true,
-		Retry:    action.Retry,
-	}
-	if action.Phase == artifact.PhaseIngest {
-		in.SpecPath = r.Spec
-	}
+	in := phasePrompt(r.TaskID, action.Phase, r.Spec, action.Retry)
 	if err := r.addUserCommits(ctx, task, &in); err != nil {
 		return promptInput{}, err
 	}

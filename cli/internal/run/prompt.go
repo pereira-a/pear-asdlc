@@ -29,6 +29,53 @@ type promptInput struct {
 	Commit      string // full hash of the approved commit, for an open run
 }
 
+// phasePrompt returns the input of a headless run of one phase.
+func phasePrompt(taskID string, phase artifact.Phase, specPath string, retry bool) promptInput {
+	in := promptInput{TaskID: taskID, Phase: phase, Headless: true, Retry: retry}
+	if phase == artifact.PhaseIngest {
+		in.SpecPath = specPath
+	}
+	return in
+}
+
+// skipVerifyPrompt returns the input of the skip-verification choice.
+func skipVerifyPrompt(taskID string) promptInput {
+	return promptInput{TaskID: taskID, Phase: artifact.PhaseVerify, Headless: true, SkipVerify: true}
+}
+
+// verifyAgainPrompt returns the input of the verify-again choice.
+func verifyAgainPrompt(taskID string) promptInput {
+	return promptInput{TaskID: taskID, Phase: artifact.PhaseVerify, Headless: true, VerifyAgain: true}
+}
+
+// preparePRPrompt returns the input of a pear-pr run that prepares pr.md.
+func preparePRPrompt(taskID string) promptInput {
+	return promptInput{TaskID: taskID, Phase: artifact.PhasePR, Headless: true, PR: true}
+}
+
+// openPRPrompt returns the input of a pear-pr run that opens the pull request.
+func openPRPrompt(taskID, commit string) promptInput {
+	return promptInput{
+		TaskID: taskID, Phase: artifact.PhasePR, Headless: true,
+		PR: true, Open: true, Commit: commit,
+	}
+}
+
+// feedbackPrompt returns the input of a feedback session.
+func feedbackPrompt(taskID string, phase artifact.Phase, specPath, text string, continues bool) promptInput {
+	in := promptInput{
+		TaskID: taskID, Phase: phase, Headless: true,
+		Feedback: text, Continue: continues,
+	}
+	if phase == artifact.PhaseIngest {
+		in.SpecPath = specPath
+	}
+	if phase == artifact.PhasePR {
+		in.PR = true
+	}
+	return in
+}
+
 // prompt returns the prompt of a pi session.
 func prompt(in promptInput) string {
 	first := fmt.Sprintf("/skill:pear-%s Task ID: %s", in.Phase, in.TaskID)

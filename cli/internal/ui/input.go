@@ -107,7 +107,7 @@ func (m inputModel) View() tea.View {
 	var b strings.Builder
 	for _, row := range m.keyRows {
 		b.WriteString("  ")
-		b.WriteString(m.p.colored(styleLabel, row))
+		b.WriteString(m.p.styled(m.p.styles.label, row))
 		b.WriteString("\n")
 	}
 	b.WriteString(m.area.View())
@@ -149,13 +149,15 @@ func (p *Printer) ReadText(in *bufio.Reader, source io.Reader) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			if infoErr := p.Info(text); infoErr != nil {
-				return "", infoErr
+			p.Info(text)
+			if err := p.Err(); err != nil {
+				return "", err
 			}
 			return text, nil
 		}
 	}
-	if err := p.Info(keyTextNoTerminal); err != nil {
+	p.Info(keyTextNoTerminal)
+	if err := p.Err(); err != nil {
 		return "", err
 	}
 	line, err := in.ReadString('\n')
