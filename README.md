@@ -245,7 +245,8 @@ approved a new plan: a fresh `plan` run that writes `review: approved` goes to t
 
 In a terminal, titles that need you are bold, underlined and yellow. Other titles are bold and
 cyan. Item IDs are bold, field labels are faint, and warnings are bold and yellow. In plain
-mode, `pear` shows no styles. For an open decision, `pear` puts the label `Proposal` or
+mode, `pear` shows no styles. When `NO_COLOR` is set and not empty, `pear` shows no colors.
+Bold, underlined and faint text stay. For an open decision, `pear` puts the label `Proposal` or
 `Reason` on its own line, with the text below it. Other fields stay on one line with their
 label.
 

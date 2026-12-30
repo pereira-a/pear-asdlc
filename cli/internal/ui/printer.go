@@ -99,7 +99,7 @@ func New(out, errOut io.Writer) *Printer {
 
 // NewTerminal returns a printer in terminal mode with the given size function.
 func NewTerminal(out, errOut io.Writer, size func() (width, height int, err error)) *Printer {
-	_, noColor := os.LookupEnv("NO_COLOR")
+	noColor := os.Getenv("NO_COLOR") != ""
 	return &Printer{
 		out: out, errOut: errOut, terminal: true, size: size,
 		styles: newPalette(!noColor),
