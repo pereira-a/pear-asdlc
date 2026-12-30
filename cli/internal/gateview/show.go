@@ -96,27 +96,14 @@ func (b *builder) buildShowVerify() {
 		}
 		return
 	}
-	findings := b.items(artifact.PhaseVerify, "Findings")
-	var notes []Entry
-	if findings.Problem != nil {
-		b.view.Needs = append(b.view.Needs, problemGroup(findings))
-	} else {
-		var blockers []Entry
-		blockers, notes = findingGroups(findings.Items)
-		if len(blockers) > 0 {
-			b.view.Needs = append(b.view.Needs, Group{
-				Title: titleBlockers, Agent: true, Entries: blockers,
-			})
-		}
-	}
+	blockers, notes := b.findingGroups()
+	b.view.Needs = append(b.view.Needs, blockers...)
 	if g, ok := b.summaryGroup(artifact.PhaseVerify); ok {
 		b.view.More = append(b.view.More, g)
 	}
 	b.view.More = append(b.view.More,
-		b.criteriaGroups("Acceptance criteria", func(string) bool { return true })...)
-	if len(notes) > 0 {
-		b.view.More = append(b.view.More, Group{Title: titleNotes, Agent: true, Entries: notes})
-	}
+		b.criteriaGroups("Acceptance criteria", nil)...)
+	b.view.More = append(b.view.More, notes...)
 	if g, ok := b.proseGroup(artifact.PhaseVerify, "Gate (re-run)"); ok {
 		b.view.More = append(b.view.More, g)
 	}
