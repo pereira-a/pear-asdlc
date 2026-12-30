@@ -46,8 +46,7 @@ type Runner struct {
 	Config     config.Config
 	In         io.Reader
 	UI         *ui.Printer
-	From       artifact.Phase // phase that gets feedback before the loop
-	SkipVerify bool           // skip the next run of verify
+	SkipVerify bool // skip the next run of verify
 }
 
 // Run runs the phases until the task is done or a gate needs the user.
@@ -84,11 +83,6 @@ func (r *Runner) run(ctx context.Context) error {
 		return err
 	}
 	in := bufio.NewReader(r.In)
-	if r.From != "" {
-		if err := r.feedbackFrom(ctx, in); err != nil {
-			return err
-		}
-	}
 	skipVerify := r.SkipVerify
 	for {
 		task, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
