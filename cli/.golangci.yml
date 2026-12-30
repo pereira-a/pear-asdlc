@@ -5,6 +5,7 @@ linters:
   default: standard
   enable:
     - gocognit
+    - modernize
   settings:
     gocognit:
       min-complexity: 20
@@ -13,6 +14,7 @@ linters:
       - path: internal/baseline
         linters:
           - gocognit
+          - modernize
 
 formatters:
   enable:
