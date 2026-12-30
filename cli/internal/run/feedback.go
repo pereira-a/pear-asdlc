@@ -128,24 +128,11 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		if err := r.UI.Err(); err != nil {
 			return sessionResult{err: err}
 		}
-		prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
-		if err != nil {
-			return sessionResult{err: err}
-		}
 		in, err := r.feedbackInput(ctx, task, phase, text, saved)
 		if err != nil {
 			return sessionResult{err: err}
 		}
-		result := r.runSession(ctx, phase, sessionID, prompt(in), "feedback", string(phase))
-		prRejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, "")
-		if rejectErr != nil {
-			result.err = rejectErr
-			return result
-		}
-		if prRejected {
-			r.UI.Info(prApprovalRejectedMessage)
-		}
-		return result
+		return r.runSession(ctx, phase, sessionID, prompt(in), "feedback", string(phase), "")
 	}
 	result := runOnce(last.ID, last)
 	if result.err != nil && result.display == nil {

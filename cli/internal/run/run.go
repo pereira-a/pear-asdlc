@@ -190,11 +190,15 @@ type sessionResult struct {
 	err     error
 }
 
-// runSession starts the display, runs pi and stops the display.
-func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix string) sessionResult {
+// runSession starts the display, runs pi, stops the display and protects pr.md.
+func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix, approved string) sessionResult {
+	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
+	if err != nil {
+		return sessionResult{err: err}
+	}
 	logPath := r.logPath(logPrefix)
 	ph := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
-	text, err := pi.Run(ctx, pi.Session{
+	text, runErr := pi.Run(ctx, pi.Session{
 		Dir:       r.Root,
 		Model:     r.Config.Model(phase),
 		SessionID: sessionID,
@@ -203,7 +207,14 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 		Activity:  ph.Activity,
 	})
 	ph.Stop()
-	return sessionResult{text: text, logPath: logPath, display: ph, err: err}
+	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
+	if rejectErr != nil {
+		return sessionResult{text: text, logPath: logPath, display: ph, err: rejectErr}
+	}
+	if rejected {
+		r.UI.Info(prApprovalRejectedMessage)
+	}
+	return sessionResult{text: text, logPath: logPath, display: ph, err: runErr}
 }
 
 // runHeadless runs one phase in a new headless pi session and checks its result.
@@ -215,22 +226,13 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 	if err != nil {
 		return err
 	}
-	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
-	if err != nil {
-		return err
-	}
 	logName := string(phase)
 	if approved != "" {
 		logName = "open-pr"
 	}
-	result := r.runSession(ctx, phase, "", promptText, note, logName)
-	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
-	if rejectErr != nil {
-		result.display.Fail(rejectErr.Error(), existingLogPath(result.logPath), result.text)
-		return shownError{fmt.Errorf("%s: %w", phase, rejectErr)}
-	}
-	if rejected {
-		r.UI.Info(prApprovalRejectedMessage)
+	result := r.runSession(ctx, phase, "", promptText, note, logName, approved)
+	if result.err != nil && result.display == nil {
+		return result.err
 	}
 	if result.err != nil {
 		result.display.Fail(result.err.Error(), existingLogPath(result.logPath), result.text)
