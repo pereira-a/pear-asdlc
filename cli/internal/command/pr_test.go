@@ -412,6 +412,55 @@ func TestRunShowsPRFailure(t *testing.T) {
 	})
 }
 
+func TestRunKeepsPRInOtherPhaseSession(t *testing.T) {
+	const message = "The agent approved or opened the pull request in pr.md. pear removed that, because only you approve a pull request."
+
+	t.Run("finished old task after implement feedback", func(t *testing.T) {
+		src, err := filepath.Abs(filepath.Join("..", "artifact", "testdata", "finished-task", "pr.md"))
+		require.NoError(t, err)
+		root, commit := setupTaskRepo(t)
+		editTaskFile(t, root, "implement.md", "base_commit: a1b2c3d", "base_commit: "+commit[:7])
+		prPath := filepath.Join(root, ".agents", "work", "finished-task", "pr.md")
+		data, err := os.ReadFile(src)
+		require.NoError(t, err)
+		writeArtifact(t, prPath, string(data))
+		fake := newFakePi(t, settledEvents)
+
+		stdout, _, err := runPear(t, "feedback text\n", "run", "finished-task", "--from", "implement")
+
+		require.NoError(t, err)
+		require.Equal(t, 1, fake.sessionCount())
+		assert.NotContains(t, stdout, message)
+		after, readErr := os.ReadFile(prPath)
+		require.NoError(t, readErr)
+		assert.Equal(t, string(data), string(after))
+	})
+
+	t.Run("failed open after implement feedback", func(t *testing.T) {
+		_, dir, tip, specPath := setupPRRepo(t)
+		writePreparedPR(t, dir, "feat/task-one", tip)
+		digest := approvePRFile(t, dir)
+		editPR(t, dir, "status: prepared", "status: failed")
+		editPR(t, dir, `failure: ""`, `failure: "the push was rejected"`)
+		prPath := filepath.Join(dir, "pr.md")
+		before, err := os.ReadFile(prPath)
+		require.NoError(t, err)
+		fake := newFakePi(t, settledEvents)
+
+		stdout, _, err := runPear(t, "3\nfeedback text\nq\n", "run", runTaskID, specPath)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped: the task waits for you")
+		require.Equal(t, 1, fake.sessionCount())
+		assert.NotContains(t, stdout, message)
+		after, readErr := os.ReadFile(prPath)
+		require.NoError(t, readErr)
+		assert.Equal(t, string(before), string(after))
+		assert.Contains(t, string(after), "review: approved")
+		assert.Contains(t, string(after), "approval: "+digest)
+	})
+}
+
 func TestRunContinuesPR(t *testing.T) {
 	t.Run("prepared file shows the gate with zero sessions", func(t *testing.T) {
 		_, dir, tip, specPath := setupPRRepo(t)

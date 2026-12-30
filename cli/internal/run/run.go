@@ -183,6 +183,10 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 	if err != nil {
 		return err
 	}
+	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
+	if err != nil {
+		return err
+	}
 	logName := string(phase)
 	if approved != "" {
 		logName = "open-pr"
@@ -201,7 +205,7 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 		Activity: ph.Activity,
 	})
 	ph.Stop()
-	rejected, rejectErr := artifact.RejectPR(r.Dir, before, approved)
+	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
 	if rejectErr != nil {
 		if failErr := ph.Fail(rejectErr.Error(), existingLogPath(logPath), text); failErr != nil {
 			return failErr

@@ -143,6 +143,10 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		}
 	}
 	runOnce := func(sessionID string, saved pi.SavedSession) (string, string, *ui.Phase, error) {
+		prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
+		if err != nil {
+			return "", "", nil, err
+		}
 		in, err := r.feedbackInput(ctx, task, phase, text, saved)
 		if err != nil {
 			return "", "", nil, err
@@ -161,7 +165,7 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 			Activity:  ph.Activity,
 		})
 		ph.Stop()
-		prRejected, rejectErr := artifact.RejectPR(r.Dir, before, "")
+		prRejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, "")
 		if rejectErr != nil {
 			return finalText, logPath, ph, rejectErr
 		}
