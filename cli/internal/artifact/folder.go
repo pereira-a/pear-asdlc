@@ -26,10 +26,13 @@ func FindRoot(start string) (string, error) {
 	}
 }
 
+// taskIDPattern is the allowed form of a task ID.
+var taskIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
 // CreateTaskDir creates the folder of a task under root and returns its path.
 // It rejects a task ID that does not match the allowed form.
 func CreateTaskDir(root, taskID string) (string, error) {
-	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`).MatchString(taskID) {
+	if !taskIDPattern.MatchString(taskID) {
 		return "", fmt.Errorf("invalid task ID %q", taskID)
 	}
 	dir := filepath.Join(root, ".agents", "work", taskID)
