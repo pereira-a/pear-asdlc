@@ -2,7 +2,6 @@ package run
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,20 +14,10 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
-	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 const approvalMessage = "The agent approved plan.md. pear set the review back to pending, because only you approve a plan."
-
-// feedbackResult is the result of taking feedback for a phase.
-type feedbackResult string
-
-const (
-	feedbackChanged   feedbackResult = "changed"
-	feedbackUnchanged feedbackResult = "unchanged"
-	feedbackCancelled feedbackResult = "cancelled"
-)
 
 // readFeedback reads the feedback text of the user.
 func (r *Runner) readFeedback(in *bufio.Reader, phase artifact.Phase) (string, bool, error) {
@@ -108,7 +97,7 @@ func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase ar
 		}
 		in.BranchTip = tip
 	}
-	if task.Verify != nil && task.Verify.Verdict == artifact.VerdictNoGo {
+	if phase != artifact.PhaseVerify && task.Verify != nil && task.Verify.Verdict == artifact.VerdictNoGo {
 		in.Retry = true
 	}
 	if err := r.addUserCommits(ctx, task, &in); err != nil {
@@ -118,22 +107,18 @@ func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase ar
 }
 
 // deliverFeedback sends the feedback text to the last session of the phase.
-func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) (bool, error) {
-	before, err := readArtifact(r.Dir, phase)
-	if err != nil {
-		return false, err
-	}
+func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) error {
 	planBefore, err := readArtifact(r.Dir, artifact.PhasePlan)
 	if err != nil {
-		return false, err
+		return err
 	}
 	last, err := pi.LastSession(filepath.Join(r.Dir, "logs"), string(phase))
 	if err != nil {
-		return false, err
+		return err
 	}
 	if last.ID == "" {
 		if infoErr := r.UI.Info(fmt.Sprintf("pear has no pi session of %s for this task. Your feedback goes to a new session.", phase)); infoErr != nil {
-			return false, infoErr
+			return infoErr
 		}
 	}
 	runOnce := func(sessionID string, saved pi.SavedSession) (string, string, *ui.Phase, error) {
@@ -159,15 +144,15 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 	}
 	finalText, logPath, ph, runErr := runOnce(last.ID, last)
 	if runErr != nil && ph == nil {
-		return false, runErr
+		return runErr
 	}
 	if errors.Is(runErr, pi.ErrSessionNotFound) {
 		if infoErr := r.UI.Info(fmt.Sprintf("The pi session of %s does not exist any more. Your feedback goes to a new session.", phase)); infoErr != nil {
-			return false, infoErr
+			return infoErr
 		}
 		finalText, logPath, ph, runErr = runOnce("", pi.SavedSession{})
 		if runErr != nil && ph == nil {
-			return false, runErr
+			return runErr
 		}
 	}
 	rejected, rejectErr := artifact.RejectApproval(r.Dir, planBefore)
@@ -186,51 +171,44 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 	}
 	if failErr != nil {
 		if fail := ph.Fail(failErr.Error(), existingLogPath(logPath), finalText); fail != nil {
-			return false, fail
+			return fail
 		}
 		if rejected {
 			if infoErr := r.UI.Info(approvalMessage); infoErr != nil {
-				return false, infoErr
+				return infoErr
 			}
 		}
-		return false, shownError{fmt.Errorf("%s: %w", phase, failErr)}
+		return shownError{fmt.Errorf("%s: %w", phase, failErr)}
 	}
 	if err := ph.Done(finalText); err != nil {
-		return false, err
+		return err
 	}
 	if rejected {
 		if infoErr := r.UI.Info(approvalMessage); infoErr != nil {
-			return false, infoErr
+			return infoErr
 		}
 	}
-	after, err := readArtifact(r.Dir, phase)
-	if err != nil {
-		return false, err
-	}
-	return !bytes.Equal(before, after), nil
+	return nil
 }
 
 // giveFeedback reads feedback text, delivers it and offers to send it again on a failure.
-func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifact.Task, phase artifact.Phase) (feedbackResult, error) {
+func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifact.Task, phase artifact.Phase) error {
 	text, sent, err := r.readFeedback(in, phase)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if !sent {
-		return feedbackCancelled, nil
+		return nil
 	}
 	for {
-		changed, err := r.deliverFeedback(ctx, task, phase, text)
+		err := r.deliverFeedback(ctx, task, phase, text)
 		if err == nil {
-			if changed {
-				return feedbackChanged, nil
-			}
-			return feedbackUnchanged, nil
+			return nil
 		}
 		var shown shownError
 		if !errors.As(err, &shown) {
 			if fail := r.UI.Failure(err.Error()); fail != nil {
-				return "", fail
+				return fail
 			}
 		}
 	choices:
@@ -240,63 +218,58 @@ func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifa
 				"2) go back without this text",
 				"q) quit",
 			); infoErr != nil {
-				return "", infoErr
+				return infoErr
 			}
 			line, readErr := readLine(in)
 			if readErr != nil {
-				return "", errStopped
+				return errStopped
 			}
 			switch strings.TrimSpace(line) {
 			case "1":
 				break choices
 			case "2":
-				return feedbackCancelled, nil
+				return nil
 			case "q":
-				return "", errStopped
+				return errStopped
 			}
 		}
 	}
 }
 
-// feedbackFrom takes feedback for the From phase before the loop.
-func (r *Runner) feedbackFrom(ctx context.Context, in *bufio.Reader) error {
-	phase := r.From
+// Feedback sends feedback to one phase and starts no other phase.
+// When ask is true, it reads the text from the user and ignores text.
+func (r *Runner) Feedback(ctx context.Context, phase artifact.Phase, text string, ask bool) error {
+	return r.report(r.feedback(ctx, phase, text, ask))
+}
+
+// feedback sends feedback to one phase and starts no other phase.
+func (r *Runner) feedback(ctx context.Context, phase artifact.Phase, text string, ask bool) error {
 	switch phase {
-	case artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan, artifact.PhaseImplement:
+	case artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan, artifact.PhaseImplement, artifact.PhaseVerify:
 	default:
-		return fmt.Errorf("--from: unknown phase %q, want ingest, research, plan or implement", phase)
+		return fmt.Errorf("unknown feedback phase %q, want ingest, research, plan, implement or verify", phase)
 	}
-	before, err := readArtifact(r.Dir, phase)
+	if err := checkArtifact(filepath.Join(r.Dir, string(phase)+".md")); err != nil {
+		return err
+	}
+	if err := r.checkSkills(ctx); err != nil {
+		return err
+	}
+	task, _, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 	if err != nil {
 		return err
 	}
-	if before == nil {
-		return fmt.Errorf("--from %s: %s.md does not exist", phase, phase)
+	var sent bool
+	if ask {
+		text, sent, err = r.readFeedback(bufio.NewReader(r.In), phase)
+	} else {
+		text, sent, err = r.checkFeedback(text, nil)
 	}
-	for {
-		task, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
-		if err != nil {
-			return err
-		}
-		if err := r.showSpecChange(task, status); err != nil {
-			return err
-		}
-		result, err := r.giveFeedback(ctx, in, task, phase)
-		if err != nil {
-			return err
-		}
-		if result == feedbackChanged {
-			return nil
-		}
-		_, status, err = ReadState(ctx, r.Root, r.Dir, r.Spec)
-		if err != nil {
-			return err
-		}
-		if status.Next.Kind != pipeline.ActionRun {
-			return nil
-		}
-		if result == feedbackCancelled {
-			return errStopped
-		}
+	if err != nil {
+		return err
 	}
+	if !sent {
+		return errNotSent
+	}
+	return r.deliverFeedback(ctx, task, phase, text)
 }

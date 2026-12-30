@@ -25,6 +25,9 @@ import (
 // errStopped is returned when the task waits for the user.
 var errStopped = errors.New("stopped: the task waits for you")
 
+// errNotSent is returned when the user sends no feedback.
+var errNotSent = errors.New("stopped: no feedback was sent")
+
 // shownError is an error that Fail has already printed.
 type shownError struct {
 	err error
@@ -43,14 +46,17 @@ type Runner struct {
 	Config     config.Config
 	In         io.Reader
 	UI         *ui.Printer
-	From       artifact.Phase // phase that gets feedback before the loop
-	SkipVerify bool           // skip the next run of verify
+	SkipVerify bool // skip the next run of verify
 }
 
 // Run runs the phases until the task is done or a gate needs the user.
 // It prints the error it returns, except an error that Fail printed.
 func (r *Runner) Run(ctx context.Context) error {
-	err := r.run(ctx)
+	return r.report(r.run(ctx))
+}
+
+// report prints the error of an operation, except an error that Fail printed.
+func (r *Runner) report(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -58,7 +64,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	if errors.As(err, &shown) {
 		return err
 	}
-	if errors.Is(err, errStopped) {
+	if errors.Is(err, errStopped) || errors.Is(err, errNotSent) {
 		if writeErr := r.UI.Stopped(err.Error()); writeErr != nil {
 			return writeErr
 		}
@@ -77,11 +83,6 @@ func (r *Runner) run(ctx context.Context) error {
 		return err
 	}
 	in := bufio.NewReader(r.In)
-	if r.From != "" {
-		if err := r.feedbackFrom(ctx, in); err != nil {
-			return err
-		}
-	}
 	skipVerify := r.SkipVerify
 	for {
 		task, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
