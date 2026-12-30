@@ -99,7 +99,8 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 		lines = append(lines, p.renderProse(g.Text, g.Agent, contentWidth)...)
 	}
 	if len(g.Entries) > 0 {
-		lines = append(lines, p.renderEntries(g.Entries, g.Agent, inNeeds, g.LongFields, contentWidth)...)
+		layout := entryLayout{agent: g.Agent, longFields: g.LongFields}
+		lines = append(lines, p.renderEntries(g.Entries, layout, inNeeds, contentWidth)...)
 	}
 	if g.Note != "" {
 		lines = append(lines, hanging("  ", "  ", g.Note, contentWidth)...)
@@ -112,64 +113,103 @@ func (p *Printer) renderProse(text string, agent bool, contentWidth int) []strin
 	base := "    "
 	if agent {
 		base = p.agentBase()
-	}
-	if !agent {
+	} else {
 		return hanging(base, base, text, contentWidth)
 	}
-	blocks := markdown.Blocks(text)
 	var lines []string
 	prevList := false
 	first := true
-	for _, block := range blocks {
-		isList := block.Kind == markdown.KindListItem ||
-			(block.Kind == markdown.KindTable && len(block.Rows) > 0)
+	for _, block := range markdown.Blocks(text) {
+		isList := isListBlock(block)
 		if !first && (!prevList || !isList) {
 			lines = append(lines, p.agentMark())
 		}
-		switch block.Kind {
-		case markdown.KindParagraph, markdown.KindHeading:
-			lines = append(lines, hanging(base, base, markdown.Plain(block.Text), contentWidth)...)
-		case markdown.KindListItem:
-			marker := block.Marker
-			if marker == "" {
-				marker = "-"
-			}
-			firstPrefix := base + marker + " "
-			restPrefix := base + strings.Repeat(" ", ansi.StringWidth(marker)+1)
-			lines = append(lines, hanging(firstPrefix, restPrefix, markdown.Plain(block.Text), contentWidth)...)
-		case markdown.KindCode:
-			for _, codeLine := range splitLines(clean(block.Text)) {
-				lines = append(lines, base+"  "+codeLine)
-			}
-		case markdown.KindTable:
-			for _, row := range block.Rows {
-				var parts []string
-				if len(row) == len(block.Columns) {
-					for i, cell := range row {
-						column := markdown.Plain(block.Columns[i])
-						parts = append(parts, column+": "+markdown.Plain(cell))
-					}
-				} else {
-					for _, cell := range row {
-						parts = append(parts, markdown.Plain(cell))
-					}
-				}
-				if len(parts) == 0 {
-					continue
-				}
-				firstPrefix := base + "- "
-				restPrefix := base + "  "
-				lines = append(lines, hanging(firstPrefix, restPrefix, strings.Join(parts, "; "), contentWidth)...)
-			}
-		}
+		lines = append(lines, proseBlock(block, base, contentWidth)...)
 		prevList = isList
 		first = false
 	}
 	return lines
 }
 
+// isListBlock reports whether a block is a list item or a table row group.
+func isListBlock(block markdown.Block) bool {
+	return block.Kind == markdown.KindListItem ||
+		(block.Kind == markdown.KindTable && len(block.Rows) > 0)
+}
+
+// proseBlock returns the lines of one Markdown block.
+func proseBlock(block markdown.Block, base string, contentWidth int) []string {
+	switch block.Kind {
+	case markdown.KindParagraph, markdown.KindHeading:
+		return hanging(base, base, markdown.Plain(block.Text), contentWidth)
+	case markdown.KindListItem:
+		return proseListItem(block, base, contentWidth)
+	case markdown.KindCode:
+		return proseCode(block.Text, base)
+	case markdown.KindTable:
+		return proseTable(block, base, contentWidth)
+	default:
+		return nil
+	}
+}
+
+// proseListItem returns the lines of one list item.
+func proseListItem(block markdown.Block, base string, contentWidth int) []string {
+	marker := block.Marker
+	if marker == "" {
+		marker = "-"
+	}
+	firstPrefix := base + marker + " "
+	restPrefix := base + strings.Repeat(" ", ansi.StringWidth(marker)+1)
+	return hanging(firstPrefix, restPrefix, markdown.Plain(block.Text), contentWidth)
+}
+
+// proseCode returns the lines of a code block.
+func proseCode(text, base string) []string {
+	var lines []string
+	for _, codeLine := range splitLines(clean(text)) {
+		lines = append(lines, base+"  "+codeLine)
+	}
+	return lines
+}
+
+// proseTable returns the lines of the rows of a table block.
+func proseTable(block markdown.Block, base string, contentWidth int) []string {
+	var lines []string
+	for _, row := range block.Rows {
+		parts := tableRowParts(block.Columns, row)
+		if len(parts) == 0 {
+			continue
+		}
+		lines = append(lines, hanging(base+"- ", base+"  ", strings.Join(parts, "; "), contentWidth)...)
+	}
+	return lines
+}
+
+// tableRowParts returns the "column: cell" parts of one table row.
+func tableRowParts(columns, row []string) []string {
+	var parts []string
+	if len(row) == len(columns) {
+		for i, cell := range row {
+			parts = append(parts, markdown.Plain(columns[i])+": "+markdown.Plain(cell))
+		}
+		return parts
+	}
+	for _, cell := range row {
+		parts = append(parts, markdown.Plain(cell))
+	}
+	return parts
+}
+
+// entryLayout says how an entry is shown. An agent entry uses the agent marker
+// and renders its markdown. Long fields put each field label on its own line.
+type entryLayout struct {
+	agent      bool
+	longFields bool
+}
+
 // renderEntries returns the lines of the entries of a group.
-func (p *Printer) renderEntries(entries []gateview.Entry, agent, inNeeds, longFields bool, contentWidth int) []string {
+func (p *Printer) renderEntries(entries []gateview.Entry, layout entryLayout, inNeeds bool, contentWidth int) []string {
 	idWidth := 0
 	for _, entry := range entries {
 		if width := ansi.StringWidth(clean(entry.ID)); width > idWidth {
@@ -181,95 +221,115 @@ func (p *Printer) renderEntries(entries []gateview.Entry, agent, inNeeds, longFi
 		if i > 0 && inNeeds {
 			lines = append(lines, p.agentMark())
 		}
-		lines = append(lines, p.renderEntry(entry, idWidth, agent, longFields, contentWidth)...)
+		lines = append(lines, p.renderEntry(entry, idWidth, layout, contentWidth)...)
 	}
 	return lines
 }
 
-// renderEntry returns the lines of one entry.
-func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFields bool, contentWidth int) []string {
-	base := "    "
-	if agent {
-		base = p.agentBase()
-	}
-	idText := clean(entry.ID)
-	idPart := ""
-	if idWidth > 0 {
-		pad := max(idWidth-ansi.StringWidth(idText), 0)
-		styledID := idText
-		if idText != "" {
-			styledID = p.styled(p.styles.bold, idText)
-		}
-		idPart = styledID + strings.Repeat(" ", pad) + "  "
-	}
-	text := entry.Text
+// entryValue cleans the text of an entry or field and renders agent markdown.
+func entryValue(text string, agent bool) string {
 	if agent {
 		text = markdown.Plain(text)
 	}
-	text = strings.TrimSpace(clean(text))
+	return strings.TrimSpace(clean(text))
+}
 
+// entryID returns the padded and styled ID part of an entry.
+func (p *Printer) entryID(id string, idWidth int) string {
+	if idWidth == 0 {
+		return ""
+	}
+	idText := clean(id)
+	pad := max(idWidth-ansi.StringWidth(idText), 0)
+	styledID := idText
+	if idText != "" {
+		styledID = p.styled(p.styles.bold, idText)
+	}
+	return styledID + strings.Repeat(" ", pad) + "  "
+}
+
+// renderEntry returns the lines of one entry.
+func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, layout entryLayout, contentWidth int) []string {
+	base := "    "
+	if layout.agent {
+		base = p.agentBase()
+	}
+	idPart := p.entryID(entry.ID, idWidth)
+	text := entryValue(entry.Text, layout.agent)
 	var lines []string
 	if text != "" {
-		indent := ansi.StringWidth(idPart)
-		if contentWidth > 0 && contentWidth-indent < minColumns {
-			if idPart != "" {
-				lines = append(lines, strings.TrimRight(base+idPart, " "))
-			}
-			lines = append(lines, hanging(base+"  ", base+"  ", text, contentWidth)...)
-		} else {
-			lines = append(lines, hanging(base+idPart, base+strings.Repeat(" ", indent), text, contentWidth)...)
-		}
+		lines = append(lines, p.entryTextLines(base, idPart, text, contentWidth)...)
 	}
-	if longFields {
+	if layout.longFields {
 		if text == "" && idPart != "" {
 			lines = append(lines, base+strings.TrimRight(idPart, " "))
 		}
-		indent := ansi.StringWidth(idPart)
-		for _, field := range entry.Fields {
-			value := field.Text
-			if agent {
-				value = markdown.Plain(value)
-			}
-			value = strings.TrimSpace(clean(value))
-			if value == "" {
-				continue
-			}
-			label := clean(field.Label)
-			styledLabel := label
-			if label != "" {
-				styledLabel = p.styled(p.styles.label, label)
-			}
-			indentText := strings.Repeat(" ", indent)
-			if contentWidth > 0 && contentWidth-indent < minColumns {
-				indentText = "  "
-			}
-			separator := ""
-			if agent {
-				separator = p.agentMark()
-			}
-			lines = append(lines, separator)
-			lines = append(lines, base+indentText+styledLabel)
-			lines = append(lines, hanging(base+indentText, base+indentText, value, contentWidth)...)
-		}
+		lines = append(lines, p.longFieldLines(entry.Fields, base, idPart, layout, contentWidth)...)
 		if len(lines) == 0 && idPart != "" {
 			lines = append(lines, base+strings.TrimRight(idPart, " "))
 		}
 		return lines
 	}
+	lines = append(lines, p.inlineFieldLines(entry.Fields, base, idPart, layout, text == "", contentWidth)...)
+	if len(lines) == 0 && idPart != "" {
+		lines = append(lines, base+strings.TrimRight(idPart, " "))
+	}
+	return lines
+}
 
+// entryTextLines returns the lines of the text of an entry.
+func (p *Printer) entryTextLines(base, idPart, text string, contentWidth int) []string {
+	indent := ansi.StringWidth(idPart)
+	if contentWidth > 0 && contentWidth-indent < minColumns {
+		var lines []string
+		if idPart != "" {
+			lines = append(lines, strings.TrimRight(base+idPart, " "))
+		}
+		return append(lines, hanging(base+"  ", base+"  ", text, contentWidth)...)
+	}
+	return hanging(base+idPart, base+strings.Repeat(" ", indent), text, contentWidth)
+}
+
+// longFieldLines returns the lines of the fields whose labels are on their own lines.
+func (p *Printer) longFieldLines(fields []gateview.Field, base, idPart string, layout entryLayout, contentWidth int) []string {
+	indent := ansi.StringWidth(idPart)
+	var lines []string
+	for _, field := range fields {
+		value := entryValue(field.Text, layout.agent)
+		if value == "" {
+			continue
+		}
+		label := clean(field.Label)
+		styledLabel := label
+		if label != "" {
+			styledLabel = p.styled(p.styles.label, label)
+		}
+		indentText := strings.Repeat(" ", indent)
+		if contentWidth > 0 && contentWidth-indent < minColumns {
+			indentText = "  "
+		}
+		separator := ""
+		if layout.agent {
+			separator = p.agentMark()
+		}
+		lines = append(lines, separator)
+		lines = append(lines, base+indentText+styledLabel)
+		lines = append(lines, hanging(base+indentText, base+indentText, value, contentWidth)...)
+	}
+	return lines
+}
+
+// inlineFieldLines returns the lines of the fields that share the line of the entry.
+func (p *Printer) inlineFieldLines(fields []gateview.Field, base, idPart string, layout entryLayout, firstFieldOnID bool, contentWidth int) []string {
 	labelWidth := 0
-	for _, field := range entry.Fields {
+	for _, field := range fields {
 		if width := ansi.StringWidth(clean(field.Label)); width > labelWidth {
 			labelWidth = width
 		}
 	}
-	firstFieldOnID := text == ""
-	for i, field := range entry.Fields {
-		value := field.Text
-		if agent {
-			value = markdown.Plain(value)
-		}
-		value = strings.TrimSpace(clean(value))
+	var lines []string
+	for i, field := range fields {
+		value := entryValue(field.Text, layout.agent)
 		if value == "" {
 			continue
 		}
@@ -291,9 +351,6 @@ func (p *Printer) renderEntry(entry gateview.Entry, idWidth int, agent, longFiel
 		} else {
 			lines = append(lines, hanging(base+labelPart, base+strings.Repeat(" ", indent), value, contentWidth)...)
 		}
-	}
-	if len(lines) == 0 && idPart != "" {
-		lines = append(lines, base+strings.TrimRight(idPart, " "))
 	}
 	return lines
 }
