@@ -137,33 +137,41 @@ func (r *Runner) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		switch status.Next.Kind {
-		case pipeline.ActionDone:
+		done, err := r.step(ctx, in, task, status, &skipVerify)
+		if err != nil {
+			return err
+		}
+		if done {
 			return nil
-		case pipeline.ActionAsk:
-			if err := r.gate(ctx, in, task, status.Next); err != nil {
-				return err
-			}
-		case pipeline.ActionOpen:
-			if err := r.openPR(ctx, task); err != nil {
-				return err
-			}
-		case pipeline.ActionRun:
-			if skipVerify && status.Next.Phase == artifact.PhaseVerify {
-				skipVerify = false
-				if err := r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID)); err != nil {
-					return err
-				}
-				continue
-			}
-			r.showSpecChange(task, status)
-			if err := r.runPhase(ctx, task, status.Next); err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("unknown action kind %q", status.Next.Kind)
 		}
 	}
+}
+
+// step does the next action of the task. It reports whether the task is done.
+func (r *Runner) step(ctx context.Context, in *bufio.Reader, task artifact.Task, status pipeline.Status, skipVerify *bool) (bool, error) {
+	switch status.Next.Kind {
+	case pipeline.ActionDone:
+		return true, nil
+	case pipeline.ActionAsk:
+		return false, r.gate(ctx, in, task, status.Next)
+	case pipeline.ActionOpen:
+		return false, r.openPR(ctx, task)
+	case pipeline.ActionRun:
+		return false, r.runAction(ctx, task, status, skipVerify)
+	default:
+		return false, fmt.Errorf("unknown action kind %q", status.Next.Kind)
+	}
+}
+
+// runAction runs the next phase, or the skip-verify run in its place.
+func (r *Runner) runAction(ctx context.Context, task artifact.Task, status pipeline.Status, skipVerify *bool) error {
+	action := status.Next
+	if *skipVerify && action.Phase == artifact.PhaseVerify {
+		*skipVerify = false
+		return r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID))
+	}
+	r.showSpecChange(task, status)
+	return r.runPhase(ctx, task, action)
 }
 
 // showSpecChange tells the user that the task spec changed and names the phases with results.

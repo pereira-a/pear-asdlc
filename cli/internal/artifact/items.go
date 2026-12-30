@@ -230,57 +230,83 @@ func hasColumns(header, columns []string) bool {
 
 // parseItemTable reads the rows of one contract table.
 func parseItemTable(block markdown.Block, c sectionRule, file, heading string) ([]Item, error) {
-	index := make(map[string]int, len(c.columns))
-	for _, column := range c.columns {
-		for i, header := range block.Columns {
-			if header == column {
+	index := columnIndex(block.Columns, c.columns)
+	var items []Item
+	for _, row := range block.Rows {
+		if skipRow(row) {
+			continue
+		}
+		item, err := parseItemRow(row, block.Columns, c, index, file, heading)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// columnIndex maps each contract column to its index in the table header.
+func columnIndex(header, columns []string) map[string]int {
+	index := make(map[string]int, len(columns))
+	for _, column := range columns {
+		for i, name := range header {
+			if name == column {
 				index[column] = i
 				break
 			}
 		}
 	}
-	var items []Item
-	for _, row := range block.Rows {
-		if allEmpty(row) {
-			continue
-		}
-		if len(row) > 0 && strings.EqualFold(strings.TrimSpace(row[0]), "none") {
-			continue
-		}
-		label := ""
-		if len(row) > 0 {
-			label = strings.TrimSpace(markdown.Plain(row[0]))
-		}
-		if len(row) != len(block.Columns) {
-			return nil, fmt.Errorf(`%s: section %q: row %q has %d cells, want %d`,
-				file, heading, label, len(row), len(block.Columns))
-		}
-		item := Item{Fields: map[string]string{}}
-		firstRaw := row[index[c.columns[0]]]
-		item.ID, item.Remark = splitFirstCell(firstRaw)
-		for _, column := range c.columns[1:] {
-			item.Fields[column] = strings.TrimSpace(row[index[column]])
-		}
-		for _, column := range c.columns {
-			allowed, ok := c.values[column]
-			if !ok {
-				continue
-			}
-			var raw string
-			if column == c.columns[0] {
-				raw = firstRaw
-			} else {
-				raw = item.Fields[column]
-			}
-			value, _ := splitValue(raw)
-			if !slices.Contains(allowed, value) {
-				return nil, fmt.Errorf(`%s: section %q: row %q: column %q: unknown value %q, want %s`,
-					file, heading, item.ID, column, value, joinOptions(allowed))
-			}
-		}
-		items = append(items, item)
+	return index
+}
+
+// skipRow reports whether a table row is empty or a none marker.
+func skipRow(row []string) bool {
+	if allEmpty(row) {
+		return true
 	}
-	return items, nil
+	return len(row) > 0 && strings.EqualFold(strings.TrimSpace(row[0]), "none")
+}
+
+// parseItemRow reads one row into an item and checks its values.
+func parseItemRow(row, header []string, c sectionRule, index map[string]int, file, heading string) (Item, error) {
+	label := ""
+	if len(row) > 0 {
+		label = strings.TrimSpace(markdown.Plain(row[0]))
+	}
+	if len(row) != len(header) {
+		return Item{}, fmt.Errorf(`%s: section %q: row %q has %d cells, want %d`,
+			file, heading, label, len(row), len(header))
+	}
+	item := Item{Fields: map[string]string{}}
+	firstRaw := row[index[c.columns[0]]]
+	item.ID, item.Remark = splitFirstCell(firstRaw)
+	for _, column := range c.columns[1:] {
+		item.Fields[column] = strings.TrimSpace(row[index[column]])
+	}
+	if err := checkItemValues(item, firstRaw, c, file, heading); err != nil {
+		return Item{}, err
+	}
+	return item, nil
+}
+
+// checkItemValues checks the allowed values of one item.
+func checkItemValues(item Item, firstRaw string, c sectionRule, file, heading string) error {
+	for _, column := range c.columns {
+		allowed, ok := c.values[column]
+		if !ok {
+			continue
+		}
+		raw := item.Fields[column]
+		if column == c.columns[0] {
+			raw = firstRaw
+		}
+		value, _ := splitValue(raw)
+		if !slices.Contains(allowed, value) {
+			return fmt.Errorf(`%s: section %q: row %q: column %q: unknown value %q, want %s`,
+				file, heading, item.ID, column, value, joinOptions(allowed))
+		}
+	}
+	return nil
 }
 
 // allEmpty reports whether every cell is empty.

@@ -27,65 +27,75 @@ type Block struct {
 
 // Blocks returns the Markdown blocks of text.
 func Blocks(text string) []Block {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
+	lines := splitLines(text)
 	var blocks []Block
 	for i := 0; i < len(lines); {
-		line := lines[i]
-		if strings.TrimSpace(line) == "" {
+		if strings.TrimSpace(lines[i]) == "" {
 			i++
 			continue
 		}
-		if ch, n, ok := fenceStart(line); ok {
-			i++
-			var code []string
-			for i < len(lines) && !fenceEnd(lines[i], ch, n) {
-				code = append(code, lines[i])
-				i++
-			}
-			if i < len(lines) {
-				i++
-			}
-			blocks = append(blocks, Block{Kind: KindCode, Text: strings.Join(code, "\n")})
-			continue
-		}
-		if isTableStart(lines, i) {
-			columns := parseTableRow(lines[i])
-			i += 2
-			var rows [][]string
-			for i < len(lines) && strings.HasPrefix(lines[i], "|") {
-				rows = append(rows, parseTableRow(lines[i]))
-				i++
-			}
-			blocks = append(blocks, Block{Kind: KindTable, Columns: columns, Rows: rows})
-			continue
-		}
-		if level, heading, ok := headingLine(line); ok {
-			blocks = append(blocks, Block{Kind: KindHeading, Level: level, Text: heading})
-			i++
-			continue
-		}
-		if level, marker, itemText, ok := listItem(line); ok {
-			parts := []string{itemText}
-			i++
-			for i < len(lines) && isContinuation(lines, i) {
-				parts = append(parts, strings.TrimSpace(lines[i]))
-				i++
-			}
-			blocks = append(blocks, Block{
-				Kind: KindListItem, Text: strings.Join(parts, " "), Level: level, Marker: marker,
-			})
-			continue
-		}
-		parts := []string{strings.TrimSpace(line)}
-		i++
-		for i < len(lines) && isContinuation(lines, i) {
-			parts = append(parts, strings.TrimSpace(lines[i]))
-			i++
-		}
-		blocks = append(blocks, Block{Kind: KindParagraph, Text: strings.Join(parts, " ")})
+		block, next := nextBlock(lines, i)
+		blocks = append(blocks, block)
+		i = next
 	}
 	return blocks
+}
+
+// nextBlock reads the block that starts at lines[i] and returns the index of
+// the line after it.
+func nextBlock(lines []string, i int) (Block, int) {
+	line := lines[i]
+	if ch, n, ok := fenceStart(line); ok {
+		return codeBlock(lines, i, ch, n)
+	}
+	if isTableStart(lines, i) {
+		return tableBlock(lines, i)
+	}
+	if level, heading, ok := headingLine(line); ok {
+		return Block{Kind: KindHeading, Level: level, Text: heading}, i + 1
+	}
+	if level, marker, itemText, ok := listItem(line); ok {
+		text, next := continuationText(lines, i+1, itemText)
+		return Block{Kind: KindListItem, Text: text, Level: level, Marker: marker}, next
+	}
+	text, next := continuationText(lines, i+1, strings.TrimSpace(line))
+	return Block{Kind: KindParagraph, Text: text}, next
+}
+
+// codeBlock reads a fenced code block that starts at lines[i].
+func codeBlock(lines []string, i int, ch byte, n int) (Block, int) {
+	i++
+	var code []string
+	for i < len(lines) && !fenceEnd(lines[i], ch, n) {
+		code = append(code, lines[i])
+		i++
+	}
+	if i < len(lines) {
+		i++
+	}
+	return Block{Kind: KindCode, Text: strings.Join(code, "\n")}, i
+}
+
+// tableBlock reads a table that starts at lines[i].
+func tableBlock(lines []string, i int) (Block, int) {
+	columns := parseTableRow(lines[i])
+	i += 2
+	var rows [][]string
+	for i < len(lines) && strings.HasPrefix(lines[i], "|") {
+		rows = append(rows, parseTableRow(lines[i]))
+		i++
+	}
+	return Block{Kind: KindTable, Columns: columns, Rows: rows}, i
+}
+
+// continuationText joins the continuation lines of a paragraph or list item.
+func continuationText(lines []string, i int, first string) (string, int) {
+	parts := []string{first}
+	for i < len(lines) && isContinuation(lines, i) {
+		parts = append(parts, strings.TrimSpace(lines[i]))
+		i++
+	}
+	return strings.Join(parts, " "), i
 }
 
 // Section is one heading and the text below it. A section with level 0 is

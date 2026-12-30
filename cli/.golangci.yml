@@ -3,6 +3,16 @@ version: "2"
 # The default linters. Add a rule only when it catches a real problem.
 linters:
   default: standard
+  enable:
+    - gocognit
+  settings:
+    gocognit:
+      min-complexity: 20
+  exclusions:
+    rules:
+      - path: internal/baseline
+        linters:
+          - gocognit
 
 formatters:
   enable:

@@ -92,40 +92,55 @@ func (s *screen) escape(data []byte) (int, bool) {
 		s.t.Errorf("screen: malformed escape sequence %q", string(data[:i+1]))
 		return i + 1, true
 	}
-	params := string(data[2:i])
-	seq := string(data[:i+1])
+	s.applyEscape(final, string(data[2:i]), string(data[:i+1]))
+	return i + 1, true
+}
+
+// applyEscape applies one complete escape sequence with its parameters.
+func (s *screen) applyEscape(final byte, params, seq string) {
 	switch final {
 	case 'm':
-		for _, c := range params {
-			if (c < '0' || c > '9') && c != ';' {
-				s.t.Errorf("screen: unexpected style sequence %q", seq)
-				break
-			}
-		}
+		s.styleSequence(params, seq)
 	case 'A':
-		n := 1
-		if params != "" {
-			value, err := strconv.Atoi(params)
-			if err != nil || value < 1 {
-				s.t.Errorf("screen: unexpected cursor up sequence %q", seq)
-				break
-			}
-			n = value
-		}
-		s.row -= n
-		if s.row < 0 {
-			s.row = 0
-		}
+		s.cursorUp(params, seq)
 	case 'J':
-		if params != "" && params != "0" {
-			s.t.Errorf("screen: unexpected erase sequence %q", seq)
-			break
-		}
-		s.eraseBelow()
+		s.eraseSequence(params, seq)
 	default:
 		s.t.Errorf("screen: unexpected escape sequence %q", seq)
 	}
-	return i + 1, true
+}
+
+// styleSequence checks the parameters of a style sequence.
+func (s *screen) styleSequence(params, seq string) {
+	for _, c := range params {
+		if (c < '0' || c > '9') && c != ';' {
+			s.t.Errorf("screen: unexpected style sequence %q", seq)
+			return
+		}
+	}
+}
+
+// cursorUp moves the cursor up for a cursor up sequence.
+func (s *screen) cursorUp(params, seq string) {
+	n := 1
+	if params != "" {
+		value, err := strconv.Atoi(params)
+		if err != nil || value < 1 {
+			s.t.Errorf("screen: unexpected cursor up sequence %q", seq)
+			return
+		}
+		n = value
+	}
+	s.row = max(s.row-n, 0)
+}
+
+// eraseSequence erases below for an erase sequence.
+func (s *screen) eraseSequence(params, seq string) {
+	if params != "" && params != "0" {
+		s.t.Errorf("screen: unexpected erase sequence %q", seq)
+		return
+	}
+	s.eraseBelow()
 }
 
 func (s *screen) put(r rune) {

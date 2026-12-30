@@ -78,14 +78,33 @@ func feedbackPrompt(taskID string, phase artifact.Phase, specPath, text string, 
 
 // prompt returns the prompt of a pi session.
 func prompt(in promptInput) string {
-	first := fmt.Sprintf("/skill:pear-%s Task ID: %s", in.Phase, in.TaskID)
+	lines := []string{promptHead(in)}
+	lines = append(lines, promptSpec(in)...)
+	lines = append(lines, promptSession(in)...)
+	lines = append(lines, promptFeedbackText(in)...)
+	lines = append(lines, promptRequest(in)...)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// promptHead returns the first line of the prompt.
+func promptHead(in promptInput) string {
 	if in.Continue {
-		first = fmt.Sprintf("The user gives feedback on your work in this session. Phase: pear-%s. Task ID: %s", in.Phase, in.TaskID)
+		return fmt.Sprintf("The user gives feedback on your work in this session. Phase: pear-%s. Task ID: %s", in.Phase, in.TaskID)
 	}
-	lines := []string{first}
+	return fmt.Sprintf("/skill:pear-%s Task ID: %s", in.Phase, in.TaskID)
+}
+
+// promptSpec returns the task spec line of an ingest prompt.
+func promptSpec(in promptInput) []string {
 	if in.Phase == artifact.PhaseIngest && in.SpecPath != "" {
-		lines = append(lines, "Task spec: "+in.SpecPath)
+		return []string{"Task spec: " + in.SpecPath}
 	}
+	return nil
+}
+
+// promptSession returns the lines about the session and the phase.
+func promptSession(in promptInput) []string {
+	var lines []string
 	if in.Headless {
 		lines = append(lines, "No user is in this session. Do not wait for an answer. Write each question in the artifact.")
 	}
@@ -109,26 +128,38 @@ func prompt(in promptInput) string {
 	if (in.Phase == artifact.PhasePlan || in.Phase == artifact.PhaseImplement) && in.UserCommits {
 		lines = append(lines, `The branch can contain commits that implement.md does not name. Keep them, and mark their files as "by feedback".`)
 	}
-	if in.Feedback != "" {
-		if in.Continue && len(in.Changed) > 0 {
-			lines = append(lines, fmt.Sprintf("These files in .agents/work/%s/ changed after this session last ran: %s. Read them again before you use them.", in.TaskID, strings.Join(in.Changed, ", ")))
-		}
-		if in.Continue && in.BranchTip != "" {
-			lines = append(lines, fmt.Sprintf("The branch %s is at %s. It can have changed after this session last ran.", in.Branch, git.ShortHash(in.BranchTip)))
-		}
-		lines = append(lines,
-			fmt.Sprintf("Apply the feedback as a re-run of pear-%s. If it only asks a question, answer in your final message and change no file.", in.Phase),
-		)
-		if in.Phase == artifact.PhaseVerify {
-			lines = append(lines, "This feedback is about the findings in verify.md. Record each decision of the user in verify.md. Do not check new code. Keep based_on_plan_version, based_on_implement_version and verified_commit.")
-		}
-		lines = append(lines,
-			"The feedback of the user is the text between the two feedback tags.",
-			"<feedback>",
-			in.Feedback,
-			"</feedback>",
-		)
+	return lines
+}
+
+// promptFeedbackText returns the feedback lines of the prompt.
+func promptFeedbackText(in promptInput) []string {
+	if in.Feedback == "" {
+		return nil
 	}
+	var lines []string
+	if in.Continue && len(in.Changed) > 0 {
+		lines = append(lines, fmt.Sprintf("These files in .agents/work/%s/ changed after this session last ran: %s. Read them again before you use them.", in.TaskID, strings.Join(in.Changed, ", ")))
+	}
+	if in.Continue && in.BranchTip != "" {
+		lines = append(lines, fmt.Sprintf("The branch %s is at %s. It can have changed after this session last ran.", in.Branch, git.ShortHash(in.BranchTip)))
+	}
+	lines = append(lines,
+		fmt.Sprintf("Apply the feedback as a re-run of pear-%s. If it only asks a question, answer in your final message and change no file.", in.Phase),
+	)
+	if in.Phase == artifact.PhaseVerify {
+		lines = append(lines, "This feedback is about the findings in verify.md. Record each decision of the user in verify.md. Do not check new code. Keep based_on_plan_version, based_on_implement_version and verified_commit.")
+	}
+	return append(lines,
+		"The feedback of the user is the text between the two feedback tags.",
+		"<feedback>",
+		in.Feedback,
+		"</feedback>",
+	)
+}
+
+// promptRequest returns the lines about the user's request.
+func promptRequest(in promptInput) []string {
+	var lines []string
 	if in.VerifyAgain {
 		lines = append(lines, "The user reviewed the branch. The commits that are not in the field commits of implement.md are from the user.")
 	}
@@ -141,5 +172,5 @@ func prompt(in promptInput) string {
 	if in.PR && in.Unverified {
 		lines = append(lines, "The user wants no new verification.")
 	}
-	return strings.Join(lines, "\n") + "\n"
+	return lines
 }

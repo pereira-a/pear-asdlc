@@ -197,36 +197,43 @@ func canOpen(s string, i, length int) bool {
 func findClose(s string, start int, marker string) int {
 	for i := start; i+len(marker) <= len(s); i++ {
 		if s[i] == '`' {
-			j := i
-			for j < len(s) && s[j] == '`' {
-				j++
-			}
-			run := j - i
-			closeAt := findBacktickRun(s, j, run)
-			if closeAt < 0 {
-				i = j - 1
-				continue
-			}
-			i = closeAt + run - 1
+			i = skipBacktickRun(s, i) - 1
 			continue
 		}
-		if !strings.HasPrefix(s[i:], marker) {
-			continue
+		if strings.HasPrefix(s[i:], marker) && i != start && closeMarkerAt(s, i, marker) {
+			return i
 		}
-		if i == start {
-			continue
-		}
-		r, _ := utf8.DecodeLastRuneInString(s[:i])
-		if unicode.IsSpace(r) {
-			continue
-		}
-		if i+len(marker) < len(s) {
-			next, _ := utf8.DecodeRuneInString(s[i+len(marker):])
-			if unicode.IsLetter(next) || unicode.IsDigit(next) {
-				continue
-			}
-		}
-		return i
 	}
 	return -1
+}
+
+// skipBacktickRun returns the index after a backtick run at s[i], or after its
+// closing run when it has one.
+func skipBacktickRun(s string, i int) int {
+	j := i
+	for j < len(s) && s[j] == '`' {
+		j++
+	}
+	run := j - i
+	closeAt := findBacktickRun(s, j, run)
+	if closeAt < 0 {
+		return j
+	}
+	return closeAt + run
+}
+
+// closeMarkerAt reports whether marker at s[i] can close the emphasis span.
+func closeMarkerAt(s string, i int, marker string) bool {
+	r, _ := utf8.DecodeLastRuneInString(s[:i])
+	if unicode.IsSpace(r) {
+		return false
+	}
+	after := i + len(marker)
+	if after < len(s) {
+		next, _ := utf8.DecodeRuneInString(s[after:])
+		if unicode.IsLetter(next) || unicode.IsDigit(next) {
+			return false
+		}
+	}
+	return true
 }

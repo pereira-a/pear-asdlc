@@ -24,23 +24,14 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 	}
 	choices := action.Choices()
 	for {
-		lines := make([]string, 0, len(choices)+2)
-		for i, choice := range choices {
-			lines = append(lines, fmt.Sprintf("%d) %s", i+1, choiceLabel(choice)))
-		}
-		if artifactPath != "" {
-			lines = append(lines, "o) open "+filepath.Base(artifactPath)+" in your editor")
-		}
-		lines = append(lines, "q) quit")
-		r.UI.Info(lines...)
+		r.UI.Info(gateLines(choices, artifactPath)...)
 		if err := r.UI.Err(); err != nil {
 			return err
 		}
-		line, err := readLine(in)
+		text, err := gateText(in)
 		if err != nil {
-			return errStopped
+			return err
 		}
-		text := strings.TrimSpace(line)
 		if text == "q" {
 			return errStopped
 		}
@@ -50,12 +41,40 @@ func (r *Runner) gate(ctx context.Context, in *bufio.Reader, task artifact.Task,
 			}
 			return nil
 		}
-		n, convErr := strconv.Atoi(text)
-		if convErr != nil || n < 1 || n > len(choices) {
-			continue
+		if choice, ok := parseChoice(text, choices); ok {
+			return r.applyChoice(ctx, in, task, action, choice)
 		}
-		return r.applyChoice(ctx, in, task, action, choices[n-1])
 	}
+}
+
+// gateLines returns the choice lines shown at a gate.
+func gateLines(choices []pipeline.Choice, artifactPath string) []string {
+	lines := make([]string, 0, len(choices)+2)
+	for i, choice := range choices {
+		lines = append(lines, fmt.Sprintf("%d) %s", i+1, choiceLabel(choice)))
+	}
+	if artifactPath != "" {
+		lines = append(lines, "o) open "+filepath.Base(artifactPath)+" in your editor")
+	}
+	return append(lines, "q) quit")
+}
+
+// gateText reads one trimmed line of the gate prompt.
+func gateText(in *bufio.Reader) (string, error) {
+	line, err := readLine(in)
+	if err != nil {
+		return "", errStopped
+	}
+	return strings.TrimSpace(line), nil
+}
+
+// parseChoice returns the choice for one line of input.
+func parseChoice(text string, choices []pipeline.Choice) (pipeline.Choice, bool) {
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 1 || n > len(choices) {
+		return pipeline.Choice{}, false
+	}
+	return choices[n-1], true
 }
 
 // choiceLabel returns the text of one choice.
