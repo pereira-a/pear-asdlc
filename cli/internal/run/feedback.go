@@ -108,7 +108,7 @@ func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase ar
 		}
 		in.BranchTip = tip
 	}
-	if task.Verify != nil && task.Verify.Verdict == artifact.VerdictNoGo {
+	if phase != artifact.PhaseVerify && task.Verify != nil && task.Verify.Verdict == artifact.VerdictNoGo {
 		in.Retry = true
 	}
 	if err := r.addUserCommits(ctx, task, &in); err != nil {
