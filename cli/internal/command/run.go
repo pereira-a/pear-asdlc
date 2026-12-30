@@ -7,8 +7,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/config"
-	"github.com/pereira-a/pear-asdlc/cli/internal/run"
-	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 // newRun returns the run command.
@@ -31,16 +29,9 @@ func newRun() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			runner := &run.Runner{
-				Root:       root,
-				Dir:        dir,
-				TaskID:     args[0],
-				Spec:       spec,
-				Config:     cfg,
-				In:         cmd.InOrStdin(),
-				UI:         ui.New(cmd.OutOrStdout(), cmd.ErrOrStderr()),
-				SkipVerify: skipVerify,
-			}
+			runner := newRunner(cmd, root, dir, args[0], cfg)
+			runner.Spec = spec
+			runner.SkipVerify = skipVerify
 			cmd.SilenceErrors = true
 			return runner.Run(cmd.Context())
 		},

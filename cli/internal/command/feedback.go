@@ -7,8 +7,6 @@ import (
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/config"
-	"github.com/pereira-a/pear-asdlc/cli/internal/run"
-	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 // newFeedback returns the feedback command.
@@ -27,14 +25,7 @@ func newFeedback() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			runner := &run.Runner{
-				Root:   root,
-				Dir:    dir,
-				TaskID: args[0],
-				Config: cfg,
-				In:     cmd.InOrStdin(),
-				UI:     ui.New(cmd.OutOrStdout(), cmd.ErrOrStderr()),
-			}
+			runner := newRunner(cmd, root, dir, args[0], cfg)
 			if err := runner.Feedback(cmd.Context(), artifact.Phase(args[1]), text, !cmd.Flags().Changed("text")); err != nil {
 				cmd.SilenceErrors = true
 				return err
