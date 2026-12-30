@@ -133,8 +133,8 @@ in the chat.
 5. **Verify.** Start a **new session** and run `pear-verify`. The verifier must not see the
    conversation that produced the code. To skip verification, ask for it: the skip is recorded.
 6. **Review** the branch yourself.
-7. **PR.** Run `pear-pr` and confirm that you reviewed the change. It shows you the title and
-   description before it pushes anything.
+7. **PR.** Run `pear-pr` and confirm that you reviewed the change. `pear-pr` writes the text
+   to `pr.md`, shows it, and waits for your yes before it pushes.
 
 Some habits that help:
 
@@ -250,6 +250,26 @@ cyan. Item IDs are bold, field labels are faint, and warnings are bold and yello
 mode, `pear` shows no styles. For an open decision, `pear` puts the label `Proposal` or
 `Reason` on its own line, with the text below it. Other fields stay on one line with their
 label.
+
+The final review gate has the choice to open the pull request. When you choose it, `pear`
+runs `pear-pr` headless to prepare the pull request in `pr.md`. It pushes nothing and opens
+nothing. The next gate shows the title, the complete description, the branches and the state.
+At that gate you can approve, give feedback or quit. A change to the text, the branches or the
+commit makes the approval invalid and asks you again.
+
+Only you approve a pull request. `pear` writes the approval in `pr.md`. If the agent writes
+an approval or a result without your approval, `pear` removes it and tells you. After you
+approve, `pear` starts a second headless `pear-pr` run. That run pushes the branch, opens the
+pull request with the approved text and records the result in `pr.md`. When the pull request
+is open, `pear` shows its URL and the run ends with exit code 0. When the push or the pull
+request fails, `pear` shows the reason and the choice to try again. The approval stays on
+disk, so the next `pear run` tries again.
+
+In `pear status`, a prepared pull request that waits for your approval has the state
+`needs review`. An approved pull request that is not open has the state `approved`. A failed
+pull request has the state `failed`. An open pull request has the state `done`. A task that
+finished before this change and has `status: complete` with `pr_url` in `pr.md` still has the
+state `done`.
 
 Put an optional `pear.yaml` in your project root to choose the harness and the model of each
 phase. A missing key keeps its default:
