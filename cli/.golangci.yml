@@ -10,9 +10,24 @@ linters:
     - dupl
     - unparam
     - nestif
+    - depguard
   settings:
     gocognit:
       min-complexity: 20
+    depguard:
+      rules:
+        core:
+          list-mode: lax
+          files:
+            - "**/internal/app/*.go"
+            - "**/internal/run/*.go"
+          deny:
+            - pkg: github.com/pereira-a/pear-asdlc/cli/internal/ui
+              desc: app and run work without a terminal
+            - pkg: charm.land/bubbletea
+              desc: app and run work without a terminal
+            - pkg: charm.land/lipgloss
+              desc: app and run work without a terminal
   exclusions:
     rules:
       - path: _test\.go
