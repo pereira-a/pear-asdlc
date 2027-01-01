@@ -19,6 +19,10 @@ import (
 func styledLetters(text string) string {
 	var b strings.Builder
 	for _, r := range text {
+		if r == ' ' {
+			b.WriteString("\x1b[33m \x1b[m")
+			continue
+		}
 		b.WriteString("\x1b[1;4;33;4m" + string(r) + "\x1b[m")
 	}
 	return b.String()

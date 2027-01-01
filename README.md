@@ -88,6 +88,7 @@ continue.
 
 | Command | What it does |
 |---------|--------------|
+| `pear` | Opens the list of tasks. It shows which task needs you |
 | `pear run <task-id> <spec>` | Starts or continues a task |
 | `pear status <task-id>` | Shows the state of each phase and what comes next |
 | `pear show <task-id> <phase>` | Shows the result of one phase. `--full` shows all of it |

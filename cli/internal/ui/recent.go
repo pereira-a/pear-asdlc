@@ -65,7 +65,7 @@ func (r *recent) rows(width, limit int, p *Printer) []string {
 func activityRows(a activity.Activity, width, contentWidth int, p *Printer) []string {
 	switch a.Kind {
 	case activity.KindMessage:
-		return markerRows(clean(a.Text), p.agentBase(), p.agentBase(), contentWidth)
+		return markerRows(Clean(a.Text), p.agentBase(), p.agentBase(), contentWidth)
 	case activity.KindTool:
 		parts := strings.Fields(a.Tool + " " + a.Target)
 		text := strings.Join(parts, " ")
@@ -77,20 +77,20 @@ func activityRows(a activity.Activity, width, contentWidth int, p *Printer) []st
 			limit = 200
 		}
 		if a.Failed {
-			text = p.styled(p.styles.red, failureMarker) + "failed: " + clean(text)
+			text = p.styled(p.styles.red, failureMarker) + "failed: " + Clean(text)
 			return []string{p.agentBase() + ansi.Truncate(text, limit, "")}
 		}
-		text = ansi.Truncate(clean(text), limit, "")
+		text = ansi.Truncate(Clean(text), limit, "")
 		return []string{p.agentBase() + text}
 	case activity.KindRetry:
 		text := fmt.Sprintf("retry %d of %d in %s", a.Attempt, a.MaxAttempts, a.Delay)
 		if a.Text != "" {
 			text += ": " + a.Text
 		}
-		return markerRows(clean(text), p.styled(p.styles.cyan, statusMarker), statusContMarker, contentWidth)
+		return markerRows(Clean(text), p.styled(p.styles.cyan, statusMarker), statusContMarker, contentWidth)
 	case activity.KindCompaction:
 		text := "compacts the context: " + a.Text
-		return markerRows(clean(text), p.styled(p.styles.cyan, statusMarker), statusContMarker, contentWidth)
+		return markerRows(Clean(text), p.styled(p.styles.cyan, statusMarker), statusContMarker, contentWidth)
 	default:
 		return nil
 	}

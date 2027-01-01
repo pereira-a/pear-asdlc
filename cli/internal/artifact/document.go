@@ -27,6 +27,15 @@ type TextSection struct {
 	Text    string
 }
 
+// Title returns the value of the task_title field, or an empty text when the
+// field or the file does not exist.
+func (d *Document) Title() string {
+	if !d.exists || d.fields == nil || d.fields.fm == nil {
+		return ""
+	}
+	return d.fields.fm.Value("task_title")
+}
+
 // Exists reports whether the file of the document exists.
 func (d *Document) Exists() bool {
 	return d.exists
@@ -69,13 +78,13 @@ func ReadDocuments(dir string) (Documents, error) {
 			continue
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("read %s: %w", path, err))
+			errs = append(errs, &FileError{File: file, Err: fmt.Errorf("read %s: %w", path, err)})
 			docs[phase] = doc
 			continue
 		}
 		f, err := newFields(file, taskID, string(phase), data)
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, &FileError{File: file, Err: err})
 			docs[phase] = doc
 			continue
 		}

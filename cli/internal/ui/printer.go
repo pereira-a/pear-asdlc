@@ -84,12 +84,16 @@ func (p *Printer) Err() error {
 	return p.err
 }
 
+// IsTerminal reports whether stream is a terminal.
+func IsTerminal(stream any) bool {
+	file, ok := stream.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
+}
+
 // New returns a printer in terminal mode only when out and errOut are both terminals.
 func New(out, errOut io.Writer) *Printer {
-	outFile, outOK := out.(*os.File)
-	errFile, errOK := errOut.(*os.File)
-	if outOK && errOK &&
-		term.IsTerminal(int(outFile.Fd())) && term.IsTerminal(int(errFile.Fd())) {
+	if IsTerminal(out) && IsTerminal(errOut) {
+		errFile := errOut.(*os.File)
 		return NewTerminal(out, errOut, func() (int, int, error) {
 			return term.GetSize(int(errFile.Fd()))
 		})
@@ -125,17 +129,6 @@ func (p *Printer) styled(style lipgloss.Style, text string) string {
 	return style.Render(text)
 }
 
-// styledTitle renders the needs-title style. Lip Gloss leaves bold off spaces
-// when it styles underlined text, so the spaces take the same style as the text.
-func (p *Printer) styledTitle(text string) string {
-	if !p.terminal {
-		return text
-	}
-	const space = "\x00"
-	rendered := p.styles.needsTitle.Render(strings.ReplaceAll(text, " ", space))
-	return strings.ReplaceAll(rendered, space, " ")
-}
-
 // splitLines returns the lines of text and drops the empty line after a final LF.
 func splitLines(text string) []string {
 	lines := strings.Split(text, "\n")
@@ -147,7 +140,7 @@ func splitLines(text string) []string {
 
 // writeLines writes the lines of text to w with marker before each line.
 func (p *Printer) writeLines(w io.Writer, marker, text string) {
-	text = clean(text)
+	text = Clean(text)
 	if text == "" {
 		return
 	}
@@ -165,7 +158,7 @@ func (p *Printer) Info(lines ...string) {
 
 // Agent writes agent text to stdout with the agent marker.
 func (p *Printer) Agent(text string) {
-	text = clean(text)
+	text = Clean(text)
 	if text == "" {
 		return
 	}

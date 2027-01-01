@@ -8,9 +8,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// clean removes escape sequences and control characters, keeps LF and
+// Clean removes escape sequences and control characters, keeps LF and
 // changes CRLF to LF and a tab to 4 spaces.
-func clean(s string) string {
+func Clean(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\t", "    ")
 	return strings.Map(func(r rune) rune {

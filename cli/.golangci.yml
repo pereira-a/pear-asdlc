@@ -28,6 +28,10 @@ linters:
               desc: app and run work without a terminal
             - pkg: charm.land/lipgloss
               desc: app and run work without a terminal
+            - pkg: github.com/pereira-a/pear-asdlc/cli/internal/tui
+              desc: app and run work without a terminal
+            - pkg: charm.land/bubbles
+              desc: app and run work without a terminal
   exclusions:
     rules:
       - path: _test\.go

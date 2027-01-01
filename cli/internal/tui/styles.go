@@ -1,0 +1,87 @@
+package tui
+
+import "charm.land/lipgloss/v2"
+
+// styles holds the Lip Gloss styles of the TUI. Without color, no style has a
+// color; bold and faint stay and the cursor row is inverted.
+type styles struct {
+	color bool
+
+	pear            lipgloss.Style
+	badge           lipgloss.Style
+	headingNeedsYou lipgloss.Style
+	headingFailed   lipgloss.Style
+	headingReady    lipgloss.Style
+	headingDone     lipgloss.Style
+	count           lipgloss.Style
+	time            lipgloss.Style
+	id              lipgloss.Style
+	cursor          lipgloss.Style
+	cursorRow       lipgloss.Style
+	needRed         lipgloss.Style
+	needYellow      lipgloss.Style
+	needFaint       lipgloss.Style
+	symYellow       lipgloss.Style
+	symRed          lipgloss.Style
+	symFaint        lipgloss.Style
+	errorStyle      lipgloss.Style
+	filterText      lipgloss.Style
+	filterPrompt    lipgloss.Style
+	filterCursor    lipgloss.Style
+}
+
+// newStyles returns the TUI styles with or without color.
+func newStyles(color bool) styles {
+	s := styles{
+		color:           color,
+		pear:            lipgloss.NewStyle().Bold(true),
+		headingNeedsYou: lipgloss.NewStyle().Bold(true),
+		headingFailed:   lipgloss.NewStyle().Bold(true),
+		headingReady:    lipgloss.NewStyle().Bold(true),
+		headingDone:     lipgloss.NewStyle().Bold(true).Faint(true),
+		count:           lipgloss.NewStyle().Faint(true),
+		time:            lipgloss.NewStyle().Faint(true),
+		id:              lipgloss.NewStyle().Bold(true),
+		needFaint:       lipgloss.NewStyle().Faint(true),
+		symFaint:        lipgloss.NewStyle().Faint(true),
+	}
+	if color {
+		s.pear = s.pear.Foreground(lipgloss.Black).Background(lipgloss.Yellow)
+		s.badge = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+		s.headingNeedsYou = s.headingNeedsYou.Foreground(lipgloss.Yellow)
+		s.headingFailed = s.headingFailed.Foreground(lipgloss.Red)
+		s.cursor = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+		s.cursorRow = lipgloss.NewStyle().Background(lipgloss.BrightBlack)
+		s.needRed = lipgloss.NewStyle().Foreground(lipgloss.Red)
+		s.needYellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+		s.symYellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+		s.symRed = lipgloss.NewStyle().Foreground(lipgloss.Red)
+		s.errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Red)
+	} else {
+		s.cursorRow = lipgloss.NewStyle().Reverse(true)
+	}
+	s.filterCursor = lipgloss.NewStyle().Reverse(true)
+	return s
+}
+
+// selected adds the cursor row style to a base style.
+func (s styles) selected(base lipgloss.Style, selected bool) lipgloss.Style {
+	if !selected {
+		return base
+	}
+	return base.Inherit(s.cursorRow)
+}
+
+// heading returns the style of a group heading.
+func (s styles) heading(group string) lipgloss.Style {
+	switch group {
+	case "Needs you":
+		return s.headingNeedsYou
+	case "Failed":
+		return s.headingFailed
+	case "Done":
+		return s.headingDone
+	default:
+		return s.headingReady
+	}
+}

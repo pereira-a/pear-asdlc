@@ -1,6 +1,7 @@
 package artifact_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,7 @@ func TestLoadReadsSkillTemplates(t *testing.T) {
 	require.NotNil(t, task.Verify)
 	require.NotNil(t, task.PR)
 	assert.Equal(t, artifact.ReviewPending, task.Plan.Review)
+	assert.Equal(t, "Add a retry to the order consumer", task.Documents[artifact.PhaseIngest].Title())
 	assert.Equal(t, "feature/PROJ-123", task.Implement.Branch)
 	assert.Equal(t, artifact.VerdictGo, task.Verify.Verdict)
 	assert.Equal(t, "f7a8b9c", task.Verify.VerifiedCommit)
@@ -449,6 +451,48 @@ func TestLoadNamesFileAndProblem(t *testing.T) {
 			}
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}
+
+func TestLoadErrorNamesTheFile(t *testing.T) {
+	cases := []struct {
+		name  string
+		file  string
+		edits []textEdit
+	}{
+		{
+			name:  "broken frontmatter",
+			file:  "ingest.md",
+			edits: []textEdit{{file: "ingest.md", old: "---\n", new: ""}},
+		},
+		{
+			name:  "wrong field",
+			file:  "ingest.md",
+			edits: []textEdit{{file: "ingest.md", old: "gate: pass                   # pass | block", new: "gate: maybe"}},
+		},
+		{
+			name: "wrong version",
+			file: "research.md",
+			edits: []textEdit{
+				{file: "ingest.md", old: "version: 1", new: "version: 2"},
+				{file: "research.md", old: "based_on_ingest_version: 1", new: "based_on_ingest_version: 3"},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := copyFixture(t)
+			applyEdits(t, dir, tc.edits)
+
+			_, err := artifact.Load(dir)
+
+			require.Error(t, err)
+			fileErr, ok := errors.AsType[*artifact.FileError](err)
+			require.True(t, ok)
+			assert.Equal(t, tc.file, fileErr.File)
+			assert.NotEmpty(t, fileErr.Error())
 		})
 	}
 }

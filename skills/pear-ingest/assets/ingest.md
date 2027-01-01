@@ -1,5 +1,6 @@
 ---
 task_id: PROJ-123
+task_title: "Add a retry to the order consumer"
 phase: ingest
 version: 1
 source: jira:PROJ-123        # or file:path/to/task.md

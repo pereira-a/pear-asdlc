@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
-	"golang.org/x/term"
 )
 
 var (
@@ -168,8 +166,7 @@ func (p *Printer) ReadText(in *bufio.Reader, source io.Reader) (string, error) {
 // readTerminalText reads one text in the terminal input area.
 // It reports whether the terminal input was used.
 func (p *Printer) readTerminalText(source io.Reader) (string, bool, error) {
-	file, ok := source.(*os.File)
-	if !ok || !term.IsTerminal(int(file.Fd())) {
+	if !IsTerminal(source) {
 		return "", false, nil
 	}
 	text, err := runInput(newInputModel(p), source)

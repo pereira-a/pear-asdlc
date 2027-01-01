@@ -1,0 +1,24 @@
+ pear   pear-asdlc                                                 ◆ 5 need you
+────────────────────────────────────────────────────────────────────────────────
+    ╭─ Keys ───────────────────────────────────────────────────────────────╮
+ Nee│                                                                      │
+›  M│  ↑ ↓  or  j k       move                                             │4m
+   s│  pgup pgdn          move one page                                    │5m
+   M│  enter, →           expand                                           │8m
+   p│  ←                  collapse                                         │1h
+   g│  esc                back, always                                     │2h
+    │  /                  filter                                           │
+ Fai│  q                  quit from the task list                          │
+   b│  ctrl+c             quit from everywhere                             │3h
+    │                                                                      │
+ Rea╰─ esc close ──────────────────────────────────────────────────────────╯
+   pear-list         List all tasks with thei… plan is next                 1d
+
+ ▸ Done  6
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move   / filter   ? keys   q quit

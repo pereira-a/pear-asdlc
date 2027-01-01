@@ -22,7 +22,7 @@ func TestClean(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, clean(tc.in))
+			assert.Equal(t, tc.want, Clean(tc.in))
 		})
 	}
 }
