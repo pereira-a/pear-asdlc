@@ -47,6 +47,11 @@ func (a *App) Apply(ctx context.Context, gate *run.Gate, choice pipeline.Choice)
 	}
 }
 
+// State reads the state of the task and the status of its spec.
+func (a *App) State(ctx context.Context) (artifact.Task, pipeline.Status, string, error) {
+	return run.ReadSourceState(ctx, a.runner.Root, a.runner.Dir)
+}
+
 // PrepareFeedback checks the phase name, its artifact file and the skills, then reads the state.
 func (a *App) PrepareFeedback(ctx context.Context, phase artifact.Phase) (artifact.Task, error) {
 	switch phase {

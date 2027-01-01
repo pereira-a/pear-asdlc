@@ -3,7 +3,9 @@ package command
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/editor"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
@@ -25,10 +27,15 @@ func newShow() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			a := app.New(&run.Runner{Root: root, Dir: dir})
 			if openArtifact {
-				return run.OpenArtifact(cmd.Context(), dir, phase)
+				path, err := a.ArtifactPath(phase)
+				if err != nil {
+					return err
+				}
+				return editor.Open(cmd.Context(), path)
 			}
-			view, err := run.Show(cmd.Context(), root, dir, phase, full)
+			view, err := a.Show(cmd.Context(), phase, full)
 			if err != nil {
 				return err
 			}

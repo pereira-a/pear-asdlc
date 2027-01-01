@@ -37,7 +37,7 @@ func newFeedback() *cobra.Command {
 			if _, err := fmt.Fprintln(cmd.OutOrStdout()); err != nil {
 				return err
 			}
-			return printStatus(cmd, root, dir)
+			return printStatus(cmd, conversation.app)
 		},
 	}
 	cmd.Flags().StringVar(&text, "text", "", "feedback text; without it, pear asks for the text")

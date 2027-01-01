@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 )
@@ -21,14 +22,14 @@ func newStatus() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printStatus(cmd, root, dir)
+			return printStatus(cmd, app.New(&run.Runner{Root: root, Dir: dir}))
 		},
 	}
 }
 
-// printStatus prints the status of the task in dir to stdout.
-func printStatus(cmd *cobra.Command, root, dir string) error {
-	task, status, notCompared, err := run.ReadSourceState(cmd.Context(), root, dir)
+// printStatus prints the status of the task of a to stdout.
+func printStatus(cmd *cobra.Command, a *app.App) error {
+	task, status, notCompared, err := a.State(cmd.Context())
 	if err != nil {
 		return err
 	}
