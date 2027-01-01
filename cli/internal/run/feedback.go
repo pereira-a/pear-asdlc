@@ -112,10 +112,10 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 		return err
 	}
 	if last.ID == "" {
-		r.UI.Info(fmt.Sprintf("pear has no pi session of %s for this task. Your feedback goes to a new session.", phase))
+		r.Progress.Notice(fmt.Sprintf("pear has no pi session of %s for this task. Your feedback goes to a new session.", phase))
 	}
 	result := r.deliverFeedbackSession(ctx, task, phase, text, last)
-	if result.err != nil && result.display == nil {
+	if result.err != nil && !result.started {
 		return result.err
 	}
 	rejected, failErr := r.checkFeedbackResult(ctx, planBefore, result.err)
@@ -126,7 +126,7 @@ func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase 
 // not exist, it runs once more with a new session.
 func (r *Runner) deliverFeedbackSession(ctx context.Context, task artifact.Task, phase artifact.Phase, text string, last pi.SavedSession) sessionResult {
 	runOnce := func(sessionID string, saved pi.SavedSession) sessionResult {
-		if err := r.UI.Err(); err != nil {
+		if err := r.Progress.Err(); err != nil {
 			return sessionResult{err: err}
 		}
 		in, err := r.feedbackInput(ctx, task, phase, text, saved)
@@ -136,11 +136,11 @@ func (r *Runner) deliverFeedbackSession(ctx context.Context, task artifact.Task,
 		return r.runSession(ctx, phase, sessionID, prompt(in), "feedback", string(phase), "")
 	}
 	result := runOnce(last.ID, last)
-	if result.err != nil && result.display == nil {
+	if result.err != nil && !result.started {
 		return result
 	}
 	if errors.Is(result.err, pi.ErrSessionNotFound) {
-		r.UI.Info(fmt.Sprintf("The pi session of %s does not exist any more. Your feedback goes to a new session.", phase))
+		r.Progress.Notice(fmt.Sprintf("The pi session of %s does not exist any more. Your feedback goes to a new session.", phase))
 		return runOnce("", pi.SavedSession{})
 	}
 	return result
@@ -168,19 +168,15 @@ func (r *Runner) checkFeedbackResult(ctx context.Context, planBefore []byte, ses
 // PhaseError when it failed.
 func (r *Runner) reportFeedbackResult(phase artifact.Phase, result sessionResult, rejected bool, failErr error) error {
 	if failErr != nil {
-		phaseErr := &PhaseError{
-			Phase: phase, Cause: failErr, LogPath: result.logPath,
-			LastMessage: result.text, display: result.display,
-		}
+		err := r.failPhase(phase, result, failErr)
 		if rejected {
-			r.printPhaseError(phaseErr)
-			r.UI.Info(approvalMessage)
+			r.Progress.Notice(approvalMessage)
 		}
-		return phaseErr
+		return err
 	}
-	result.display.Done(result.text)
+	r.Progress.PhaseFinished(phase, result.text)
 	if rejected {
-		r.UI.Info(approvalMessage)
+		r.Progress.Notice(approvalMessage)
 	}
 	return nil
 }

@@ -44,8 +44,8 @@ func (r *Runner) approvePR(task artifact.Task) error {
 	}
 	err := artifact.ApprovePR(r.Dir, task.PR.Digest)
 	if errors.Is(err, artifact.ErrPRChanged) {
-		r.UI.Info("pr.md changed. Review it again.")
-		return r.UI.Err()
+		r.Progress.Notice("pr.md changed. Review it again.")
+		return r.Progress.Err()
 	}
 	return err
 }
@@ -89,11 +89,9 @@ func openPRNext(status pipeline.Status) bool {
 func (r *Runner) openPRFailed(ctx context.Context, err error) error {
 	_, after, stateErr := ReadState(ctx, r.Root, r.Dir, r.Spec)
 	if stateErr != nil {
-		r.showPhaseError(err)
 		return stateErr
 	}
 	if after.Next.Kind == pipeline.ActionAsk && after.Next.Gate == pipeline.GateOpenFailed {
-		r.showPhaseError(err)
 		return nil
 	}
 	return err
@@ -115,6 +113,6 @@ func (r *Runner) reportPROpen(ctx context.Context, current artifact.Task) error 
 	if url == "" && current.PR != nil {
 		url = current.PR.URL
 	}
-	r.UI.Info(fmt.Sprintf("The pull request is open: %s", url))
-	return r.UI.Err()
+	r.Progress.Notice(fmt.Sprintf("The pull request is open: %s", url))
+	return r.Progress.Err()
 }

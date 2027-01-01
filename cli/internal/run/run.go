@@ -35,9 +35,6 @@ type PhaseError struct {
 	Cause       error
 	LogPath     string
 	LastMessage string
-
-	display *ui.Phase
-	printed bool
 }
 
 func (e *PhaseError) Error() string {
@@ -51,27 +48,20 @@ func (e *PhaseError) Error() string {
 
 func (e *PhaseError) Unwrap() error { return e.Cause }
 
-// printPhaseError prints a PhaseError once.
-func (r *Runner) printPhaseError(e *PhaseError) {
-	if e.printed {
-		return
-	}
-	e.printed = true
-	if e.display != nil {
-		e.display.Fail(e.Cause.Error(), existingLogPath(e.LogPath), e.LastMessage)
-		return
-	}
-	r.UI.Failure(e.Cause.Error())
+// showPhaseError reports whether err is a PhaseError.
+func (r *Runner) showPhaseError(err error) bool {
+	_, ok := errors.AsType[*PhaseError](err)
+	return ok
 }
 
-// showPhaseError prints a PhaseError in err and reports whether err is one.
-func (r *Runner) showPhaseError(err error) bool {
-	e, ok := errors.AsType[*PhaseError](err)
-	if !ok {
-		return false
+// failPhase reports the failure of a phase and returns it.
+func (r *Runner) failPhase(phase artifact.Phase, result sessionResult, cause error) error {
+	err := &PhaseError{
+		Phase: phase, Cause: cause,
+		LogPath: existingLogPath(result.logPath), LastMessage: result.text,
 	}
-	r.printPhaseError(e)
-	return true
+	r.Progress.PhaseFailed(err)
+	return err
 }
 
 // Runner runs the phases of one task and stops at each gate.
@@ -83,6 +73,7 @@ type Runner struct {
 	Config     config.Config
 	In         io.Reader
 	UI         *ui.Printer
+	Progress   Progress
 	SkipVerify bool // skip the next run of verify
 }
 
@@ -182,7 +173,7 @@ func (r *Runner) showSpecChange(task artifact.Task, status pipeline.Status) {
 			names = append(names, string(phase.Phase))
 		}
 	}
-	r.UI.Info(
+	r.Progress.Notice(
 		"The task spec changed. Ingest is out of date.",
 		"Phases with results: "+strings.Join(names, ", "),
 	)
@@ -209,7 +200,7 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	note := ""
 	if action.Retry {
 		note = "retry after NO_GO"
-		r.UI.View(gateview.Retry(task.Documents))
+		r.Progress.Retry(gateview.Retry(task.Documents))
 	}
 	in, err := r.promptInput(ctx, task, action)
 	if err != nil {
@@ -222,7 +213,7 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 type sessionResult struct {
 	text    string
 	logPath string
-	display *ui.Phase
+	started bool
 	err     error
 }
 
@@ -233,29 +224,29 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 		return sessionResult{err: err}
 	}
 	logPath := r.logPath(logPrefix)
-	ph := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
+	r.Progress.PhaseStarted(phase, r.Config.Model(phase), note)
 	text, runErr := pi.Run(ctx, pi.Session{
 		Dir:       r.Root,
 		Model:     r.Config.Model(phase),
 		SessionID: sessionID,
 		Prompt:    promptText,
 		LogPath:   logPath,
-		Activity:  ph.Activity,
+		Activity:  r.Progress.Activity,
 	})
-	ph.Stop()
+	r.Progress.SessionEnded()
 	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
 	if rejectErr != nil {
-		return sessionResult{text: text, logPath: logPath, display: ph, err: rejectErr}
+		return sessionResult{text: text, logPath: logPath, started: true, err: rejectErr}
 	}
 	if rejected {
-		r.UI.Info(prApprovalRejectedMessage)
+		r.Progress.Notice(prApprovalRejectedMessage)
 	}
-	return sessionResult{text: text, logPath: logPath, display: ph, err: runErr}
+	return sessionResult{text: text, logPath: logPath, started: true, err: runErr}
 }
 
 // runHeadless runs one phase in a new headless pi session and checks its result.
 func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note, approved string) error {
-	if err := r.UI.Err(); err != nil {
+	if err := r.Progress.Err(); err != nil {
 		return err
 	}
 	before, err := readArtifact(r.Dir, phase)
@@ -267,22 +258,16 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 		logName = "open-pr"
 	}
 	result := r.runSession(ctx, phase, "", promptText, note, logName, approved)
-	if result.err != nil && result.display == nil {
+	if result.err != nil && !result.started {
 		return result.err
 	}
 	if result.err != nil {
-		return &PhaseError{
-			Phase: phase, Cause: result.err, LogPath: result.logPath,
-			LastMessage: result.text, display: result.display,
-		}
+		return r.failPhase(phase, result, result.err)
 	}
 	if err := r.checkResult(ctx, phase, before, approved); err != nil {
-		return &PhaseError{
-			Phase: phase, Cause: err, LogPath: result.logPath,
-			LastMessage: result.text, display: result.display,
-		}
+		return r.failPhase(phase, result, err)
 	}
-	result.display.Done(result.text)
+	r.Progress.PhaseFinished(phase, result.text)
 	return nil
 }
 
