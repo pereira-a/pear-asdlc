@@ -136,7 +136,7 @@ func splitLines(text string) []string {
 
 // writeLines writes the lines of text to w with marker before each line.
 func (p *Printer) writeLines(w io.Writer, marker, text string) {
-	text = clean(text)
+	text = Clean(text)
 	if text == "" {
 		return
 	}
@@ -154,7 +154,7 @@ func (p *Printer) Info(lines ...string) {
 
 // Agent writes agent text to stdout with the agent marker.
 func (p *Printer) Agent(text string) {
-	text = clean(text)
+	text = Clean(text)
 	if text == "" {
 		return
 	}

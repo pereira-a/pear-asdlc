@@ -22,8 +22,8 @@ func (p *Printer) View(v gateview.View) {
 	}
 
 	var lines []string
-	if clean(v.Title) != "" {
-		lines = append(lines, "  "+p.styled(p.styles.bold, clean(v.Title)))
+	if Clean(v.Title) != "" {
+		lines = append(lines, "  "+p.styled(p.styles.bold, Clean(v.Title)))
 	}
 	for i, line := range hanging("", "", v.Summary, contentWidth) {
 		if line == "" {
@@ -69,7 +69,7 @@ func (p *Printer) View(v gateview.View) {
 // renderGroup returns the lines of one group.
 func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) []string {
 	var lines []string
-	title := clean(g.Title)
+	title := Clean(g.Title)
 	if inNeeds {
 		lines = append(lines, p.styled(p.styles.yellow, needsMarker)+p.styled(p.styles.needsTitle, title))
 	} else {
@@ -77,11 +77,11 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 	}
 	if g.Problem != "" {
 		const sentence = "pear cannot read this section."
-		problem := p.styled(p.styles.warning, sentence) + " " + clean(g.Problem)
+		problem := p.styled(p.styles.warning, sentence) + " " + Clean(g.Problem)
 		lines = append(lines, prefixLines("  ", "  ", wrapWords(problem, contentWidth))...)
 		if g.Raw != "" {
 			lines = append(lines, "  The original text:")
-			for _, rawLine := range splitLines(clean(g.Raw)) {
+			for _, rawLine := range splitLines(Clean(g.Raw)) {
 				wrapped := wrapLines(rawLine, contentWidth)
 				for _, line := range splitLines(wrapped) {
 					lines = append(lines, p.agentBase()+line)
@@ -153,7 +153,7 @@ func proseListItem(block markdown.Block, base string, contentWidth int) []string
 // proseCode returns the lines of a code block.
 func proseCode(text, base string) []string {
 	var lines []string
-	for _, codeLine := range splitLines(clean(text)) {
+	for _, codeLine := range splitLines(Clean(text)) {
 		lines = append(lines, base+"  "+codeLine)
 	}
 	return lines
@@ -201,7 +201,7 @@ type entryLayout struct {
 func (p *Printer) renderEntries(entries []gateview.Entry, layout entryLayout, inNeeds bool, contentWidth int) []string {
 	idWidth := 0
 	for _, entry := range entries {
-		idWidth = max(idWidth, ansi.StringWidth(clean(entry.ID)))
+		idWidth = max(idWidth, ansi.StringWidth(Clean(entry.ID)))
 	}
 	var lines []string
 	for i, entry := range entries {
@@ -218,7 +218,7 @@ func entryValue(text string, agent bool) string {
 	if agent {
 		text = markdown.Plain(text)
 	}
-	return strings.TrimSpace(clean(text))
+	return strings.TrimSpace(Clean(text))
 }
 
 // entryID returns the padded and styled ID part of an entry.
@@ -226,7 +226,7 @@ func (p *Printer) entryID(id string, idWidth int) string {
 	if idWidth == 0 {
 		return ""
 	}
-	idText := clean(id)
+	idText := Clean(id)
 	pad := max(idWidth-ansi.StringWidth(idText), 0)
 	styledID := idText
 	if idText != "" {
@@ -286,7 +286,7 @@ func (p *Printer) longFieldLines(fields []gateview.Field, base, idPart string, l
 		if value == "" {
 			continue
 		}
-		label := clean(field.Label)
+		label := Clean(field.Label)
 		styledLabel := label
 		if label != "" {
 			styledLabel = p.styled(p.styles.label, label)
@@ -310,7 +310,7 @@ func (p *Printer) longFieldLines(fields []gateview.Field, base, idPart string, l
 func (p *Printer) inlineFieldLines(fields []gateview.Field, base, idPart string, layout entryLayout, firstFieldOnID bool, contentWidth int) []string {
 	labelWidth := 0
 	for _, field := range fields {
-		labelWidth = max(labelWidth, ansi.StringWidth(clean(field.Label)))
+		labelWidth = max(labelWidth, ansi.StringWidth(Clean(field.Label)))
 	}
 	var lines []string
 	for i, field := range fields {
@@ -322,7 +322,7 @@ func (p *Printer) inlineFieldLines(fields []gateview.Field, base, idPart string,
 		if firstFieldOnID && i == 0 {
 			prefixBeforeLabel = idPart
 		}
-		label := clean(field.Label)
+		label := Clean(field.Label)
 		pad := max(labelWidth-ansi.StringWidth(label), 0)
 		styledLabel := label
 		if label != "" {
@@ -353,7 +353,7 @@ func (p *Printer) agentMark() string {
 // hanging returns the lines of text with first before the first line and rest
 // before the other lines. Width 0 means no wrap.
 func hanging(first, rest, text string, width int) []string {
-	text = clean(text)
+	text = Clean(text)
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}

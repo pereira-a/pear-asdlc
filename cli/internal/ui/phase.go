@@ -33,9 +33,9 @@ type Phase struct {
 
 // StartPhase starts the display of one phase.
 func (p *Printer) StartPhase(name, model, note string) *Phase {
-	name = clean(name)
-	model = clean(model)
-	note = clean(note)
+	name = Clean(name)
+	model = Clean(model)
+	note = Clean(note)
 	ph := &Phase{
 		p:     p,
 		name:  name,
@@ -77,9 +77,9 @@ func (ph *Phase) loop() {
 
 // Activity adds one activity to the live area or to the lines kept for a failure.
 func (ph *Phase) Activity(a activity.Activity) {
-	a.Text = clean(a.Text)
-	a.Tool = clean(a.Tool)
-	a.Target = clean(a.Target)
+	a.Text = Clean(a.Text)
+	a.Tool = Clean(a.Tool)
+	a.Target = Clean(a.Target)
 	ph.mu.Lock()
 	defer ph.mu.Unlock()
 	if ph.stopped {
@@ -196,8 +196,8 @@ func (ph *Phase) Done(message string) {
 // Fail erases the live area, prints the failure to stderr and the message to stdout.
 func (ph *Phase) Fail(reason, logPath, message string) {
 	ph.Stop()
-	reason = clean(reason)
-	logPath = clean(logPath)
+	reason = Clean(reason)
+	logPath = Clean(logPath)
 	ph.mu.Lock()
 	elapsed := ph.elapsed
 	ph.mu.Unlock()
