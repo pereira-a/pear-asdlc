@@ -92,6 +92,7 @@ func TestLoadReadsSkillTemplates(t *testing.T) {
 	require.NotNil(t, task.Verify)
 	require.NotNil(t, task.PR)
 	assert.Equal(t, artifact.ReviewPending, task.Plan.Review)
+	assert.Equal(t, "Add a retry to the order consumer", task.Documents[artifact.PhaseIngest].Title())
 	assert.Equal(t, "feature/PROJ-123", task.Implement.Branch)
 	assert.Equal(t, artifact.VerdictGo, task.Verify.Verdict)
 	assert.Equal(t, "f7a8b9c", task.Verify.VerifiedCommit)

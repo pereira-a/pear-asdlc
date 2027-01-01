@@ -85,6 +85,14 @@ stop, write nothing, and report:
 
 4. **Fill the template.** Fill every section of `assets/ingest.md`.
    Use "none" or "not stated" instead of leaving a section empty.
+   - `task_title`: the title of the task, in double quotes. Put a backslash
+     before each double quote and each backslash in it. Remove the task ID
+     from its start. Use the first one that exists:
+     - tracker: the title of the issue
+     - spec: the field `title` in its frontmatter
+     - spec: its first heading
+     - a title of 8 words or fewer in your own words
+     On a re-run, change it only when the title in the task changed.
    - Summary: 2-3 sentences in your own words. If you cannot write it,
      add a blocking question.
    - Acceptance criteria: verbatim. Do not rephrase, merge or split.
@@ -110,6 +118,7 @@ stop, write nothing, and report:
 7. **Self-check.** Fix and re-check if any item fails:
    - [ ] Folder name matches the task ID from step 1
    - [ ] `source` is filled in
+   - [ ] `task_title` is filled in, in double quotes and without the task ID
    - [ ] Every AC is verbatim and has an ID and a status
    - [ ] The `active` ACs are exactly the ACs in the task
    - [ ] No empty sections
