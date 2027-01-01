@@ -129,3 +129,29 @@ func TestCreateTaskDir(t *testing.T) {
 		})
 	}
 }
+
+func TestTaskDirs(t *testing.T) {
+	t.Run("valid folders", func(t *testing.T) {
+		root := t.TempDir()
+		work := filepath.Join(root, ".agents", "work")
+		require.NoError(t, os.MkdirAll(filepath.Join(work, "task-b"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(work, "task-a"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(work, "bad name"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(work, "a-file"), []byte("x"), 0o644))
+
+		got, err := artifact.TaskDirs(root)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			filepath.Join(work, "task-a"),
+			filepath.Join(work, "task-b"),
+		}, got)
+	})
+
+	t.Run("no .agents/work", func(t *testing.T) {
+		got, err := artifact.TaskDirs(t.TempDir())
+
+		require.NoError(t, err)
+		assert.Nil(t, got)
+	})
+}

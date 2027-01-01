@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/proc"
@@ -42,6 +43,43 @@ func Commits(ctx context.Context, dir, from, branch string) ([]Commit, error) {
 		commits = append(commits, Commit{Hash: hash, Subject: subject})
 	}
 	return commits, nil
+}
+
+// Branches returns the full commit hash of each local branch in the repo at dir.
+func Branches(ctx context.Context, dir string) (map[string]string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "for-each-ref",
+		"--format=%(refname:lstrip=2)%09%(objectname)", "refs/heads")
+	stdout, err := cmd.Output()
+	if err != nil {
+		return nil, gitError("git for-each-ref", err)
+	}
+	branches := map[string]string{}
+	for line := range strings.SplitSeq(string(stdout), "\n") {
+		if line == "" {
+			continue
+		}
+		name, hash, ok := strings.Cut(line, "\t")
+		if !ok {
+			return nil, fmt.Errorf("git for-each-ref: unexpected line %q", line)
+		}
+		branches[name] = hash
+	}
+	return branches, nil
+}
+
+// CommonDir returns the common git folder of the repository at dir. A relative
+// result is joined with dir.
+func CommonDir(ctx context.Context, dir string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--git-common-dir")
+	stdout, err := cmd.Output()
+	if err != nil {
+		return "", gitError("git rev-parse --git-common-dir", err)
+	}
+	common := strings.TrimSpace(string(stdout))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(dir, common)
+	}
+	return filepath.Clean(common), nil
 }
 
 // BranchTip returns the full commit hash of a local branch in the repo at dir.

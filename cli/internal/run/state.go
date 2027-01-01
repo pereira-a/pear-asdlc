@@ -38,7 +38,7 @@ func ReadSourceState(ctx context.Context, root, dir string) (artifact.Task, pipe
 	if err != nil {
 		return artifact.Task{}, pipeline.Status{}, "", err
 	}
-	notCompared := compareSource(dir, root, &task)
+	notCompared := CompareSource(dir, root, &task)
 	task, status, err := evaluate(ctx, root, task)
 	if err != nil {
 		return artifact.Task{}, pipeline.Status{}, "", err
@@ -46,22 +46,35 @@ func ReadSourceState(ctx context.Context, root, dir string) (artifact.Task, pipe
 	return task, status, notCompared, nil
 }
 
-// compareSource compares spec.md with the file at the source of ingest.md.
-// It returns the text that says why the spec was not compared.
-func compareSource(dir, root string, task *artifact.Task) string {
-	if task.Ingest == nil {
-		return ""
+// SourceFile returns the path of the task spec named by ingest.md, or the text
+// that says why the source is not a file path.
+func SourceFile(root string, ingest *artifact.Ingest) (path, problem string) {
+	if ingest == nil {
+		return "", ""
 	}
-	source := task.Ingest.Source
+	source := ingest.Source
 	if source == "" {
-		return "ingest.md has no source"
+		return "", "ingest.md has no source"
 	}
 	path, ok := strings.CutPrefix(source, "file:")
 	if !ok || path == "" {
-		return fmt.Sprintf("the source %q is not a file", source)
+		return "", fmt.Sprintf("the source %q is not a file", source)
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(root, path)
+	}
+	return path, ""
+}
+
+// CompareSource compares spec.md with the file at the source of ingest.md.
+// It returns the text that says why the spec was not compared.
+func CompareSource(dir, root string, task *artifact.Task) string {
+	if task.Ingest == nil {
+		return ""
+	}
+	path, problem := SourceFile(root, task.Ingest)
+	if problem != "" {
+		return problem
 	}
 	changed, err := artifact.SpecChanged(dir, path)
 	if err != nil {

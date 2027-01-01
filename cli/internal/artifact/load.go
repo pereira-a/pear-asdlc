@@ -6,6 +6,18 @@ import (
 	"path/filepath"
 )
 
+// FileError is an artifact error with the file it is about.
+type FileError struct {
+	File string
+	Err  error
+}
+
+// Error returns the text of the wrapped error.
+func (e *FileError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the wrapped error.
+func (e *FileError) Unwrap() error { return e.Err }
+
 // Load reads and validates the artifacts in a task folder.
 // It uses the folder name as the task ID and returns an empty Task on a problem.
 func Load(dir string) (Task, error) {
@@ -38,7 +50,7 @@ func parseDocument[T any](doc *Document, parse func(*fields) (*T, []error)) (*T,
 	}
 	value, errs := parse(doc.fields)
 	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+		return nil, &FileError{File: doc.file, Err: errors.Join(errs...)}
 	}
 	return value, nil
 }
@@ -48,7 +60,7 @@ func compareVersions(task *Task) []error {
 	var errs []error
 	check := func(file, field string, value, current int, inputFile string) {
 		if value > current {
-			errs = append(errs, fmt.Errorf("%s: field %q: value %d is newer than version %d of %s", file, field, value, current, inputFile))
+			errs = append(errs, &FileError{File: file, Err: fmt.Errorf("%s: field %q: value %d is newer than version %d of %s", file, field, value, current, inputFile)})
 		}
 	}
 	if task.Research != nil && task.Ingest != nil {
@@ -77,7 +89,7 @@ func compareVersions(task *Task) []error {
 		check("pr.md", "based_on_verify_version", task.PR.BasedOnVerify, task.Verify.Version, "verify.md")
 	}
 	if task.PR != nil && task.PR.HeadCommit != "" && task.Implement != nil && task.PR.Head != task.Implement.Branch {
-		errs = append(errs, fmt.Errorf("%s: field %q: value %q, want %q", "pr.md", "head", task.PR.Head, task.Implement.Branch))
+		errs = append(errs, &FileError{File: "pr.md", Err: fmt.Errorf("%s: field %q: value %q, want %q", "pr.md", "head", task.PR.Head, task.Implement.Branch)})
 	}
 	return errs
 }

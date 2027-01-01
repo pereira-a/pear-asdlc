@@ -114,3 +114,67 @@ func commitFile(t *testing.T, dir, content string) string {
 		"-c", "commit.gpgsign=false", "commit", "-m", content)
 	return runGit(t, dir, "rev-parse", "HEAD")
 }
+
+func TestBranches(t *testing.T) {
+	t.Run("two branches", func(t *testing.T) {
+		dir := initRepo(t)
+		head := runGit(t, dir, "rev-parse", "HEAD")
+		main := runGit(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+		runGit(t, dir, "branch", "other")
+
+		got, err := git.Branches(context.Background(), dir)
+
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{main: head, "other": head}, got)
+	})
+
+	t.Run("no commit", func(t *testing.T) {
+		dir := t.TempDir()
+		runGit(t, dir, "init")
+
+		got, err := git.Branches(context.Background(), dir)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("folder without a repo", func(t *testing.T) {
+		dir := t.TempDir()
+
+		_, err := git.Branches(context.Background(), dir)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a git repository")
+	})
+}
+
+func TestCommonDir(t *testing.T) {
+	t.Run("repository", func(t *testing.T) {
+		dir := initRepo(t)
+
+		got, err := git.CommonDir(context.Background(), dir)
+
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(dir, ".git"), got)
+	})
+
+	t.Run("worktree", func(t *testing.T) {
+		dir := initRepo(t)
+		worktree := filepath.Join(t.TempDir(), "wt")
+		runGit(t, dir, "worktree", "add", "-b", "wtbranch", worktree)
+
+		got, err := git.CommonDir(context.Background(), worktree)
+
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(dir, ".git"), got)
+	})
+
+	t.Run("folder without a repo", func(t *testing.T) {
+		dir := t.TempDir()
+
+		_, err := git.CommonDir(context.Background(), dir)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a git repository")
+	})
+}

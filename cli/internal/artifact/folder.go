@@ -1,10 +1,13 @@
 package artifact
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 )
 
 // FindRoot returns the nearest folder, from start up, that contains .git as a folder or a file.
@@ -48,6 +51,29 @@ func CreateTaskDir(root, taskID string) (string, error) {
 		return "", fmt.Errorf("create task folder %s: %w", dir, err)
 	}
 	return dir, nil
+}
+
+// TaskDirs returns the folders in .agents/work that TaskDir accepts, sorted
+// by path. Without .agents/work it returns nil.
+func TaskDirs(root string) ([]string, error) {
+	work := filepath.Join(root, ".agents", "work")
+	entries, err := os.ReadDir(work)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read task folder %s: %w", work, err)
+	}
+	var dirs []string
+	for _, entry := range entries {
+		dir, err := TaskDir(root, entry.Name())
+		if err != nil {
+			continue
+		}
+		dirs = append(dirs, dir)
+	}
+	slices.Sort(dirs)
+	return dirs, nil
 }
 
 // TaskDir returns the folder of a task under root.

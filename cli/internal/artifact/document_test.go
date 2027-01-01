@@ -135,3 +135,49 @@ func TestDocumentSections(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentTitle(t *testing.T) {
+	cases := []struct {
+		name    string
+		exists  bool
+		content string
+		want    string
+	}{
+		{
+			name:    "task_title with a value",
+			exists:  true,
+			content: "---\ntask_id: task\nphase: ingest\ntask_title: \"Add a retry\"\n---\n\n# Ingest: task Add a retry\n",
+			want:    "Add a retry",
+		},
+		{
+			name:    "empty task_title",
+			exists:  true,
+			content: "---\ntask_id: task\nphase: ingest\ntask_title:\n---\n",
+			want:    "",
+		},
+		{
+			name:    "no task_title field",
+			exists:  true,
+			content: "---\ntask_id: task\nphase: ingest\n---\n\n# Ingest: task Add a retry\n",
+			want:    "",
+		},
+		{
+			name:   "no file",
+			exists: false,
+			want:   "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.exists {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "ingest.md"), []byte(tc.content), 0o644))
+			}
+			docs, err := artifact.ReadDocuments(dir)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, docs[artifact.PhaseIngest].Title())
+		})
+	}
+}
