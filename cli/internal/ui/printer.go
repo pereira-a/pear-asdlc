@@ -84,12 +84,16 @@ func (p *Printer) Err() error {
 	return p.err
 }
 
+// IsTerminal reports whether stream is a terminal.
+func IsTerminal(stream any) bool {
+	file, ok := stream.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
+}
+
 // New returns a printer in terminal mode only when out and errOut are both terminals.
 func New(out, errOut io.Writer) *Printer {
-	outFile, outOK := out.(*os.File)
-	errFile, errOK := errOut.(*os.File)
-	if outOK && errOK &&
-		term.IsTerminal(int(outFile.Fd())) && term.IsTerminal(int(errFile.Fd())) {
+	if IsTerminal(out) && IsTerminal(errOut) {
+		errFile := errOut.(*os.File)
 		return NewTerminal(out, errOut, func() (int, int, error) {
 			return term.GetSize(int(errFile.Fd()))
 		})
