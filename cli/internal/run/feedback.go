@@ -1,50 +1,20 @@
 package run
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
-	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 const approvalMessage = "The agent approved plan.md. pear set the review back to pending, because only you approve a plan."
-
-// readFeedback reads the feedback text of the user.
-func (r *Runner) readFeedback(in *bufio.Reader, phase artifact.Phase) (string, bool, error) {
-	r.UI.Info(fmt.Sprintf("Write your feedback for pear-%s.", phase))
-	if err := r.UI.Err(); err != nil {
-		return "", false, err
-	}
-	text, err := r.UI.ReadText(in, r.In)
-	return r.checkFeedback(text, err)
-}
-
-// checkFeedback checks the result of the input.
-func (r *Runner) checkFeedback(text string, err error) (string, bool, error) {
-	switch {
-	case errors.Is(err, ui.ErrCancelled):
-		return "", false, nil
-	case errors.Is(err, ui.ErrInterrupted):
-		return "", false, errStopped
-	case err != nil:
-		return "", false, err
-	}
-	if strings.TrimSpace(text) == "" {
-		r.UI.Info("The feedback is empty. Nothing was sent.")
-		return "", false, nil
-	}
-	return text, true, nil
-}
 
 // changedFiles returns the names of the task files that changed after since.
 func changedFiles(dir string, since time.Time) ([]string, error) {
@@ -101,8 +71,8 @@ func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase ar
 	return in, nil
 }
 
-// deliverFeedback sends the feedback text to the last session of the phase.
-func (r *Runner) deliverFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) error {
+// SendFeedback sends the feedback text to the last session of the phase.
+func (r *Runner) SendFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) error {
 	planBefore, err := readArtifact(r.Dir, artifact.PhasePlan)
 	if err != nil {
 		return err
@@ -179,85 +149,4 @@ func (r *Runner) reportFeedbackResult(phase artifact.Phase, result sessionResult
 		r.Progress.Notice(approvalMessage)
 	}
 	return nil
-}
-
-// giveFeedback reads feedback text, delivers it and offers to send it again on a failure.
-func (r *Runner) giveFeedback(ctx context.Context, in *bufio.Reader, task artifact.Task, phase artifact.Phase) error {
-	text, sent, err := r.readFeedback(in, phase)
-	if err != nil {
-		return err
-	}
-	if !sent {
-		return nil
-	}
-	for {
-		err := r.deliverFeedback(ctx, task, phase, text)
-		if err == nil {
-			return nil
-		}
-		if !r.showPhaseError(err) {
-			r.UI.Failure(err.Error())
-		}
-	choices:
-		for {
-			r.UI.Info(
-				"1) send the same text again",
-				"2) go back without this text",
-				"q) quit",
-			)
-			if writeErr := r.UI.Err(); writeErr != nil {
-				return joinError(err, writeErr)
-			}
-			line, readErr := readLine(in)
-			if readErr != nil {
-				return errStopped
-			}
-			switch strings.TrimSpace(line) {
-			case "1":
-				break choices
-			case "2":
-				return nil
-			case "q":
-				return errStopped
-			}
-		}
-	}
-}
-
-// Feedback sends feedback to one phase and starts no other phase.
-// When ask is true, it reads the text from the user and ignores text.
-func (r *Runner) Feedback(ctx context.Context, phase artifact.Phase, text string, ask bool) error {
-	return r.report(r.feedback(ctx, phase, text, ask))
-}
-
-// feedback sends feedback to one phase and starts no other phase.
-func (r *Runner) feedback(ctx context.Context, phase artifact.Phase, text string, ask bool) error {
-	switch phase {
-	case artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan, artifact.PhaseImplement, artifact.PhaseVerify:
-	default:
-		return fmt.Errorf("unknown feedback phase %q, want ingest, research, plan, implement or verify", phase)
-	}
-	if err := checkArtifact(filepath.Join(r.Dir, phase.File())); err != nil {
-		return err
-	}
-	if err := r.checkSkills(ctx); err != nil {
-		return err
-	}
-	task, _, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
-	if err != nil {
-		return err
-	}
-	var sent bool
-	if ask {
-		text, sent, err = r.readFeedback(bufio.NewReader(r.In), phase)
-	} else {
-		text, sent, err = r.checkFeedback(text, nil)
-	}
-	if err != nil {
-		return err
-	}
-	if !sent {
-		return errNotSent
-	}
-	return r.deliverFeedback(ctx, task, phase, text)
 }

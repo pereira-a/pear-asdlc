@@ -2,7 +2,6 @@ package run
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -14,8 +13,8 @@ import (
 // prApprovalRejectedMessage says that pear removed an agent approval or result.
 const prApprovalRejectedMessage = "The agent approved or opened the pull request in pr.md. pear removed that, because only you approve a pull request."
 
-// preparePR runs pear-pr to prepare the pull request in pr.md.
-func (r *Runner) preparePR(ctx context.Context, task artifact.Task) error {
+// PreparePR runs pear-pr to prepare the pull request in pr.md.
+func (r *Runner) PreparePR(ctx context.Context, task artifact.Task) error {
 	in := preparePRPrompt(r.TaskID)
 	if err := r.addPRUnverified(ctx, task, &in); err != nil {
 		return err
@@ -37,21 +36,8 @@ func (r *Runner) addPRUnverified(ctx context.Context, task artifact.Task, in *pr
 	return nil
 }
 
-// approvePR records the user approval of the digest that the gate showed.
-func (r *Runner) approvePR(task artifact.Task) error {
-	if task.PR == nil || task.PR.Digest == "" {
-		return errors.New("pr: there is no prepared pull request")
-	}
-	err := artifact.ApprovePR(r.Dir, task.PR.Digest)
-	if errors.Is(err, artifact.ErrPRChanged) {
-		r.Progress.Notice("pr.md changed. Review it again.")
-		return r.Progress.Err()
-	}
-	return err
-}
-
-// openPR pushes the branch and opens the pull request in a headless run.
-func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
+// OpenPR pushes the branch and opens the pull request in a headless run.
+func (r *Runner) OpenPR(ctx context.Context, task artifact.Task) error {
 	current, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 	if err != nil {
 		return err
