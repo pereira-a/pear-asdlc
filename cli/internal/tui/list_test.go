@@ -223,6 +223,56 @@ func TestListFilter(t *testing.T) {
 	assert.Contains(t, ansi.Strip(l.view(80, 19)), `No task matches "xyz". esc clears the filter.`)
 }
 
+func TestListFilterIgnoresDoneKeys(t *testing.T) {
+	tasks := []app.TaskSummary{
+		simpleTask("alpha", "Ready task", app.GroupReady),
+		simpleTask("done-one", "Finished thing", app.GroupDone),
+	}
+	keyCases := []struct {
+		name string
+		msg  tea.KeyPressMsg
+	}{
+		{"enter", keyCode(tea.KeyEnter)},
+		{"right", keyCode(tea.KeyRight)},
+		{"l", keyText('l')},
+		{"left", keyCode(tea.KeyLeft)},
+		{"h", keyText('h')},
+	}
+	for _, initialOpen := range []bool{false, true} {
+		for _, tc := range keyCases {
+			t.Run(fmt.Sprintf("%s open=%v", tc.name, initialOpen), func(t *testing.T) {
+				l := newTestList(t, 80, tasks)
+				l.doneOpen = initialOpen
+				l.update(keyText('/'))
+				for _, r := range "finished" {
+					l.update(keyText(r))
+				}
+				l.update(keyCode(tea.KeyEnter))
+				require.Equal(t, "finished", l.filterText)
+				require.Equal(t, doneCursorID, l.cursorID)
+				for _, b := range l.keys() {
+					assert.NotEqual(t, "enter", b.Help().Key)
+				}
+
+				l.update(tc.msg)
+				assert.Equal(t, initialOpen, l.doneOpen)
+				assert.Equal(t, doneCursorID, l.cursorID)
+
+				l.update(keyCode(tea.KeyEsc))
+				assert.Equal(t, "", l.filterText)
+				assert.Equal(t, initialOpen, l.doneOpen)
+				body := ansi.Strip(l.view(80, 19))
+				assert.Contains(t, body, "Done")
+				if initialOpen {
+					assert.Contains(t, body, "done-one")
+				} else {
+					assert.NotContains(t, body, "done-one")
+				}
+			})
+		}
+	}
+}
+
 var colorCode = regexp.MustCompile(`\x1b\[[0-9;]*(3[0-8]|4[0-8]|9[0-7]|10[0-7])`)
 
 func TestListWithoutColor(t *testing.T) {

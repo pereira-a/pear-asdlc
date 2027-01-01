@@ -110,17 +110,17 @@ func (m *listScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "pgdown":
 		m.move(m.bodyHeight())
 	case "enter":
-		if m.onDoneHeading() {
+		if m.onDoneHeading() && m.filterText == "" {
 			m.doneOpen = !m.doneOpen
 			m.keepCursor()
 		}
 	case "right", "l":
-		if m.onDoneHeading() {
+		if m.onDoneHeading() && m.filterText == "" {
 			m.doneOpen = true
 			m.keepCursor()
 		}
 	case "left", "h":
-		if m.onDoneHeading() || m.cursorInDoneTask() {
+		if m.filterText == "" && (m.onDoneHeading() || m.cursorInDoneTask()) {
 			m.doneOpen = false
 			m.cursorID = doneCursorID
 			m.keepCursor()
@@ -224,7 +224,7 @@ func (m *listScreen) keys() []key.Binding {
 	bindings := []key.Binding{
 		key.NewBinding(key.WithKeys("up", "k", "down", "j"), key.WithHelp("↑↓", "move")),
 	}
-	if m.onDoneHeading() {
+	if m.onDoneHeading() && m.filterText == "" {
 		action := "open"
 		if m.doneOpenEffective() {
 			action = "close"
