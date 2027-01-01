@@ -71,7 +71,7 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 	var lines []string
 	title := clean(g.Title)
 	if inNeeds {
-		lines = append(lines, p.styled(p.styles.yellow, needsMarker)+p.styledTitle(title))
+		lines = append(lines, p.styled(p.styles.yellow, needsMarker)+p.styled(p.styles.needsTitle, title))
 	} else {
 		lines = append(lines, "  "+p.styled(p.styles.moreTitle, title))
 	}

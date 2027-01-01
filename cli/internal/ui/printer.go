@@ -125,17 +125,6 @@ func (p *Printer) styled(style lipgloss.Style, text string) string {
 	return style.Render(text)
 }
 
-// styledTitle renders the needs-title style. Lip Gloss leaves bold off spaces
-// when it styles underlined text, so the spaces take the same style as the text.
-func (p *Printer) styledTitle(text string) string {
-	if !p.terminal {
-		return text
-	}
-	const space = "\x00"
-	rendered := p.styles.needsTitle.Render(strings.ReplaceAll(text, " ", space))
-	return strings.ReplaceAll(rendered, space, " ")
-}
-
 // splitLines returns the lines of text and drops the empty line after a final LF.
 func splitLines(text string) []string {
 	lines := strings.Split(text, "\n")
