@@ -1,12 +1,10 @@
 package run
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,14 +17,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
-	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
-
-// errStopped is returned when the task waits for the user.
-var errStopped = errors.New("stopped: the task waits for you")
-
-// errNotSent is returned when the user sends no feedback.
-var errNotSent = errors.New("stopped: no feedback was sent")
 
 // PhaseError is a failure of one phase session. It carries the phase, the
 // cause, the log path and the last message so the runner can print it once.
@@ -35,9 +26,6 @@ type PhaseError struct {
 	Cause       error
 	LogPath     string
 	LastMessage string
-
-	display *ui.Phase
-	printed bool
 }
 
 func (e *PhaseError) Error() string {
@@ -51,27 +39,14 @@ func (e *PhaseError) Error() string {
 
 func (e *PhaseError) Unwrap() error { return e.Cause }
 
-// printPhaseError prints a PhaseError once.
-func (r *Runner) printPhaseError(e *PhaseError) {
-	if e.printed {
-		return
+// failPhase reports the failure of a phase and returns it.
+func (r *Runner) failPhase(phase artifact.Phase, result sessionResult, cause error) error {
+	err := &PhaseError{
+		Phase: phase, Cause: cause,
+		LogPath: existingLogPath(result.logPath), LastMessage: result.text,
 	}
-	e.printed = true
-	if e.display != nil {
-		e.display.Fail(e.Cause.Error(), existingLogPath(e.LogPath), e.LastMessage)
-		return
-	}
-	r.UI.Failure(e.Cause.Error())
-}
-
-// showPhaseError prints a PhaseError in err and reports whether err is one.
-func (r *Runner) showPhaseError(err error) bool {
-	e, ok := errors.AsType[*PhaseError](err)
-	if !ok {
-		return false
-	}
-	r.printPhaseError(e)
-	return true
+	r.Progress.PhaseFailed(err)
+	return err
 }
 
 // Runner runs the phases of one task and stops at each gate.
@@ -81,90 +56,46 @@ type Runner struct {
 	TaskID     string
 	Spec       string // absolute path of the task spec, or ""
 	Config     config.Config
-	In         io.Reader
-	UI         *ui.Printer
+	Progress   Progress
 	SkipVerify bool // skip the next run of verify
+
+	skillsChecked bool
 }
 
-// Run runs the phases until the task is done or a gate needs the user.
-// It prints the error it returns, except an error that Fail printed.
-func (r *Runner) Run(ctx context.Context) error {
-	return r.report(r.run(ctx))
-}
-
-// report prints the error of an operation, except an error that Fail printed.
-// It joins the error with the first terminal write error, so neither is lost.
-func (r *Runner) report(err error) error {
-	if err == nil {
-		err = r.UI.Err()
+// Run runs the phases until a gate, a failure or the end of the task.
+// It returns nil and no error when the task is done.
+func (r *Runner) Run(ctx context.Context) (*Gate, error) {
+	if err := r.CheckSkills(ctx); err != nil {
+		return nil, err
 	}
-	if err == nil {
-		return nil
-	}
-	if r.showPhaseError(err) {
-		return joinError(err, r.UI.Err())
-	}
-	if errors.Is(err, errStopped) || errors.Is(err, errNotSent) {
-		r.UI.Stopped(err.Error())
-		return joinError(err, r.UI.Err())
-	}
-	r.UI.Failure(err.Error())
-	return joinError(err, r.UI.Err())
-}
-
-// joinError returns err and writeErr together. It does not repeat writeErr
-// when err already carries it.
-func joinError(err, writeErr error) error {
-	if writeErr == nil || errors.Is(err, writeErr) {
-		return err
-	}
-	return errors.Join(err, writeErr)
-}
-
-// run runs the phases until the task is done or a gate needs the user.
-// It returns nil only when the next action is ActionDone.
-func (r *Runner) run(ctx context.Context) error {
-	if err := r.checkSkills(ctx); err != nil {
-		return err
-	}
-	in := bufio.NewReader(r.In)
-	skipVerify := r.SkipVerify
 	for {
 		task, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		done, err := r.step(ctx, in, task, status, &skipVerify)
+		switch status.Next.Kind {
+		case pipeline.ActionDone:
+			return nil, nil
+		case pipeline.ActionAsk:
+			return r.newGate(ctx, task, status.Next)
+		case pipeline.ActionOpen:
+			err = r.OpenPR(ctx, task)
+		case pipeline.ActionRun:
+			err = r.runAction(ctx, task, status)
+		default:
+			err = fmt.Errorf("unknown action kind %q", status.Next.Kind)
+		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if done {
-			return nil
-		}
-	}
-}
-
-// step does the next action of the task. It reports whether the task is done.
-func (r *Runner) step(ctx context.Context, in *bufio.Reader, task artifact.Task, status pipeline.Status, skipVerify *bool) (bool, error) {
-	switch status.Next.Kind {
-	case pipeline.ActionDone:
-		return true, nil
-	case pipeline.ActionAsk:
-		return false, r.gate(ctx, in, task, status.Next)
-	case pipeline.ActionOpen:
-		return false, r.openPR(ctx, task)
-	case pipeline.ActionRun:
-		return false, r.runAction(ctx, task, status, skipVerify)
-	default:
-		return false, fmt.Errorf("unknown action kind %q", status.Next.Kind)
 	}
 }
 
 // runAction runs the next phase, or the skip-verify run in its place.
-func (r *Runner) runAction(ctx context.Context, task artifact.Task, status pipeline.Status, skipVerify *bool) error {
+func (r *Runner) runAction(ctx context.Context, task artifact.Task, status pipeline.Status) error {
 	action := status.Next
-	if *skipVerify && action.Phase == artifact.PhaseVerify {
-		*skipVerify = false
+	if r.SkipVerify && action.Phase == artifact.PhaseVerify {
+		r.SkipVerify = false
 		return r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID))
 	}
 	r.showSpecChange(task, status)
@@ -182,14 +113,18 @@ func (r *Runner) showSpecChange(task artifact.Task, status pipeline.Status) {
 			names = append(names, string(phase.Phase))
 		}
 	}
-	r.UI.Info(
+	r.Progress.Notice(
 		"The task spec changed. Ingest is out of date.",
 		"Phases with results: "+strings.Join(names, ", "),
 	)
 }
 
-// checkSkills stops when pi does not list all six skills.
-func (r *Runner) checkSkills(ctx context.Context) error {
+// CheckSkills stops when pi does not list all six skills.
+// A successful check is remembered for the life of the runner.
+func (r *Runner) CheckSkills(ctx context.Context) error {
+	if r.skillsChecked {
+		return nil
+	}
 	skills, err := pi.Skills(ctx, r.Root)
 	if err != nil {
 		return err
@@ -200,6 +135,7 @@ func (r *Runner) checkSkills(ctx context.Context) error {
 			return fmt.Errorf("pi does not list the skill %s", name)
 		}
 	}
+	r.skillsChecked = true
 	return nil
 }
 
@@ -209,7 +145,7 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 	note := ""
 	if action.Retry {
 		note = "retry after NO_GO"
-		r.UI.View(gateview.Retry(task.Documents))
+		r.Progress.Retry(gateview.Retry(task.Documents))
 	}
 	in, err := r.promptInput(ctx, task, action)
 	if err != nil {
@@ -222,7 +158,7 @@ func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeli
 type sessionResult struct {
 	text    string
 	logPath string
-	display *ui.Phase
+	started bool
 	err     error
 }
 
@@ -233,29 +169,29 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 		return sessionResult{err: err}
 	}
 	logPath := r.logPath(logPrefix)
-	ph := r.UI.StartPhase(string(phase), r.Config.Model(phase), note)
+	r.Progress.PhaseStarted(phase, r.Config.Model(phase), note)
 	text, runErr := pi.Run(ctx, pi.Session{
 		Dir:       r.Root,
 		Model:     r.Config.Model(phase),
 		SessionID: sessionID,
 		Prompt:    promptText,
 		LogPath:   logPath,
-		Activity:  ph.Activity,
+		Activity:  r.Progress.Activity,
 	})
-	ph.Stop()
+	r.Progress.SessionEnded()
 	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
 	if rejectErr != nil {
-		return sessionResult{text: text, logPath: logPath, display: ph, err: rejectErr}
+		return sessionResult{text: text, logPath: logPath, started: true, err: rejectErr}
 	}
 	if rejected {
-		r.UI.Info(prApprovalRejectedMessage)
+		r.Progress.Notice(prApprovalRejectedMessage)
 	}
-	return sessionResult{text: text, logPath: logPath, display: ph, err: runErr}
+	return sessionResult{text: text, logPath: logPath, started: true, err: runErr}
 }
 
 // runHeadless runs one phase in a new headless pi session and checks its result.
 func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note, approved string) error {
-	if err := r.UI.Err(); err != nil {
+	if err := r.Progress.Err(); err != nil {
 		return err
 	}
 	before, err := readArtifact(r.Dir, phase)
@@ -267,22 +203,16 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 		logName = "open-pr"
 	}
 	result := r.runSession(ctx, phase, "", promptText, note, logName, approved)
-	if result.err != nil && result.display == nil {
+	if result.err != nil && !result.started {
 		return result.err
 	}
 	if result.err != nil {
-		return &PhaseError{
-			Phase: phase, Cause: result.err, LogPath: result.logPath,
-			LastMessage: result.text, display: result.display,
-		}
+		return r.failPhase(phase, result, result.err)
 	}
 	if err := r.checkResult(ctx, phase, before, approved); err != nil {
-		return &PhaseError{
-			Phase: phase, Cause: err, LogPath: result.logPath,
-			LastMessage: result.text, display: result.display,
-		}
+		return r.failPhase(phase, result, err)
 	}
-	result.display.Done(result.text)
+	r.Progress.PhaseFinished(phase, result.text)
 	return nil
 }
 

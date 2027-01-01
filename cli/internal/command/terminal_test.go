@@ -1,11 +1,10 @@
-package run_test
+package command_test
 
 import (
 	"bytes"
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,8 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pereira-a/pear-asdlc/cli/internal/command"
 	"github.com/pereira-a/pear-asdlc/cli/internal/config"
-	"github.com/pereira-a/pear-asdlc/cli/internal/run"
+	runpkg "github.com/pereira-a/pear-asdlc/cli/internal/run"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
@@ -42,7 +42,7 @@ func (b *lockedBuffer) String() string {
 
 func TestRunnerErasesLiveAreaAfterPhase(t *testing.T) {
 	root := t.TempDir()
-	initGit(t, root)
+	runGit(t, root, "init", "-b", "main")
 	specPath := filepath.Join(t.TempDir(), "task-spec.txt")
 	require.NoError(t, os.WriteFile(specPath, []byte("the spec\n"), 0o644))
 	taskID := "task-one"
@@ -73,9 +73,9 @@ EVENTS
 	fake := newFakePi(t, script)
 
 	buf := &lockedBuffer{}
-	runner, err := newRunner(t, root, dir, taskID, specPath, buf, "q\n")
-	require.NoError(t, err)
-	err = runner.Run(context.Background())
+	printer := ui.NewTerminal(buf, buf, func() (int, int, error) { return 80, 24, nil })
+	runner := newTerminalRunner(t, root, dir, taskID, specPath)
+	err := command.RunInTerminal(context.Background(), runner, printer, strings.NewReader("q\n"))
 	require.Error(t, err)
 	require.Equal(t, 1, fake.sessionCount())
 
@@ -90,7 +90,7 @@ EVENTS
 
 func TestRunnerErasesLiveAreaAfterInterrupt(t *testing.T) {
 	root := t.TempDir()
-	initGit(t, root)
+	runGit(t, root, "init", "-b", "main")
 	specPath := filepath.Join(t.TempDir(), "task-spec.txt")
 	require.NoError(t, os.WriteFile(specPath, []byte("the spec\n"), 0o644))
 	taskID := "task-one"
@@ -106,11 +106,11 @@ while true; do sleep 0.05; done
 	fake := newFakePi(t, script)
 
 	buf := &lockedBuffer{}
-	runner, err := newRunner(t, root, dir, taskID, specPath, buf, "")
-	require.NoError(t, err)
+	printer := ui.NewTerminal(buf, buf, func() (int, int, error) { return 80, 24, nil })
+	runner := newTerminalRunner(t, root, dir, taskID, specPath)
 	done := make(chan error, 1)
 	go func() {
-		done <- runner.Run(context.Background())
+		done <- command.RunInTerminal(context.Background(), runner, printer, strings.NewReader(""))
 	}()
 	require.Eventually(t, func() bool {
 		return strings.Contains(buf.String(), "working message")
@@ -133,83 +133,16 @@ while true; do sleep 0.05; done
 	assert.NotContains(t, output, "\x1b[?")
 }
 
-// newRunner returns a Runner that writes to buf in terminal mode.
-func newRunner(t *testing.T, root, dir, taskID, specPath string, buf *lockedBuffer, input string) (*run.Runner, error) {
+// newTerminalRunner returns a Runner for a task without input or output.
+func newTerminalRunner(t *testing.T, root, dir, taskID, specPath string) *runpkg.Runner {
 	t.Helper()
 	cfg, err := config.Load(root)
-	if err != nil {
-		return nil, err
-	}
-	return &run.Runner{
+	require.NoError(t, err)
+	return &runpkg.Runner{
 		Root:   root,
 		Dir:    dir,
 		TaskID: taskID,
 		Spec:   specPath,
 		Config: cfg,
-		In:     strings.NewReader(input),
-		UI:     ui.NewTerminal(buf, buf, func() (int, int, error) { return 80, 24, nil }),
-	}, nil
-}
-
-func initGit(t *testing.T, dir string) {
-	t.Helper()
-	cmd := exec.Command("git", "init", "-b", "main")
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, string(out))
-}
-
-type fakePi struct {
-	t   *testing.T
-	dir string
-}
-
-func newFakePi(t *testing.T, scripts ...string) *fakePi {
-	t.Helper()
-	dir := t.TempDir()
-	f := &fakePi{t: t, dir: dir}
-	commands := make([]string, 0, 6)
-	for _, name := range []string{"pear-ingest", "pear-research", "pear-plan", "pear-implement", "pear-verify", "pear-pr"} {
-		commands = append(commands, fmt.Sprintf(`{"name":"skill:%s","source":"skill"}`, name))
 	}
-	skills := fmt.Sprintf(`{"id":"1","type":"response","command":"get_commands","success":true,"data":{"commands":[%s]}}`,
-		strings.Join(commands, ",")) + "\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "skills.json"), []byte(skills), 0o644))
-	for i, body := range scripts {
-		path := filepath.Join(dir, fmt.Sprintf("script%d.sh", i+1))
-		require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755))
-	}
-	wrapper := fmt.Sprintf(`#!/bin/sh
-dir=%q
-if [ "$1" = "--mode" ] && [ "$2" = "rpc" ]; then
-  cat >/dev/null
-  cat "$dir/skills.json"
-  exit 0
-fi
-n=$(cat "$dir/count" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" > "$dir/count"
-script="$dir/script$n.sh"
-if [ ! -f "$script" ]; then
-  echo "fake pi: unexpected session $n" >&2
-  exit 1
-fi
-exec /bin/sh "$script" "$@"
-`, dir)
-	bin := filepath.Join(dir, "bin")
-	require.NoError(t, os.MkdirAll(bin, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "pi"), []byte(wrapper), 0o755))
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return f
-}
-
-func (f *fakePi) sessionCount() int {
-	data, err := os.ReadFile(filepath.Join(f.dir, "count"))
-	if err != nil {
-		return 0
-	}
-	var n int
-	_, err = fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &n)
-	require.NoError(f.t, err)
-	return n
 }

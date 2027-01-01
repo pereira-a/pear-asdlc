@@ -8,9 +8,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
-	"github.com/pereira-a/pear-asdlc/cli/internal/config"
-	"github.com/pereira-a/pear-asdlc/cli/internal/run"
-	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 // NewRoot returns the pear command. Without arguments, it prints its usage.
@@ -49,16 +46,4 @@ func resolveTask(taskID string, create bool) (root, dir string, err error) {
 		return "", "", err
 	}
 	return root, dir, nil
-}
-
-// newRunner returns a Runner for a task with the input and output of the command.
-func newRunner(cmd *cobra.Command, root, dir, taskID string, cfg config.Config) *run.Runner {
-	return &run.Runner{
-		Root:   root,
-		Dir:    dir,
-		TaskID: taskID,
-		Config: cfg,
-		In:     cmd.InOrStdin(),
-		UI:     ui.New(cmd.OutOrStdout(), cmd.ErrOrStderr()),
-	}
 }

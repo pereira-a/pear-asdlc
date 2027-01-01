@@ -91,6 +91,9 @@ format (check only), lint and all tests. Every gate command must exit 0.
   - `pear` writes the plan approval and the pull request approval. It also removes an approval
     or a result that an agent wrote without the user. The skills write the rest.
   - Code for one harness, such as pi, stays in its own package.
+  - `internal/app` and `internal/run` work without a terminal. They return data and errors, and
+    report progress through `run.Progress`. They never print, never ask and never import a screen
+    package. The linter checks the imports. `internal/command` has the conversation with the user.
 - **Scope:** build for this pipeline. Do not add options, plugins or abstractions for other
   pipelines until a task asks for them.
 - **Contracts that must stay compatible:** the artifact frontmatter in `../skills/*/assets/`,

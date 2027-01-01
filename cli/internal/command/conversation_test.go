@@ -1,4 +1,4 @@
-package run
+package command
 
 import (
 	"bytes"
@@ -22,12 +22,12 @@ func (w failingWriter) Write([]byte) (int, error) {
 func TestReportJoinsWriteError(t *testing.T) {
 	writeErr := errors.New("terminal write failed")
 	mainErr := errors.New("main failed")
-	r := &Runner{UI: ui.New(failingWriter{err: writeErr}, failingWriter{err: writeErr})}
+	c := &conversation{ui: ui.New(failingWriter{err: writeErr}, failingWriter{err: writeErr})}
 
-	err := r.report(mainErr)
+	err := c.report(mainErr)
 	require.ErrorIs(t, err, mainErr)
 	require.ErrorIs(t, err, writeErr)
-	require.ErrorIs(t, r.report(nil), writeErr)
+	require.ErrorIs(t, c.report(nil), writeErr)
 }
 
 func TestCheckFeedback(t *testing.T) {
@@ -51,8 +51,8 @@ func TestCheckFeedback(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			r := &Runner{UI: ui.New(&out, &errOut)}
-			text, sent, err := r.checkFeedback(tc.text, tc.err)
+			c := &conversation{ui: ui.New(&out, &errOut)}
+			text, sent, err := c.checkFeedback(tc.text, tc.err)
 			assert.Equal(t, tc.wantText, text)
 			assert.Equal(t, tc.wantSent, sent)
 			if tc.wantErr != nil {
