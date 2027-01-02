@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -177,3 +179,75 @@ func (*panicScreen) header(int) header   { return header{} }
 func (*panicScreen) keys() []key.Binding { return nil }
 func (*panicScreen) prompt() string      { return "" }
 func (*panicScreen) typing() bool        { return false }
+
+func runGitTui(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v: %s", args, out)
+	return strings.TrimSpace(string(out))
+}
+
+func commitTuiFile(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content+"\n"), 0o644))
+	runGitTui(t, dir, "add", name)
+	runGitTui(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", content)
+	return runGitTui(t, dir, "rev-parse", "HEAD")
+}
+
+func TestProgramShowsNewCommit(t *testing.T) {
+	root := t.TempDir()
+	runGitTui(t, root, "init", "-b", "main")
+	base := commitTuiFile(t, root, "base.txt", "base")
+	runGitTui(t, root, "checkout", "-b", "feat/task-one")
+	tip := commitTuiFile(t, root, "change.txt", "change")
+	dir := filepath.Join(root, ".agents", "work", "task-one")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	id := "task-one"
+	writeFile := func(name, content string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+	}
+	writeFile("spec.md", "the spec\n")
+	writeFile("ingest.md", fmt.Sprintf("---\ntask_id: %s\nphase: ingest\nversion: 1\nstatus: complete\ngate: pass\nopen_questions: 0\nblocking_questions: 0\nassumptions: 0\ntask_title: \"Task task-one\"\n---\n", id))
+	writeFile("research.md", fmt.Sprintf("---\ntask_id: %s\nphase: research\nversion: 1\nbased_on_ingest_version: 1\nstatus: complete\ngate: pass\nblocking_questions: 0\ncontradicted_assumptions: 0\n---\n", id))
+	writeFile("plan.md", fmt.Sprintf("---\ntask_id: %s\nphase: plan\nversion: 1\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: approved\ndecisions_for_review: 0\nphases: 0\nsteps: 0\n---\n", id))
+	writeFile("implement.md", fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: 1\nbased_on_plan_version: 1\nstatus: complete\ngate: pass\nbranch: feat/task-one\nbase_commit: %s\ncommits: []\nsteps_total: 1\nsteps_done: 1\ndeviations: 0\n---\n", id, base))
+	writeFile("verify.md", fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: 1\nbased_on_plan_version: 1\nbased_on_implement_version: 1\nstatus: complete\nverdict: GO\nblockers: 0\nnotes: 0\nverified_commit: %s\n---\n\n## Acceptance criteria\n\nNone.\n\n## Findings\n\nNone.\n", id, tip))
+
+	inReader, inWriter := io.Pipe()
+	defer func() { _ = inReader.Close() }()
+	defer func() { _ = inWriter.Close() }()
+	var out lockedBuffer
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(context.Background(), root, inReader, &out, tea.WithWindowSize(120, 34))
+	}()
+	require.Eventually(t, func() bool {
+		return strings.Contains(out.String(), "Task task-one")
+	}, 2*time.Second, 10*time.Millisecond)
+	_, err := io.WriteString(inWriter, "\r")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return strings.Contains(out.String(), "verify GO, needs your review")
+	}, 2*time.Second, 10*time.Millisecond)
+
+	start := time.Now()
+	commitTuiFile(t, root, "later.txt", "later work")
+	require.Eventually(t, func() bool {
+		text := out.String()
+		return strings.Contains(text, "later work") && strings.Contains(text, "1 unverified commit")
+	}, 2*time.Second, 10*time.Millisecond)
+	assert.Less(t, time.Since(start), 2*time.Second)
+
+	_, err = io.WriteString(inWriter, "\x03")
+	require.NoError(t, err)
+	select {
+	case runErr := <-done:
+		require.NoError(t, runErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("program did not quit")
+	}
+}

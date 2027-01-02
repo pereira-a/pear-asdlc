@@ -75,7 +75,7 @@ func TestWrapWords(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, wrapWords(tc.text, tc.width))
+			assert.Equal(t, tc.want, WrapWords(tc.text, tc.width))
 		})
 	}
 }

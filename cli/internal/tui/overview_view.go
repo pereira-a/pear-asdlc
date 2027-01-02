@@ -1,0 +1,425 @@
+package tui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
+)
+
+// ovRow is one cursorable row of the overview.
+type ovRow struct {
+	id    string
+	enter string
+	open  string
+}
+
+// ovSpan is one styled text part of a line.
+type ovSpan struct {
+	text  string
+	style lipgloss.Style
+}
+
+// ovLine is one display line of the overview.
+type ovLine struct {
+	spans []ovSpan
+	row   int
+	first bool
+}
+
+// ovBuilder collects the lines and rows of the overview.
+type ovBuilder struct {
+	rows  []ovRow
+	lines []ovLine
+}
+
+// addNonRow adds a line that the cursor does not visit.
+func (b *ovBuilder) addNonRow(spans ...ovSpan) {
+	b.lines = append(b.lines, ovLine{spans: spans, row: -1})
+}
+
+// addRow adds a cursorable row with its lines.
+func (b *ovBuilder) addRow(row ovRow, rowLines [][]ovSpan) {
+	index := len(b.rows)
+	b.rows = append(b.rows, row)
+	for i, spans := range rowLines {
+		b.lines = append(b.lines, ovLine{spans: spans, row: index, first: i == 0})
+	}
+}
+
+// plain returns a span without a style.
+func plain(text string) ovSpan { return ovSpan{text: text, style: lipgloss.NewStyle()} }
+
+// styled returns a span with a style.
+func styled(text string, st lipgloss.Style) ovSpan { return ovSpan{text: text, style: st} }
+
+// buildRows builds the display lines and cursorable rows of the overview.
+func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
+	if !m.hasOv && m.lastErr == nil {
+		return nil, nil
+	}
+	limit := min(100, max(contentWidth-4, 1))
+	b := &ovBuilder{}
+	if m.lastErr != nil {
+		b.addNonRow(styled(" ✗ "+cleanText(m.lastErr.Error()), m.styles.errorStyle))
+	}
+	if m.ov.Broken != "" {
+		b.addRow(ovRow{id: "state", open: "broken"}, [][]ovSpan{m.stateSpans()})
+		b.addNonRow()
+		b.addRow(ovRow{id: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
+		return b.lines, b.rows
+	}
+	m.addTopRows(b, limit)
+	if len(m.ov.Needs) > 0 {
+		m.addNeeds(b, limit)
+	}
+	if len(m.ov.Phases) > 0 {
+		b.addNonRow()
+		b.addNonRow(plain(" Phases"))
+		for _, phase := range m.ov.Phases {
+			b.addRow(ovRow{id: "phase:" + string(phase.Phase)}, m.phaseLines(phase, limit))
+		}
+	}
+	m.addChanges(b)
+	b.addNonRow()
+	b.addRow(ovRow{id: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
+	if m.ov.NotCompared != "" {
+		b.addRow(ovRow{id: "notcompared"}, [][]ovSpan{{
+			styled("  Not compared: "+cleanText(m.ov.NotCompared), m.styles.needYellow),
+		}})
+	}
+	return b.lines, b.rows
+}
+
+// addTopRows adds the rows from the state to the choices.
+func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
+	b.addRow(ovRow{id: "state"}, [][]ovSpan{m.stateSpans()})
+	if m.ov.Detail != "" {
+		b.addRow(ovRow{id: "detail"}, [][]ovSpan{{plain("  " + cleanText(m.ov.Detail))}})
+	}
+	if m.ov.Notice != "" {
+		b.addNonRow()
+		b.addRow(ovRow{id: "notice"}, [][]ovSpan{{
+			styled("  "+cleanText(m.ov.Notice), m.styles.needYellow),
+		}})
+	}
+	if m.ov.Link != "" {
+		b.addNonRow()
+		b.addRow(ovRow{id: actionLink, enter: actionLink}, [][]ovSpan{{
+			plain("  " + cleanText(m.ov.Link)),
+		}})
+	}
+	if len(m.ov.Choices) == 0 {
+		return
+	}
+	b.addNonRow()
+	choiceLines := wrapChoices(m.ov.Choices, limit-1)
+	spans := make([][]ovSpan, 0, len(choiceLines))
+	for _, line := range choiceLines {
+		spans = append(spans, []ovSpan{plain(line)})
+	}
+	b.addRow(ovRow{id: "choices"}, spans)
+	b.addRow(ovRow{id: "decide"}, [][]ovSpan{{
+		styled("  You decide with pear run for now.", m.styles.needFaint),
+	}})
+}
+
+// stateSpans returns the spans of the state row.
+func (m *overviewScreen) stateSpans() []ovSpan {
+	symbol, symbolStyle := m.styles.symbolFor(m.ov.Symbol)
+	if symbol == "" {
+		symbol = " "
+	}
+	return []ovSpan{
+		styled(symbol, symbolStyle),
+		plain(" "),
+		styled(cleanText(m.ov.State), m.styles.id),
+	}
+}
+
+// specSpans returns the spans of the spec row.
+func (m *overviewScreen) specSpans() []ovSpan {
+	if m.ov.Spec.Path == "" {
+		return []ovSpan{plain("Spec  none")}
+	}
+	text := "Spec  " + cleanText(m.ov.Spec.Name)
+	if m.ov.Spec.Copy {
+		text += " (copy)"
+	}
+	return []ovSpan{plain(text)}
+}
+
+// addNeeds adds the heading, items and more row of What needs you.
+func (m *overviewScreen) addNeeds(b *ovBuilder, limit int) {
+	b.addNonRow()
+	heading := " " + cleanText(m.ov.NeedTitle)
+	if m.ov.NeedTotal > 0 {
+		heading += "  " + strconv.Itoa(m.ov.NeedTotal)
+	}
+	b.addNonRow(styled(heading, m.styles.needYellow))
+	idWidth := 6
+	for _, item := range m.ov.Needs {
+		idWidth = max(idWidth, ansiWidth(cleanText(item.ID))+2)
+	}
+	idWidth = min(idWidth, 24)
+	wrapWidth := max(limit-(1+2+idWidth), 1)
+	for _, item := range m.ov.Needs {
+		id := padCell(cleanText(item.ID), idWidth)
+		text := cleanText(item.Text)
+		lines := ui.WrapWords(text, wrapWidth)
+		if len(lines) == 0 {
+			lines = []string{""}
+		}
+		spans := make([][]ovSpan, 0, len(lines))
+		first := []ovSpan{plain("  " + id)}
+		if item.Problem {
+			first = append(first, styled(lines[0], m.styles.needRed))
+		} else {
+			first = append(first, plain(lines[0]))
+		}
+		spans = append(spans, first)
+		for _, line := range lines[1:] {
+			spans = append(spans, []ovSpan{plain(strings.Repeat(" ", 2+idWidth) + line)})
+		}
+		b.addRow(ovRow{id: "item:" + item.ID}, spans)
+	}
+	if m.ov.More > 0 {
+		b.addRow(ovRow{id: "more"}, [][]ovSpan{{
+			styled("  "+strconv.Itoa(m.ov.More)+" more", m.styles.needFaint),
+		}})
+	}
+}
+
+// phaseLines returns the lines of one phase row.
+func (m *overviewScreen) phaseLines(phase app.PhaseResult, limit int) [][]ovSpan {
+	state := displayState(m.ov.Gate, phase.Phase, phase.State)
+	symbol, symbolStyle := m.styles.symbolFor(state)
+	if symbol == "" {
+		symbol = " "
+	}
+	nameStyle := lipgloss.NewStyle()
+	if phase.Phase == m.ov.Current {
+		nameStyle = m.styles.id
+	}
+	version := ""
+	if phase.Version > 0 {
+		version = "v" + strconv.Itoa(phase.Version)
+	}
+	prefix := []ovSpan{
+		plain("  "),
+		styled(symbol, symbolStyle),
+		plain("  "),
+		styled(padCell(cleanText(string(phase.Phase)), 11), nameStyle),
+		plain(padCell(version, 4)),
+	}
+	result := cleanText(phase.Result)
+	if result == "" {
+		return [][]ovSpan{prefix}
+	}
+	wrapWidth := max(limit-(1+20), 1)
+	lines := ui.WrapWords(result, wrapWidth)
+	spans := make([][]ovSpan, 0, len(lines))
+	first := append(append([]ovSpan{}, prefix...), plain(lines[0]))
+	spans = append(spans, first)
+	for _, line := range lines[1:] {
+		spans = append(spans, []ovSpan{plain(strings.Repeat(" ", 20) + line)})
+	}
+	return spans
+}
+
+// addChanges adds the rows of the Changes section.
+func (m *overviewScreen) addChanges(b *ovBuilder) {
+	changes := m.ov.Changes
+	b.addNonRow()
+	heading := "Changes  none yet"
+	switch {
+	case changes.Branch != "" && changes.Base != "":
+		heading = "Changes  " + cleanText(changes.Branch) + " → " + cleanText(changes.Base)
+	case changes.Branch != "":
+		heading = "Changes  " + cleanText(changes.Branch)
+	}
+	b.addRow(ovRow{id: "changes"}, [][]ovSpan{{plain(heading)}})
+	if changes.Missing {
+		b.addRow(ovRow{id: "nocommits"}, [][]ovSpan{{
+			plain("  The branch " + cleanText(changes.Branch) + " does not exist."),
+		}})
+	} else if changes.Commits == 0 {
+		b.addRow(ovRow{id: "nocommits"}, [][]ovSpan{{
+			plain("  This task has no commits yet."),
+		}})
+	} else {
+		b.addRow(ovRow{id: "commits"}, [][]ovSpan{{
+			plain("  " + countNoun(changes.Commits, "commit")),
+		}})
+	}
+	if changes.Size.Files > 0 {
+		spans := []ovSpan{
+			plain("  " + countNoun(changes.Size.Files, "file") + "  "),
+			styled("+"+strconv.Itoa(changes.Size.Added), m.styles.added),
+			plain(" "),
+			styled("−"+strconv.Itoa(changes.Size.Removed), m.styles.removed),
+		}
+		if changes.PullRequest {
+			spans = append(spans, plain("  the diff of the pull request"))
+		}
+		b.addRow(ovRow{id: "size"}, [][]ovSpan{spans})
+	}
+	if changes.Problem != "" {
+		b.addRow(ovRow{id: "problem"}, [][]ovSpan{{
+			styled("  "+cleanText(changes.Problem), m.styles.errorStyle),
+		}})
+	}
+}
+
+// wrapChoices joins choices with three spaces and breaks only between choices.
+func wrapChoices(choices []string, limit int) []string {
+	lines := make([]string, 0, len(choices))
+	current := "  "
+	for _, raw := range choices {
+		choice := cleanText(raw)
+		candidate := current + choice
+		if current != "  " {
+			candidate = current + "   " + choice
+		}
+		if current != "  " && ansiWidth(candidate) > limit {
+			lines = append(lines, current)
+			current = "  " + choice
+			continue
+		}
+		current = candidate
+	}
+	lines = append(lines, current)
+	return lines
+}
+
+// countNoun returns a count with a singular or plural noun.
+func countNoun(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// ansiWidth returns the cell width of text.
+func ansiWidth(text string) int {
+	return lipgloss.Width(text)
+}
+
+// view renders the body of the overview.
+func (m *overviewScreen) view(width, height int) string {
+	if height <= 0 {
+		return ""
+	}
+	contentWidth := bodyWidth(width)
+	lines, rows := m.buildRows(contentWidth)
+	if len(rows) > 0 {
+		m.cursorPos = min(max(m.cursorPos, 0), len(rows)-1)
+	}
+	offset := m.scrollOffset(lines, height)
+	barRows := scrollBarRows(len(lines), height)
+	var sidebar []string
+	if width >= 110 {
+		sidebar = m.sidebarLines()
+	}
+	out := make([]string, 0, height)
+	for i := range height {
+		out = append(out, m.bodyRow(lines, sidebar, offset+i, i < barRows, contentWidth, width))
+	}
+	return strings.Join(out, "\n")
+}
+
+// bodyWidth returns the width of the content part of the body.
+func bodyWidth(width int) int {
+	if width >= 110 {
+		return max(width-27, 1)
+	}
+	return max(width, 1)
+}
+
+// scrollOffset returns the scroll offset that keeps the cursor in the middle.
+func (m *overviewScreen) scrollOffset(lines []ovLine, height int) int {
+	cursorLine := -1
+	for i, line := range lines {
+		if line.row == m.cursorPos && line.first {
+			cursorLine = i
+			break
+		}
+	}
+	if len(lines) <= height || cursorLine < 0 {
+		return 0
+	}
+	return clampOffset(cursorLine-height/2, len(lines)-height)
+}
+
+// bodyRow renders one body row with its sidebar and scroll bar.
+func (m *overviewScreen) bodyRow(lines []ovLine, sidebar []string, index int, bar bool, contentWidth, width int) string {
+	line := ovLine{row: -1}
+	if index >= 0 && index < len(lines) {
+		line = lines[index]
+	}
+	selected := line.row >= 0 && line.row == m.cursorPos
+	content := m.renderLine(line, selected, contentWidth, bar)
+	if width < 110 {
+		return content
+	}
+	left := ""
+	if index >= 0 && index < len(sidebar) {
+		left = sidebar[index]
+	}
+	return padVisible(left) + "│" + content
+}
+
+// renderLine renders one body line with cursor, padding and scroll bar.
+func (m *overviewScreen) renderLine(line ovLine, selected bool, contentWidth int, bar bool) string {
+	target := contentWidth
+	if bar {
+		target = max(contentWidth-1, 0)
+	}
+	var b strings.Builder
+	if line.row >= 0 {
+		marker := " "
+		if selected && line.first {
+			marker = "›"
+		}
+		if selected {
+			b.WriteString(m.styles.selected(m.styles.cursor, true).Render(marker))
+		} else {
+			b.WriteString(marker)
+		}
+	}
+	for _, span := range line.spans {
+		if selected {
+			b.WriteString(m.styles.selected(span.style, true).Render(span.text))
+			continue
+		}
+		b.WriteString(span.style.Render(span.text))
+	}
+	text := b.String()
+	if selected || bar {
+		text = truncateANSI(text, target)
+		if width := lipgloss.Width(text); width < target {
+			pad := strings.Repeat(" ", target-width)
+			if selected {
+				pad = m.styles.cursorRow.Render(pad)
+			}
+			text += pad
+		}
+	}
+	if bar {
+		text += "┃"
+	}
+	return text
+}
+
+// truncateANSI cuts styled text to width cells.
+func truncateANSI(text string, width int) string {
+	if lipgloss.Width(text) <= width {
+		return text
+	}
+	return ansi.Truncate(text, width, "")
+}

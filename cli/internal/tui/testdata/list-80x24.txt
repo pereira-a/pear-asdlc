@@ -21,4 +21,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────
- ↑↓ move   / filter   ? keys   q quit
+ ↑↓ move   enter open   / filter   w next that needs you   ? keys   q quit

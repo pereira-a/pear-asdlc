@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -331,4 +332,75 @@ func TestListScrolls(t *testing.T) {
 	cursor = cursorLine(last)
 	require.GreaterOrEqual(t, cursor, 0)
 	assert.Contains(t, ansi.Strip(last[cursor]), "task-49")
+}
+
+func TestListOpensTask(t *testing.T) {
+	tasks := []app.TaskSummary{
+		simpleTask("A", "Alpha task", app.GroupNeedsYou),
+		simpleTask("B", "Beta task", app.GroupReady),
+		simpleTask("C", "Gamma task", app.GroupNeedsYou),
+	}
+
+	t.Run("enter right and l open the task", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			key  tea.KeyPressMsg
+		}{
+			{name: "enter", key: keyCode(tea.KeyEnter)},
+			{name: "right", key: keyCode(tea.KeyRight)},
+			{name: "l", key: keyText('l')},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				l := newTestList(t, 80, tasks)
+				l.update(keyCode(tea.KeyDown))
+				require.Equal(t, "C", l.cursorID)
+
+				cmd := l.update(tc.key)
+
+				require.NotNil(t, cmd)
+				assert.Equal(t, openTaskMsg{id: "C"}, cmd())
+			})
+		}
+	})
+
+	t.Run("esc goes back to the same cursor and filter", func(t *testing.T) {
+		m := newRoot(context.Background(), "/project/pear-asdlc", app.NewTaskList("/project/pear-asdlc"), newStyles(false))
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		m.Update(readMsg{tasks: tasks, at: testNow})
+		l := m.topScreen().(*listScreen)
+		m.Update(keyText('/'))
+		for _, r := range "Beta" {
+			m.Update(keyText(r))
+		}
+		m.Update(keyCode(tea.KeyEnter))
+		require.Equal(t, "Beta", l.filterText)
+		require.Equal(t, "B", l.cursorID)
+
+		_, cmd := m.Update(keyCode(tea.KeyEnter))
+		require.NotNil(t, cmd)
+		m.Update(cmd())
+		require.Len(t, m.screens, 2)
+
+		m.Update(keyCode(tea.KeyEsc))
+		require.Len(t, m.screens, 1)
+		assert.Equal(t, l, m.topScreen())
+		assert.Equal(t, "B", l.cursorID)
+		assert.Equal(t, "Beta", l.filterText)
+	})
+
+	t.Run("w opens the next task", func(t *testing.T) {
+		l := newTestList(t, 80, tasks)
+		l.update(keyCode(tea.KeyDown))
+		require.Equal(t, "C", l.cursorID)
+
+		cmd := l.update(keyText('w'))
+		require.NotNil(t, cmd)
+		assert.Equal(t, openTaskMsg{id: "C"}, cmd())
+
+		l.update(keyCode(tea.KeyDown))
+		require.Equal(t, "B", l.cursorID)
+		cmd = l.update(keyText('w'))
+		require.NotNil(t, cmd)
+		assert.Equal(t, openTaskMsg{id: "A"}, cmd())
+	})
 }

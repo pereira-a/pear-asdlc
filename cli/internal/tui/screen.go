@@ -9,6 +9,15 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 )
 
+// The keys and row actions shared by more than one place.
+const (
+	keyDown      = "down"
+	keyEnter     = "enter"
+	actionLink   = "link"
+	actionSpec   = "spec"
+	noticeNoTask = "No task needs you."
+)
+
 // header holds the texts of the first lines of a screen.
 type header struct {
 	task   string

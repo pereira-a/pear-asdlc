@@ -94,11 +94,30 @@ func (m *rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case noticeMsg:
 		m.notice = msg.text
 		return m, nil
+	case openTaskMsg:
+		return m, m.openTask(msg.id)
+	case overviewMsg:
+		return m, m.broadcast(msg)
+	case editorMsg:
+		if msg.err != nil {
+			m.notice = msg.err.Error()
+		}
+		return m, m.broadcast(msg)
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	default:
 		return m, m.topScreen().update(msg)
 	}
+}
+
+// openTask opens the overview of one task on top of the task list.
+func (m *rootModel) openTask(id string) tea.Cmd {
+	m.screens = m.screens[:1]
+	s := newOverviewScreen(m.ctx, m.root, id, m.styles)
+	m.screens = append(m.screens, s)
+	size := s.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	tasks := s.update(tasksMsg{tasks: m.tasks, now: m.now})
+	return batchCmds(size, tasks)
 }
 
 // handleRead updates the tasks and screens from a read result.

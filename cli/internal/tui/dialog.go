@@ -26,9 +26,11 @@ func keysDialog() *dialog {
 		rows: []dialogRow{
 			{key: "↑ ↓  or  j k", desc: "move"},
 			{key: "pgup pgdn", desc: "move one page"},
-			{key: "enter, →", desc: "expand"},
+			{key: "enter, →", desc: "open or expand"},
 			{key: "←", desc: "collapse"},
 			{key: keyEsc, desc: "back, always"},
+			{key: "o", desc: "open the file in your editor"},
+			{key: "w", desc: "next task that needs you"},
 			{key: "/", desc: "filter"},
 			{key: "q", desc: "quit from the task list"},
 			{key: "ctrl+c", desc: "quit from everywhere"},

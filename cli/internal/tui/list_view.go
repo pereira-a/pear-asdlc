@@ -159,8 +159,8 @@ func (m *listScreen) renderSymbols(task app.TaskSummary, selected bool) string {
 // fillSymbols writes the symbol of each phase into its slot.
 func (m *listScreen) fillSymbols(slots []string, task app.TaskSummary, selected bool) {
 	for i := range min(len(slots), len(task.Phases)) {
-		state := displayState(task, task.Phases[i])
-		symbol, style := m.symbolFor(state)
+		state := displayState(task.Gate, task.Phases[i].Phase, task.Phases[i].State)
+		symbol, style := m.styles.symbolFor(state)
 		if symbol != "" {
 			slots[i] = m.styles.selected(style, selected).Render(symbol)
 		}
@@ -168,32 +168,12 @@ func (m *listScreen) fillSymbols(slots []string, task app.TaskSummary, selected 
 }
 
 // displayState returns the state shown for one phase of a task.
-func displayState(task app.TaskSummary, phase pipeline.PhaseStatus) pipeline.State {
-	if phase.Phase == artifact.PhaseVerify &&
-		(task.Gate == pipeline.GateFinalReview || task.Gate == pipeline.GateBranchMissing) {
+func displayState(gate pipeline.GateKind, phase artifact.Phase, state pipeline.State) pipeline.State {
+	if phase == artifact.PhaseVerify &&
+		(gate == pipeline.GateFinalReview || gate == pipeline.GateBranchMissing) {
 		return pipeline.StateNeedsReview
 	}
-	return phase.State
-}
-
-// symbolFor returns the symbol and the style of a phase state.
-func (m *listScreen) symbolFor(state pipeline.State) (string, lipgloss.Style) {
-	switch state {
-	case pipeline.StateDone, pipeline.StateApproved:
-		return "✓", lipgloss.NewStyle()
-	case pipeline.StateNeedsReview, pipeline.StateBlocked:
-		return "◆", m.styles.symYellow
-	case pipeline.StateFailed:
-		return "✗", m.styles.symRed
-	case pipeline.StateOutOfDate, pipeline.StateInProgress:
-		return "↻", m.styles.symFaint
-	case pipeline.StateNotStarted:
-		return "○", m.styles.symFaint
-	case pipeline.StateSkipped:
-		return "–", m.styles.symFaint
-	default:
-		return "", lipgloss.NewStyle()
-	}
+	return state
 }
 
 // phaseIndex returns the index of a phase in the phase order, or -1.
