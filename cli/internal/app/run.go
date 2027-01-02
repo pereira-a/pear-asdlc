@@ -30,7 +30,7 @@ type RunStatus struct {
 func (a *App) RunLine() (string, bool, error) {
 	held, err := runstate.Held(a.runner.Dir)
 	if err != nil {
-		return "", false, err
+		held = false
 	}
 	state, exists, err := runstate.Read(a.runner.Dir)
 	if err != nil {

@@ -154,7 +154,7 @@ func (l *TaskList) refresh(dir string) error {
 func (l *TaskList) refreshRun(dir string, entry *listEntry, stamps map[string]fileStamp) error {
 	held, err := runstate.Held(dir)
 	if err != nil {
-		return err
+		held = false
 	}
 	stamp, hasStamp := stamps[runstate.StatePath(dir)]
 	if hasStamp != entry.hasRunStamp || (hasStamp && stamp != entry.runStamp) {

@@ -559,3 +559,15 @@ func TestStatusPrintsTaskAndRunLineBeforeError(t *testing.T) {
 	assert.Empty(t, stdout)
 	assert.Contains(t, stderr, "plan.md")
 }
+
+func TestStatusIgnoresUnreadableLock(t *testing.T) {
+	_, dir := setupStatusTask(t, "---\nstatus: open\n---\n# Task\n")
+	require.NoError(t, os.Symlink("run.lock", filepath.Join(dir, "run.lock")))
+
+	stdout, stderr, err := run(t, "status", runTaskID)
+
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "Task: task-one")
+	assert.NotContains(t, stdout, "Runs:")
+}

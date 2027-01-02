@@ -144,8 +144,7 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 	}
 	held, err := runstate.Held(dir)
 	if err != nil {
-		r.forget()
-		return Overview{}, err
+		held = false
 	}
 	stamps := snapshot(dir, r.source)
 	r.refreshRun(dir, held, stamps)

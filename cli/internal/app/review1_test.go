@@ -289,3 +289,49 @@ func TestOverviewPhaseResultForRun(t *testing.T) {
 		})
 	}
 }
+
+func TestUnreadableLockOrRecordDoesNotHideTask(t *testing.T) {
+	cases := []struct {
+		name string
+		make func(t *testing.T, dir string)
+	}{
+		{
+			name: "lock cannot be opened",
+			make: func(t *testing.T, dir string) {
+				require.NoError(t, os.Symlink("run.lock", filepath.Join(dir, "run.lock")))
+			},
+		},
+		{
+			name: "run.json cannot be opened",
+			make: func(t *testing.T, dir string) {
+				require.NoError(t, os.Symlink("run.json", filepath.Join(dir, "run.json")))
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := listRepo(t)
+			listWrite(t, root, "bad-task", map[string]string{
+				"ingest.md": listIngest("bad-task", "Bad task"),
+			})
+			listWrite(t, root, "good-task", map[string]string{
+				"ingest.md": listIngest("good-task", "Good task"),
+			})
+			tc.make(t, filepath.Join(root, ".agents", "work", "bad-task"))
+
+			got, err := app.NewTaskList(root).Read(context.Background())
+
+			require.NoError(t, err)
+			require.Len(t, got, 2)
+			bad := listOnly(t, got, "bad-task")
+			good := listOnly(t, got, "good-task")
+			assert.NotEqual(t, app.GroupRunning, bad.Group)
+			assert.Equal(t, app.GroupReady, good.Group)
+			assert.Equal(t, "research is next", good.Need)
+
+			ov, err := app.NewOverviewReader(root, "bad-task").Read(context.Background())
+			require.NoError(t, err)
+			assert.NotEqual(t, pipeline.StateRunning, ov.Symbol)
+		})
+	}
+}
