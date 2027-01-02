@@ -111,3 +111,28 @@ func TestPreparingWorktreeState(t *testing.T) {
 	assert.Equal(t, pipeline.StateRunning, ov.Symbol)
 	assert.Equal(t, artifact.PhasePlan, ov.Current)
 }
+
+func TestOverviewFollowsWorktreeFolderExistence(t *testing.T) {
+	root := listRepo(t)
+	folder := filepath.Join(t.TempDir(), "M9")
+	require.NoError(t, os.MkdirAll(folder, 0o755))
+	dir := listWrite(t, root, "task-one", map[string]string{"ingest.md": ovIngest(0, 0)})
+	require.NoError(t, worktree.Write(dir, worktree.Info{
+		Path: folder, StartCommit: "a1b2c3d", ReadyAt: time.Now().UTC(),
+	}))
+	reader := app.NewOverviewReader(root, ovTaskID)
+
+	ov, err := reader.Read(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, folder, ov.Worktree.Path)
+
+	require.NoError(t, os.RemoveAll(folder))
+	ov, err = reader.Read(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, ov.Worktree.Path)
+
+	require.NoError(t, os.MkdirAll(folder, 0o755))
+	ov, err = reader.Read(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, folder, ov.Worktree.Path)
+}

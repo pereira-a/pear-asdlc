@@ -105,6 +105,7 @@ type OverviewReader struct {
 	record        recordCache
 	runStatus     RunStatus
 	lastRunStatus RunStatus
+	worktree      string
 }
 
 // NewOverviewReader returns a reader for the overview of one task.
@@ -124,6 +125,7 @@ func (r *OverviewReader) forget() {
 	r.branches = nil
 	r.branchFiles = nil
 	r.commonDir = ""
+	r.worktree = ""
 }
 
 // resetRun drops the remembered lock and run.json state.
@@ -148,7 +150,8 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 	}
 	stamps := snapshot(dir, r.source)
 	r.refreshRun(dir, held, stamps)
-	if r.loaded && r.sameInputs(stamps) && r.runStatus == r.lastRunStatus {
+	wt := readWorktree(r.root, r.taskID, dir).Path
+	if r.loaded && r.sameInputs(stamps) && r.runStatus == r.lastRunStatus && r.worktree == wt {
 		return r.last, nil
 	}
 	r.files = maps.Clone(stamps)
@@ -326,6 +329,7 @@ func (r *OverviewReader) buildOverview(ctx context.Context, dir string, task art
 	ov.Detail = overviewDetail(phases, action)
 	ov.Current = overviewCurrent(action)
 	r.applyRunStatus(&ov, task, status)
+	r.worktree = ov.Worktree.Path
 	return ov
 }
 
