@@ -62,7 +62,8 @@ stop, change nothing, and report:
    - **First run:** set `version: 1`. Create one branch for the whole
      task, named by `AGENTS.md` conventions, or `feature/<task-id>` if
      none. Record `branch`, `base_commit`, `based_on_plan_version` and
-     `commits: []`.
+     `commits: []`. If the prompt names a start branch, record it as
+     `base_branch` and keep it on later runs.
    - **Any other run:** check out the branch in `implement.md`.
      Never create a new branch. Keep `base_commit`, the step log, the
      existing commits and `commits`.

@@ -122,6 +122,7 @@ type Implement struct {
 	Gate        Gate
 	Branch      string
 	BaseCommit  string
+	BaseBranch  string
 	Commits     []string
 	StepsTotal  int
 	StepsDone   int

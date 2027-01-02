@@ -15,9 +15,11 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/config"
 	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 // PhaseError is a failure of one phase session. It carries the phase, the
@@ -63,6 +65,9 @@ type Runner struct {
 	skillsChecked bool
 	lock          *runstate.Lock
 	record        *activeRun
+	worktreeDir   string
+	worktreeReady bool
+	trustNoticed  bool
 }
 
 // Run runs the phases until a gate, a failure or the end of the task.
@@ -184,6 +189,10 @@ type sessionResult struct {
 
 // runSession starts the display, runs pi, stops the display and protects pr.md.
 func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix, approved, feedback string, why sessionWhy) sessionResult {
+	folder, err := r.sessionFolder(ctx)
+	if err != nil {
+		return sessionResult{err: err}
+	}
 	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
 	if err != nil {
 		return sessionResult{err: err}
@@ -197,17 +206,20 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 	if err != nil {
 		return sessionResult{err: err}
 	}
+	active.folder = folder
 	r.Progress.PhaseStarted(phase, r.Config.Model(phase), note)
 	text, runErr := pi.Run(ctx, pi.Session{
-		Dir:       r.Root,
-		Model:     r.Config.Model(phase),
-		SessionID: sessionID,
-		Prompt:    promptText,
-		LogPath:   logPath,
-		Activity:  r.Progress.Activity,
-		LockFile:  r.lockFile(),
-		Started:   r.agentStarted,
-		SaveError: active.recordSaveError,
+		Dir:         folder,
+		Model:       r.Config.Model(phase),
+		SessionID:   sessionID,
+		Prompt:      promptText,
+		LogPath:     logPath,
+		Activity:    r.Progress.Activity,
+		LockFile:    r.lockFile(),
+		Started:     r.agentStarted,
+		SaveError:   active.recordSaveError,
+		TrustFolder: r.Root,
+		Notice:      r.trustNotice,
 	})
 	if _, ok := errors.AsType[*pi.LogError](runErr); ok {
 		active.logOpenFailed = true
@@ -296,10 +308,112 @@ func existingLogPath(path string) string {
 // promptInput builds the input of the prompt for a headless phase.
 func (r *Runner) promptInput(ctx context.Context, task artifact.Task, action pipeline.Action) (promptInput, error) {
 	in := phasePrompt(r.TaskID, action.Phase, r.Spec, action.Retry)
+	if action.Phase == artifact.PhaseImplement && task.Implement == nil {
+		in.FirstImplement = true
+		in.StartBranch = r.startBranchForPrompt(ctx)
+	}
 	if err := r.addUserCommits(ctx, task, &in); err != nil {
 		return promptInput{}, err
 	}
 	return in, nil
+}
+
+// startBranchForPrompt returns the branch that the task started from for the
+// first implement prompt. It does not change anything.
+func (r *Runner) startBranchForPrompt(ctx context.Context) string {
+	if branch, ok := worktree.RecordedStart(r.Dir); ok {
+		return branch
+	}
+	if r.worktreeFolderWithoutRecord() {
+		return ""
+	}
+	branch, err := git.CurrentBranch(ctx, r.Root)
+	if err != nil {
+		return ""
+	}
+	return branch
+}
+
+// worktreeFolderWithoutRecord reports an existing worktree folder without a
+// worktree.json file, whose start branch pear does not know.
+func (r *Runner) worktreeFolderWithoutRecord() bool {
+	if _, ok, err := worktree.Read(r.Dir); err != nil || ok {
+		return false
+	}
+	return worktree.Existing(r.Root, r.Dir) != ""
+}
+
+// sessionFolder returns the worktree folder of the task, making it when needed.
+func (r *Runner) sessionFolder(ctx context.Context) (string, error) {
+	if r.worktreeReady {
+		return r.worktreeDir, nil
+	}
+	branch := ""
+	if task := artifact.LoadPartial(r.Dir); task.Implement != nil {
+		branch = task.Implement.Branch
+	}
+	folder, err := worktree.Ensure(ctx, worktree.Options{
+		Root:     r.Root,
+		Dir:      r.Dir,
+		TaskID:   r.TaskID,
+		Branch:   branch,
+		Worktree: r.Config.Worktree,
+		Notice:   r.notice,
+		LockFile: r.lockFile(),
+	})
+	if err != nil {
+		return "", r.prepareError(ctx, err)
+	}
+	if folder == r.Root {
+		r.notice("The project has no commit yet, so the agents work in your checkout.")
+	}
+	r.worktreeDir = folder
+	r.worktreeReady = true
+	return folder, nil
+}
+
+// retryError adds how to try a failed preparation again.
+type retryError struct {
+	err    error
+	taskID string
+}
+
+func (e *retryError) Error() string {
+	return e.err.Error() + " Run pear run " + e.taskID + " <spec> to try again."
+}
+
+func (e *retryError) Unwrap() error { return e.err }
+
+// prepareError adds how to try a failed preparation again. It adds nothing
+// when the user stopped the run or the message already names pear run.
+func (r *Runner) prepareError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	if _, ok := errors.AsType[*worktree.RunHintError](err); ok {
+		return err
+	}
+	retry := "Run pear run " + r.TaskID + " <spec> to try again."
+	if setupErr, ok := errors.AsType[*worktree.SetupError](err); ok {
+		return setupErr.WithHint(retry)
+	}
+	return &retryError{err: err, taskID: r.TaskID}
+}
+
+// notice sends lines of pear text when a progress receiver is set.
+func (r *Runner) notice(lines ...string) {
+	if r.Progress != nil {
+		r.Progress.Notice(lines...)
+	}
+}
+
+// trustNotice shows the trust file problem once per pear start.
+func (r *Runner) trustNotice(text string) {
+	if r.trustNoticed {
+		return
+	}
+	r.trustNoticed = true
+	r.notice(text)
 }
 
 // addUserCommits sets UserCommits for the plan and implement phases when the

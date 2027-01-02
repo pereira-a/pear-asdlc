@@ -19,6 +19,9 @@ func readChanges(ctx context.Context, root string, task artifact.Task) ([]gatevi
 	if impl == nil {
 		return nil, changes
 	}
+	if changes.Base == "" && impl.BaseBranch != "" {
+		changes.Base = impl.BaseBranch
+	}
 	changes.Branch = impl.Branch
 	tip, err := git.BranchTip(ctx, root, impl.Branch)
 	if err != nil {

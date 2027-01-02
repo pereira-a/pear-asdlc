@@ -11,23 +11,25 @@ import (
 
 // promptInput holds what the lines of a prompt depend on.
 type promptInput struct {
-	TaskID      string
-	Phase       artifact.Phase
-	SpecPath    string // absolute path of the task spec, for ingest
-	Headless    bool
-	Feedback    string   // text of the user
-	Continue    bool     // the prompt goes to a session that exists
-	Changed     []string // task files that changed after the session last ran
-	Branch      string
-	BranchTip   string // full hash of the branch tip
-	Retry       bool   // the run of implement after a NO_GO, or a feedback session after a NO_GO
-	UserCommits bool   // the branch can contain commits that implement.md does not name
-	VerifyAgain bool   // the choice verify again
-	SkipVerify  bool   // the choice skip verification
-	PR          bool   // the choice pull request
-	Unverified  bool   // GO verdict with commits without verification
-	Open        bool   // the run after the pull request approval
-	Commit      string // full hash of the approved commit, for an open run
+	TaskID         string
+	Phase          artifact.Phase
+	SpecPath       string // absolute path of the task spec, for ingest
+	Headless       bool
+	Feedback       string   // text of the user
+	Continue       bool     // the prompt goes to a session that exists
+	Changed        []string // task files that changed after the session last ran
+	Branch         string
+	BranchTip      string // full hash of the branch tip
+	Retry          bool   // the run of implement after a NO_GO, or a feedback session after a NO_GO
+	UserCommits    bool   // the branch can contain commits that implement.md does not name
+	VerifyAgain    bool   // the choice verify again
+	SkipVerify     bool   // the choice skip verification
+	PR             bool   // the choice pull request
+	Unverified     bool   // GO verdict with commits without verification
+	Open           bool   // the run after the pull request approval
+	Commit         string // full hash of the approved commit, for an open run
+	FirstImplement bool   // the first run of implement, before implement.md exists
+	StartBranch    string // the branch that the task started from
 }
 
 // phasePrompt returns the input of a headless run of one phase.
@@ -110,6 +112,12 @@ func promptSession(in promptInput) []string {
 	var lines []string
 	if in.Headless {
 		lines = append(lines, "No user is in this session. Do not wait for an answer. Write each question in the artifact.")
+	}
+	if in.FirstImplement {
+		if in.StartBranch != "" {
+			lines = append(lines, fmt.Sprintf("The task started from the branch %s. Write it as base_branch in implement.md.", in.StartBranch))
+		}
+		lines = append(lines, "Create the branch of the task from the commit that is checked out.")
 	}
 	if in.Phase == artifact.PhasePR && !in.Open {
 		lines = append(lines, "The user approves the pull request in pear, not in this session. Write it in pr.md with status prepared. Do not push and do not open a pull request.")

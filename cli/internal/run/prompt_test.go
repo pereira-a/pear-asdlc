@@ -1,12 +1,19 @@
 package run
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 func TestPromptKeepsFeedback(t *testing.T) {
@@ -60,6 +67,94 @@ func TestPromptForPR(t *testing.T) {
 			assert.Equal(t, tc.want, prompt(tc.in))
 		})
 	}
+}
+
+func TestPromptFirstImplement(t *testing.T) {
+	cases := []struct {
+		name        string
+		startBranch string
+		want        string
+	}{
+		{
+			name:        "with start branch",
+			startBranch: "main-cli",
+			want: "/skill:pear-implement Task ID: task-one\n" +
+				"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n" +
+				"The task started from the branch main-cli. Write it as base_branch in implement.md.\n" +
+				"Create the branch of the task from the commit that is checked out.\n",
+		},
+		{
+			name: "without start branch",
+			want: "/skill:pear-implement Task ID: task-one\n" +
+				"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n" +
+				"Create the branch of the task from the commit that is checked out.\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := promptInput{
+				TaskID: "task-one", Phase: artifact.PhaseImplement, Headless: true,
+				FirstImplement: true, StartBranch: tc.startBranch,
+			}
+			assert.Equal(t, tc.want, prompt(in))
+		})
+	}
+}
+
+func TestStartBranchForPromptAfterCheckoutChanges(t *testing.T) {
+	setup := func(t *testing.T) (string, string) {
+		root := setupSessionRepo(t)
+		runGitEnv(t, root, nil, "commit", "--allow-empty", "-m", "initial")
+		runGitEnv(t, root, nil, "checkout", "-b", "other")
+		taskDir := filepath.Join(root, ".agents", "work", "task-one")
+		require.NoError(t, os.MkdirAll(taskDir, 0o755))
+		return root, taskDir
+	}
+
+	t.Run("ready worktree keeps its start branch", func(t *testing.T) {
+		root, taskDir := setup(t)
+		require.NoError(t, worktree.Write(taskDir, worktree.Info{
+			Path: "/tmp/other-task-worktree", StartBranch: "main", StartCommit: "a1b2c3d",
+			ReadyAt: time.Now().UTC(),
+		}))
+		r := &Runner{Root: root, Dir: taskDir, TaskID: "task-one"}
+
+		assert.Equal(t, "main", r.startBranchForPrompt(context.Background()))
+	})
+
+	t.Run("failed preparation after a session keeps its start branch", func(t *testing.T) {
+		root, taskDir := setup(t)
+		require.NoError(t, worktree.Write(taskDir, worktree.Info{
+			Path: "/tmp/other-task-worktree", StartBranch: "main", StartCommit: "a1b2c3d",
+		}))
+		logPath := filepath.Join(taskDir, "logs", "plan-20270101T000000.000Z.jsonl")
+		require.NoError(t, runstate.WriteSession(runstate.SessionPath(logPath), runstate.Session{
+			Phase: "plan", StartedAt: time.Now().Add(-time.Hour).UTC(),
+		}))
+		r := &Runner{Root: root, Dir: taskDir, TaskID: "task-one"}
+
+		assert.Equal(t, "main", r.startBranchForPrompt(context.Background()))
+	})
+
+	t.Run("failed preparation before any session starts from checkout now", func(t *testing.T) {
+		root, taskDir := setup(t)
+		require.NoError(t, worktree.Write(taskDir, worktree.Info{
+			Path: "/tmp/other-task-worktree", StartBranch: "main", StartCommit: "a1b2c3d",
+		}))
+		r := &Runner{Root: root, Dir: taskDir, TaskID: "task-one"}
+
+		assert.Equal(t, "other", r.startBranchForPrompt(context.Background()))
+	})
+
+	t.Run("folder without record names no start", func(t *testing.T) {
+		root, taskDir := setup(t)
+		target, err := worktree.Dir(root, "task-one")
+		require.NoError(t, err)
+		require.NoError(t, os.MkdirAll(target, 0o755))
+		r := &Runner{Root: root, Dir: taskDir, TaskID: "task-one"}
+
+		assert.Empty(t, r.startBranchForPrompt(context.Background()))
+	})
 }
 
 func TestPromptLimitsVerifyFeedback(t *testing.T) {

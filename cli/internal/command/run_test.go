@@ -109,7 +109,9 @@ func TestRunContinuesAfterApprovalWithoutModel(t *testing.T) {
 	require.Equal(t, 2, fake.sessionCount())
 	assert.Equal(t, []string{"--mode", "json", "--model", "deepseek/deepseek-flash"}, fake.args(1)[:4])
 	assert.Equal(t, "/skill:pear-implement Task ID: task-one\n"+
-		"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n",
+		"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n"+
+		"The task started from the branch main. Write it as base_branch in implement.md.\n"+
+		"Create the branch of the task from the commit that is checked out.\n",
 		fake.args(1)[4])
 
 	data, readErr := os.ReadFile(filepath.Join(dir, "plan.md"))
@@ -1289,6 +1291,7 @@ func TestRunFeedbackNamesChanges(t *testing.T) {
 		base := commitRunFile(t, root, "base.txt", "one")
 		runGit(t, root, "checkout", "-b", "feat/task-one")
 		tip := commitRunFile(t, root, "agent.txt", "two")
+		runGit(t, root, "checkout", "main")
 		dir := runTaskDir(root)
 		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
 		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
@@ -1451,6 +1454,7 @@ func setupCommitTask(t *testing.T, withCommits bool) (root, base, agent, user st
 	verify := verifyGoWithCommit(runTaskID, 1, agent[:7]) +
 		"\n## Summary\n\nThe verify summary.\n\n## Findings\n\nV-1 note: a note.\n"
 	writeArtifact(t, filepath.Join(dir, "verify.md"), verify)
+	runGit(t, root, "checkout", "main")
 	return root, base, agent, user
 }
 

@@ -276,6 +276,7 @@ func TestSessionCommitsDuringARealRun(t *testing.T) {
 	runGit(t, root, "checkout", "-b", "other")
 	commitRunFile(t, root, "other.txt", "other")
 	runGit(t, root, "checkout", "-b", "feat/task-one", base)
+	runGit(t, root, "checkout", "main")
 	specPath := writeSpec(t)
 	dir := runTaskDir(root)
 	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)

@@ -74,6 +74,19 @@ models:
   pr: deepseek/deepseek-flash
 ```
 
+Add a `worktree` section to leave out folders from the copy into each task worktree, and to
+run one setup command after the copy:
+
+```yaml
+worktree:
+  exclude: [data/, .cache]
+  setup: uv sync
+```
+
+`exclude` has paths from the project root without patterns. `setup` is split at spaces. Single
+and double quotes keep words together, and there are no variables, pipes or `&&`. For more, name
+a script.
+
 ## Use
 
 Write the task in a Markdown file, choose a task ID, and run `pear` in your project:
@@ -117,6 +130,31 @@ Good to know:
   `run.json` records the last session, its result and its reason. It never decides
   the next action.
 
+### Where the agents work
+
+Each task runs in its own git worktree outside your checkout, at
+`~/.local/share/pear/worktrees/<repo>/<task-id>/`. The repository folder name has a short hash
+of the checkout path, so two repositories with the same name do not share a folder. The agents
+edit code in the worktree. Your checkout keeps its branch and its files. The task files stay in
+`.agents/work/<task-id>` in your checkout, and the worktree has a link to them at the same path.
+
+Before the first agent starts, pear copies the files that git ignores in your checkout, such as
+`node_modules` and `.env`. The copy shares disk space where the file system can. Pear leaves out
+`.agents/work`, paths in `worktree.exclude`, and Python environments (a folder with `pyvenv.cfg`).
+It never overwrites a path that exists in the worktree already: folders are merged and files are
+skipped. When there is no `worktree.setup` and pear leaves out a Python environment, it says so
+once. When `worktree.setup` fails, pear shows its message and starts no agent.
+
+The task starts from the branch that is checked out in your checkout. If the project has no
+commit yet, the agents work in your checkout and pear shows a notice. When the task already has a
+branch, pear uses that branch for the worktree. If your checkout is on that branch, switch it to
+another branch first. Pear says: `Your checkout is on feat/m9. Switch it to another branch, then
+run pear run M9 <spec> again.`
+
+Pear also finds your checkout when you start it inside one of its worktrees. In the overview,
+`enter` or `→` opens the Worktree section, `←` closes it, and `o` opens the worktree folder in
+your editor.
+
 ### Without pear
 
 The skills also work by hand, with any agent that supports Agent Skills. Install them with your
@@ -147,7 +185,7 @@ set `review: approved` in `plan.md` when you accept the plan.
 | `pear` | `cli/v1.0.0` | [`cli/CHANGELOG.md`](cli/CHANGELOG.md) |
 | Skills and templates | `v2.0.0` | [`CHANGELOG.md`](CHANGELOG.md) |
 
-`pear` 1.0 needs version 2.0 of the skills or later. To install these versions:
+`pear` 1.1 needs version 2.1 of the skills or later. To install these versions:
 
 ```bash
 go install github.com/pereira-a/pear-asdlc/cli/cmd/pear@v1.0.0

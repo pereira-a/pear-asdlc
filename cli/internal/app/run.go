@@ -6,15 +6,20 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 // startingLabel is the word for a held lock whose session has no phase yet.
 const startingLabel = "starting"
 
+// preparingLabel is the word for a held lock while the worktree is prepared.
+const preparingLabel = "preparing the worktree"
+
 // RunStatus is what the lock, run.json and the task files say about a run.
 type RunStatus struct {
 	Running     bool
 	Starting    bool
+	Preparing   bool
 	Phase       artifact.Phase
 	HasPhase    bool
 	Since       time.Time
@@ -42,6 +47,8 @@ func (a *App) RunLine() (string, bool, error) {
 	}
 	text := "unknown phase"
 	switch {
+	case info.Preparing:
+		text = preparingLabel
 	case info.Starting:
 		text = startingLabel
 	case info.HasPhase:
@@ -64,7 +71,7 @@ func joinRun(dir string, held bool, state runstate.State, exists bool, files map
 		info.Spec = state.Spec
 	}
 	if held && (!exists || state.EndedAt.IsZero()) {
-		return joinRunningRun(info, state, exists)
+		return joinRunningRun(dir, info, state, exists)
 	}
 	if !held && exists && state.EndedAt.IsZero() {
 		info.Interrupted = true
@@ -77,14 +84,21 @@ func joinRun(dir string, held bool, state runstate.State, exists bool, files map
 }
 
 // joinRunningRun fills the status of a run that holds the lock.
-func joinRunningRun(info RunStatus, state runstate.State, exists bool) RunStatus {
+func joinRunningRun(dir string, info RunStatus, state runstate.State, exists bool) RunStatus {
 	info.Running = true
 	info.Since = state.StartedAt
 	if !exists {
+		if preparingWorktree(dir) {
+			info.Preparing = true
+		}
 		return info
 	}
 	if state.Phase == "" {
-		info.Starting = true
+		if preparingWorktree(dir) {
+			info.Preparing = true
+		} else {
+			info.Starting = true
+		}
 		return info
 	}
 	if phase, ok := parseRunPhase(state.Phase); ok {
@@ -92,6 +106,12 @@ func joinRunningRun(info RunStatus, state runstate.State, exists bool) RunStatus
 		info.HasPhase = true
 	}
 	return info
+}
+
+// preparingWorktree reports whether the task has an unfinished worktree record.
+func preparingWorktree(dir string) bool {
+	info, ok, err := worktree.Read(dir)
+	return err == nil && ok && info.ReadyAt.IsZero()
 }
 
 // joinEndedRun fills the status of a run that ended and released the lock.

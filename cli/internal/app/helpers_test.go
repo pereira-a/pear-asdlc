@@ -331,5 +331,6 @@ func setupPRTask(t *testing.T) (root, dir, tip, specPath string) {
 	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(1))
 	writeArtifact(t, filepath.Join(dir, "implement.md"), implementCompleteBase(1, base[:7]))
 	writeArtifact(t, filepath.Join(dir, "verify.md"), verifySkipped(1, 1))
+	runGit(t, root, "checkout", "main")
 	return root, dir, tip, specPath
 }

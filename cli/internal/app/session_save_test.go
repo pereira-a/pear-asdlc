@@ -3,7 +3,9 @@ package app_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,18 +64,22 @@ func TestRunGoesOnWhenSessionFilesCannotBeWritten(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, gate)
 			assert.Equal(t, pipeline.GatePlanReview, gate.Action.Gate)
-			require.Len(t, rec.notices, 1)
-			assert.Contains(t, rec.notices[0], "pear could not save the session: ")
-			var ended, notice int
+			var saveNotices []string
+			for _, notice := range rec.notices {
+				if strings.Contains(notice, "pear could not save the session: ") {
+					saveNotices = append(saveNotices, notice)
+				}
+			}
+			require.Len(t, saveNotices, 1)
+			last := len(rec.events) - 1
+			assert.Equal(t, "notice", rec.events[last])
+			var ended int
 			for i, event := range rec.events {
 				if event == "ended" {
 					ended = i
 				}
-				if event == "notice" && notice == 0 {
-					notice = i
-				}
 			}
-			assert.Less(t, ended, notice, "the notice comes after SessionEnded")
+			assert.Less(t, ended, last, "the notice comes after SessionEnded")
 		})
 	}
 }
@@ -91,6 +97,9 @@ fi
 exit 99
 `
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "pi"), []byte(script), 0o755))
+	gitPath, err := exec.LookPath("git")
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(gitPath, filepath.Join(bin, "git")))
 	t.Setenv("PATH", bin)
 	rec := &noticeRecorder{recorder: &recorder{}}
 	a := app.New(newRunner(t, root, dir, specPath, rec))
@@ -120,5 +129,7 @@ func TestRunHasNoNoticeWhenLogCannotBeOpened(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Nil(t, gate)
-	assert.Empty(t, rec.notices)
+	for _, notice := range rec.notices {
+		assert.NotContains(t, notice, "pear could not save the session:")
+	}
 }

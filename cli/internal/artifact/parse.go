@@ -63,6 +63,7 @@ func parseImplement(f *fields) (*Implement, []error) {
 		f.errf("field %q: invalid value %q, want 7 to 64 lowercase hexadecimal characters", "base_commit", base)
 	}
 	p.BaseCommit = base
+	p.BaseBranch, _ = f.text("base_branch", false)
 	p.Commits = f.commits("commits")
 	p.StepsTotal, _ = f.integer("steps_total", 0, true)
 	p.StepsDone, _ = f.integer("steps_done", 0, true)
