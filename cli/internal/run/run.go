@@ -233,10 +233,7 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 		return err
 	}
 	if why == "" || why == whyRetry {
-		why, err = r.resolveWhy(phase, before != nil, why == whyRetry)
-		if err != nil {
-			return err
-		}
+		why = r.resolveWhy(phase, before != nil, why == whyRetry)
 	}
 	logName := string(phase)
 	if approved != "" {

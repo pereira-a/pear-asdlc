@@ -48,15 +48,15 @@ func (a *activeSession) recordSaveError(err error) {
 }
 
 // resolveWhy picks the automatic reason for a normal run of phase.
-func (r *Runner) resolveWhy(phase artifact.Phase, hasArtifact, retry bool) (sessionWhy, error) {
+func (r *Runner) resolveWhy(phase artifact.Phase, hasArtifact, retry bool) sessionWhy {
 	if retry {
-		return automaticWhy(phase, hasArtifact, true, nil), nil
+		return automaticWhy(phase, hasArtifact, true, nil)
 	}
 	sessions, err := runstate.Sessions(r.Dir)
 	if err != nil {
 		sessions = nil
 	}
-	return automaticWhy(phase, hasArtifact, false, sessions), nil
+	return automaticWhy(phase, hasArtifact, false, sessions)
 }
 
 // automaticWhy returns the reason after the explicit ones: retry, then resumed,
