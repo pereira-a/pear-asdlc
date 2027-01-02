@@ -1719,3 +1719,111 @@ func keysText(bindings []key.Binding) string {
 	}
 	return strings.Join(parts, "   ")
 }
+
+func implementFailSample() string {
+	return `---
+task_id: task-one
+phase: implement
+version: 1
+based_on_plan_version: 1
+status: failed
+gate: fail
+branch: feat/task-one
+base_commit: a1b2c3d
+commits: []
+steps_total: 3
+steps_done: 1
+deviations: 1
+---
+
+# Implement: retry failed orders
+
+## Summary
+
+The gate failed after the first phase.
+
+## Phase verification
+
+| Phase | Command | Result | Attempts | Commit |
+|-------|---------|--------|----------|--------|
+| P-1 | ` + "`go test ./...`" + ` | pass | 1 | |
+| P-2 | ` + "`go vet ./...`" + ` | fail | 3 | |
+
+## Gate
+
+| Check | Command | Exit code | Result |
+|-------|---------|-----------|--------|
+| Format | ` + "`gofmt -l .`" + ` | 0 | no changes |
+| Tests | ` + "`go test ./...`" + ` | 1 | one test failed |
+
+## Deviations
+
+| ID | Step | What happened | Needed |
+|----|------|---------------|--------|
+| DV-1 | S-3 | The worker has no policy field. | Permission to add the field. |
+`
+}
+
+func failCheckOverview(page app.PhasePage) app.Overview {
+	ov := overviewForPages("Implement failed", page)
+	ov.Gate = pipeline.GateFailed
+	ov.Current = artifact.PhaseImplement
+	ov.Needs = []app.NeedItem{
+		{ID: "P-2", Text: "go vet ./...", Phase: artifact.PhaseImplement, Lookup: "P-2"},
+		{ID: "Tests", Text: "go test ./...", Phase: artifact.PhaseImplement, Lookup: "Tests"},
+	}
+	return ov
+}
+
+func TestPhaseFailedCheckAndFirstCell(t *testing.T) {
+	page := pageFromContent(t, artifact.PhaseImplement, implementFailSample(), "implement failed, needs you", pipeline.StateFailed)
+	ov := failCheckOverview(page)
+
+	for _, tc := range []struct {
+		lookup string
+		title  string
+	}{{"Tests", "go test ./..."}, {"P-2", "fail"}} {
+		t.Run("overview enter "+tc.lookup, func(t *testing.T) {
+			root := newTestOverviewRoot(t, 120, 34, ov, newStyles(false))
+			overview := root.topScreen().(*overviewScreen)
+			selectOverviewRow(t, overview, "item:"+tc.lookup)
+			_, cmd := root.Update(keyCode(tea.KeyEnter))
+			require.NotNil(t, cmd)
+			msg := cmd()
+			_, cmd = root.Update(msg)
+			executeCmd(cmd)
+			phase, ok := root.topScreen().(*phaseScreen)
+			require.True(t, ok)
+			node := phase.currentRowNode()
+			require.NotNil(t, node)
+			assert.True(t, phase.isOpen(node))
+			assert.Equal(t, tc.title, markdown.Plain(node.title))
+		})
+	}
+
+	t.Run("failed check line and side remarks", func(t *testing.T) {
+		tree := buildPhaseTree(page, pipeline.GateFailed)
+		var tests, p2 *phaseNode
+		for _, node := range allPhaseNodes(tree) {
+			if node.firstCell == "Tests" {
+				tests = node
+			}
+			if node.id == "P-2" {
+				p2 = node
+			}
+		}
+		require.NotNil(t, tests)
+		require.NotNil(t, p2)
+		assert.Equal(t, "Tests", tests.id)
+		assert.Equal(t, "go test ./...", markdown.Plain(tests.title))
+		assert.Equal(t, "one test failed", markdown.Plain(tests.side))
+		assert.Equal(t, "fail", markdown.Plain(p2.title))
+		assert.Empty(t, p2.side)
+
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhaseImplement, false)
+		body := phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, "Tests")
+		assert.Contains(t, body, "go test ./...")
+		assert.Contains(t, body, "one test failed")
+	})
+}

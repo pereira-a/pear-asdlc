@@ -192,8 +192,8 @@ var knownSections = [...]knownSection{
 	{
 		phase: artifact.PhaseImplement, heading: headingGate,
 		title: titleChecksFailed, titleColumn: artifact.ColumnResult,
-		condition: gateFailed,
-		needsMe:   true,
+		sideColumn: artifact.ColumnResult, condition: gateFailed,
+		needsMe: true,
 	},
 	{
 		phase: artifact.PhaseImplement, heading: headingPhaseVerification,

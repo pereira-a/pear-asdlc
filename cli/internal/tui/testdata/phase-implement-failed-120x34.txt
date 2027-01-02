@@ -6,10 +6,10 @@
                           │   The gate does not pass yet.
  0 Overview               │
                           │›▾ Checks that did not pass  1
- 1 ◆ ingest           v1  │   ▸ Tests
+ 1 ◆ ingest           v1  │   ▸ Tests  go test ./...                                                           failing
  2 ✓ research             │
  3 ◆ plan             v1  │ ▾ Checks that did not pass  1
- 4 ✗ implement        v1  │   ▸ P-1   fail                                                                        fail
+ 4 ✗ implement        v1  │   ▸ P-1   fail
  5 ✓ verify               │
  6 ✓ pr                   │ ▾ Deviations  1
                           │   ▸ DV-1  The parser function is missing.

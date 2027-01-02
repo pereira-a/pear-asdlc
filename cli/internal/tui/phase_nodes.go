@@ -199,6 +199,9 @@ func sectionNode(section *outline.Section, needsState bool, seen map[string]int)
 		}
 		child := itemNode(item, section.Heading, key, seen)
 		if child != nil {
+			if section.Title == "Checks that did not pass" && child.id == "" {
+				failedCheckNode(child, item)
+			}
 			child.parent = node
 			node.children = append(node.children, child)
 		}
@@ -227,12 +230,13 @@ func itemNode(item *outline.Item, heading, parentKey string, seen map[string]int
 	}
 	key := itemKey(seen, heading, parentKey, path, item.ID == "")
 	node := &phaseNode{
-		key:    key,
-		id:     item.ID,
-		title:  item.Title,
-		side:   itemSide(item),
-		refs:   item.Refs,
-		column: item.Key.Name,
+		key:       key,
+		id:        item.ID,
+		title:     item.Title,
+		side:      itemSide(item),
+		refs:      item.Refs,
+		column:    item.Key.Name,
+		firstCell: strings.TrimSpace(markdown.Plain(item.Key.Value)),
 	}
 	if len(item.Fields) > 0 || strings.TrimSpace(item.Text) != "" {
 		node.parts = itemParts(item)
@@ -283,13 +287,40 @@ func itemKey(seen map[string]int, heading, parentKey, path string, noID bool) st
 	return fmt.Sprintf("%s#%d", base, seen[base])
 }
 
-// itemSide returns the side remark of an item.
+// failedCheckNode shows a failed check without an ID as its check name and
+// command, with the result as the side remark.
+func failedCheckNode(node *phaseNode, item *outline.Item) {
+	command := itemField(item, artifact.ColumnCommand)
+	if strings.TrimSpace(command) == "" {
+		return
+	}
+	check := strings.TrimSpace(markdown.Plain(item.Key.Value))
+	node.id = check
+	node.title = strings.TrimSpace(command)
+	if result := itemField(item, artifact.ColumnResult); strings.TrimSpace(result) != "" {
+		node.side = strings.TrimSpace(result)
+	}
+}
+
+// itemField returns the value of a named field of an item.
+func itemField(item *outline.Item, name string) string {
+	for _, field := range item.Fields {
+		if field.Name == name {
+			return field.Value
+		}
+	}
+	return ""
+}
+
+// itemSide returns the side remark of an item. A value equal to the title is
+// left out.
 func itemSide(item *outline.Item) string {
+	title := strings.TrimSpace(markdown.Plain(item.Title))
 	var parts []string
-	if value := strings.TrimSpace(item.Remark); value != "" {
+	if value := strings.TrimSpace(item.Remark); value != "" && value != title {
 		parts = append(parts, value)
 	}
-	if value := strings.TrimSpace(item.Side); value != "" && !containsFold(parts, value) {
+	if value := strings.TrimSpace(item.Side); value != "" && value != title && !containsFold(parts, value) {
 		parts = append(parts, value)
 	}
 	return strings.Join(parts, ", ")

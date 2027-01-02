@@ -7,10 +7,10 @@
    The gate does not pass yet.
 
 ›▾ Checks that did not pass  1
-   ▸ Tests
+   ▸ Tests  go test ./...                                              failing
 
  ▾ Checks that did not pass  1
-   ▸ P-1   fail                                                           fail
+   ▸ P-1   fail
 
  ▾ Deviations  1
    ▸ DV-1  The parser function is missing.
