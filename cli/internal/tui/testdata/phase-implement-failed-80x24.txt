@@ -1,0 +1,24 @@
+ pear   pear-asdlc › M11 › implement                               ◆ 5 need you
+ 0 task  1◆ingest 2✓research 3◆plan 4✗implement 5✓verify 6✓pr
+────────────────────────────────────────────────────────────────────────────────
+
+ ✗ implement failed, needs you                            v1 · deepseek-flash
+
+   The gate does not pass yet.
+
+›▾ Checks that did not pass  1
+   ▸ Tests
+
+ ▾ Checks that did not pass  1
+   ▸ P-1   fail                                                           fail
+
+ ▾ Deviations  1
+   ▸ DV-1  The parser function is missing.
+
+ ▸ Everything else in implement.md  1 section
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ enter collapse   z expand all   / search   o editor   1-6 phase   esc back   ?…

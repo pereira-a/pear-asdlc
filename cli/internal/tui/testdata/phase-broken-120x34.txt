@@ -1,0 +1,34 @@
+ pear   pear-asdlc › M11 › plan                                                                            ◆ 5 need you
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                          │
+ M11                      │   plan
+ Markdown with goldmark   │   pear cannot tell the state, because it cannot read plan.md.
+                          │   no frontmatter between two "---" lines
+ 0 Overview               │
+                          │   ---
+ 1   ingest           v1  │   task_id: M11
+ 2   research             │
+ 3 ✗ plan                 │
+ 4   implement            │
+ 5   verify               │
+ 6   pr                   │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ enter expand   z expand all   / search   o editor   1-6 phase   esc back   ? keys

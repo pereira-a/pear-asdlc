@@ -9,16 +9,16 @@
    g│  esc                back, always                                     │2h
     │  o                  open the file in your editor                     │
  Fai│  w                  next task that needs you                         │
-   b│  /                  filter                                           │3h
+   b│  0                  task overview                                    │3h
+    │  1 to 6             phase                                            │
+ Rea│  z                  expand all                                       │
+   p│  g                  IDs in the row                                   │1d
+    │  n p                next or previous match                           │
+ ▸ D│  /                  filter, or search in a phase                     │
     │  q                  quit from the task list                          │
- Rea│  ctrl+c             quit from everywhere                             │
-   p│                                                                      │1d
+    │  ctrl+c             quit from everywhere                             │
+    │                                                                      │
     ╰─ esc close ──────────────────────────────────────────────────────────╯
- ▸ Done  6
-
-
-
-
 
 ────────────────────────────────────────────────────────────────────────────────
  ↑↓ move   enter open   / filter   w next that needs you   ? keys   q quit

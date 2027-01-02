@@ -339,14 +339,18 @@ func (m *phaseScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		return m.startSearch()
 	case "n":
-		if m.searchActive && len(m.matches) > 0 {
-			m.nextMatch()
+		if m.searchActive {
+			if len(m.matches) > 0 {
+				m.nextMatch()
+			}
 			return nil
 		}
 		return noticeCmd("Search first, with /.")
 	case "p":
-		if m.searchActive && len(m.matches) > 0 {
-			m.previousMatch()
+		if m.searchActive {
+			if len(m.matches) > 0 {
+				m.previousMatch()
+			}
 			return nil
 		}
 		return noticeCmd("Search first, with /.")

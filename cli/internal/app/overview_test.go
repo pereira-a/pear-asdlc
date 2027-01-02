@@ -1413,3 +1413,70 @@ func TestOverviewPhasePages(t *testing.T) {
 		assert.Empty(t, ingest.Problem)
 	})
 }
+
+func TestOverviewUnreadablePages(t *testing.T) {
+	const id = "task-one"
+	cases := []struct {
+		name         string
+		files        map[string]string
+		brokenFile   string
+		otherFile    string
+		otherPhase   artifact.Phase
+		problemMatch string
+	}{
+		{
+			name: "broken frontmatter",
+			files: map[string]string{
+				"ingest.md": ovIngest(),
+				"plan.md":   "---\ntask_id: task-one\n",
+			},
+			brokenFile: "plan.md", otherFile: "ingest.md", otherPhase: artifact.PhaseIngest,
+			problemMatch: `no frontmatter between two "---" lines`,
+		},
+		{
+			name: "missing field",
+			files: map[string]string{
+				"ingest.md": ovIngest(),
+				"plan.md":   "---\ntask_id: task-one\nphase: plan\nversion: 1\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: pending\n---\n",
+			},
+			brokenFile: "plan.md", otherFile: "ingest.md", otherPhase: artifact.PhaseIngest,
+			problemMatch: `field "decisions_for_review": missing value`,
+		},
+		{
+			name: "version that is too new",
+			files: map[string]string{
+				"ingest.md":   ovIngest(),
+				"research.md": strings.Replace(ovResearch(), "based_on_ingest_version: 1", "based_on_ingest_version: 2", 1),
+			},
+			brokenFile: "research.md", otherFile: "ingest.md", otherPhase: artifact.PhaseIngest,
+			problemMatch: "is newer than version 1 of ingest.md",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := listRepo(t)
+			listWrite(t, root, id, tc.files)
+			ov := ovRead(t, root)
+			require.Len(t, ov.Pages, 6)
+			var broken, other app.PhasePage
+			for _, page := range ov.Pages {
+				if page.Phase.File() == tc.brokenFile {
+					broken = page
+				}
+				if page.Phase == tc.otherPhase {
+					other = page
+				}
+			}
+			assert.Contains(t, broken.Problem, tc.problemMatch)
+			assert.NotEmpty(t, broken.Raw)
+			assert.Equal(t, string(broken.Phase), broken.State)
+			assert.Empty(t, broken.Symbol)
+			assert.Equal(t, "pear cannot tell the state, because it cannot read "+tc.brokenFile+".", broken.Warning)
+			assert.Empty(t, other.Problem)
+			assert.NotEmpty(t, other.Outline.Sections)
+			assert.Equal(t, string(other.Phase), other.State)
+			assert.Empty(t, other.Symbol)
+			assert.Equal(t, "pear cannot tell the state, because it cannot read "+tc.brokenFile+".", other.Warning)
+		})
+	}
+}

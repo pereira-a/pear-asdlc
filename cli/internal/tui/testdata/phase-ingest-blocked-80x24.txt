@@ -1,0 +1,24 @@
+ pear   pear-asdlc › M11 › ingest                                  ◆ 5 need you
+ 0 task  1◆ingest 2✓research 3◆plan 4✓implement 5✓verify 6✓pr
+────────────────────────────────────────────────────────────────────────────────
+
+ ◆ ingest blocked, 2 questions for you                    v1 · deepseek-flash
+
+   give feedback with pear-ingest
+   You decide with pear run for now.
+
+   The parser changes, so the questions below need an answer first.
+
+›▾ Blocking questions  2
+   ▸ Q-1   What counts as a real terminal?
+   ▸ Q-2   Must the command also approve a pull request?
+
+ ▸ Everything else in ingest.md  1 section
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ enter collapse   z expand all   / search   o editor   1-6 phase   esc back   ?…

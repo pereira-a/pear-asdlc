@@ -1,0 +1,24 @@
+ pear   pear-asdlc › M11 › verify                                  ◆ 5 need you
+ 0 task  1◆ingest 2✓research 3◆plan 4✓implement 5✓verify 6✓pr
+────────────────────────────────────────────────────────────────────────────────
+
+ ✓ verify GO                                             v3 · claude-opus-5-6
+   Verified commit  d4e5f6a
+
+   GO, with no blockers. A real push is not tested yet.
+
+›▸ Notes  1
+
+ ▸ Other criteria  1 of 1 met
+
+ ▸ Gate, run again  1 of 1 pass
+
+ ▸ Everything else in verify.md  1 section
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ enter expand   z expand all   / search   o editor   1-6 phase   esc back   ? k…

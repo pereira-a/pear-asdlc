@@ -1,0 +1,24 @@
+ pear   pear-asdlc › M11 › plan                                    ◆ 5 need you
+ 0 task  1◆ingest 2✓research 3◆plan 4✓implement 5✓verify 6✓pr
+────────────────────────────────────────────────────────────────────────────────
+
+ ◆ plan needs your review                                v1 · claude-opus-5-6  ┃
+   Approve accepts every proposal that you leave as it is.                     ┃
+                                                                               ┃
+   approve   give feedback with pear-plan                                      ┃
+   You decide with pear run for now.                                           ┃
+                                                                               ┃
+   <All text in ASD-STE100.>                                                   ┃
+                                                                               ┃
+   goldmark replaces the parser in cli/internal/markdown. The API of the       ┃
+   package stays almost the same, so most callers do not change.               ┃
+                                                                               ┃
+ ▾ Open decisions  5                                                           ┃
+   ▸ DR-1  What does pear show for a table without rows? (Q-2)
+   ▸ DR-2  Do you accept the differences of the task?
+›  ▾ DR-3  Do you accept the differences that the task does not list?
+            Proposal
+            Proposal three is long enough to show on its own line below the
+            label.
+────────────────────────────────────────────────────────────────────────────────
+ enter collapse   z expand all   / search   o editor   1-6 phase   esc back   ?…

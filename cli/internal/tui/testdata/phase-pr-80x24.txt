@@ -1,0 +1,24 @@
+ pear   pear-asdlc › M11 › pr                                      ◆ 5 need you
+ 0 task  1◆ingest 2✓research 3◆plan 4✓implement 5✓verify 6◆pr
+────────────────────────────────────────────────────────────────────────────────
+
+ ◆ pr needs your approval                                 v1 · deepseek-flash  ┃
+   Opens as  draft pull request, feat/m9 → main-cli, 7 commits                 ┃
+                                                                               ┃
+   approve   give feedback with pear-pr                                        ┃
+   You decide with pear run for now.                                           ┃
+                                                                               ┃
+›▾ Title                                                                       ┃
+    feat(cli): run the PR phase headless with an approval gate                 ┃
+                                                                               ┃
+ ▾ Description  as the reviewer sees it                                        ┃
+    Summary                                                                    ┃
+                                                                               ┃
+    The PR phase now runs headless and prepares the pull request in pr.md. pear┃
+    shows the prepared pull request at a new gate and writes the approval      ┃
+    itself.
+
+    Changes
+
+────────────────────────────────────────────────────────────────────────────────
+ enter collapse   z expand all   / search   o editor   1-6 phase   esc back   ?…

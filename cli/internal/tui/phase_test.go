@@ -411,6 +411,18 @@ func TestPhaseAllTextEscapes(t *testing.T) {
 	for _, want := range []string{"model", "What does pear show?", "Proposal one.", "goldmark replaces", "Initial plan"} {
 		assert.Contains(t, ansi.Strip(out), want)
 	}
+
+	raw := "---\ntask_id: M11\n\x1b[2J\x1b]52;c;abc\x07"
+	broken := app.PhasePage{
+		Phase: artifact.PhasePlan, Exists: true, Path: filepath.Join(t.TempDir(), "plan.md"),
+		State: "plan", Problem: "bad \x1b[31mraw", Raw: raw,
+	}
+	brokenOv := overviewForPages("Markdown with goldmark", broken)
+	brokenScreen := newTestPhaseScreen(120, 40, brokenOv, artifact.PhasePlan, true)
+	brokenOut := brokenScreen.view(120, brokenScreen.bodyHeight())
+	assert.NotContains(t, brokenOut, "\x1b]")
+	assert.NotContains(t, brokenOut, "\x1b[2J")
+	assert.Contains(t, ansi.Strip(brokenOut), "task_id: M11")
 }
 
 func TestPhaseBrokenAndMissingArtifact(t *testing.T) {
@@ -1053,9 +1065,14 @@ func TestPhaseNewVersionWhileReading(t *testing.T) {
 		s := newTestPhaseScreen(120, 80, ov, artifact.PhasePlan, false)
 		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
 		s.handleKey(keyCode(tea.KeyEnter))
+		require.NotNil(t, s.currentRowNode())
+		assert.Equal(t, "DR-1", s.currentRowNode().id)
 		next := overviewForPages("Markdown with goldmark", edited)
 		s.overview.ov = next
 		s.update(overviewMsg{owner: s.overview, ov: next})
+		require.NotNil(t, s.currentRowNode())
+		assert.Equal(t, "DR-1", s.currentRowNode().id)
+		assert.True(t, s.isOpen(s.currentRowNode()))
 		body := phaseBody(s, 120, s.bodyHeight())
 		assert.Contains(t, body, "Edited by hand.")
 		assert.NotContains(t, body, "changed in v")
@@ -1097,4 +1114,411 @@ func (m *phaseScreen) findNodeByID(id string) *phaseNode {
 		}
 	}
 	return nil
+}
+
+func storedPage(t *testing.T, phase artifact.Phase, content, state string, symbol pipeline.State) app.PhasePage {
+	t.Helper()
+	page := pageFromContent(t, phase, content, state, symbol)
+	return page
+}
+
+func storedOverview(current artifact.Phase, gate pipeline.GateKind, broken string, pages ...app.PhasePage) app.Overview {
+	filled := map[artifact.Phase]app.PhasePage{}
+	for _, page := range pages {
+		filled[page.Phase] = page
+	}
+	ov := app.Overview{
+		ID: "M11", Title: "Markdown with goldmark", Current: current, Gate: gate, Broken: broken,
+		Changes: app.Changes{},
+	}
+	var all []app.PhasePage
+	var phases []app.PhaseResult
+	for _, phase := range artifact.Phases() {
+		page, ok := filled[phase]
+		if !ok {
+			page = app.PhasePage{Phase: phase, State: string(phase)}
+		}
+		all = append(all, page)
+		state := page.Symbol
+		if state == "" {
+			state = pipeline.StateDone
+		}
+		var result app.PhaseResult
+		result.Phase = phase
+		result.Version = page.Version
+		result.State = state
+		result.Result = page.State
+		phases = append(phases, result)
+	}
+	ov.Pages = all
+	ov.Phases = phases
+	return ov
+}
+
+func storedIngestBlocked() string {
+	return `---
+task_id: M11
+phase: ingest
+version: 1
+status: complete
+gate: block
+open_questions: 2
+blocking_questions: 2
+assumptions: 0
+model: deepseek-flash
+---
+
+# Ingest: Markdown with goldmark
+
+## Summary
+
+The parser changes, so the questions below need an answer first.
+
+## Open questions
+
+| ID | Question | Blocking | Who can answer |
+|----|----------|----------|----------------|
+| Q-1 | What counts as a real terminal? | yes | PO |
+| Q-2 | Must the command also approve a pull request? | yes | PO |
+
+## Changelog
+
+| Version | Change |
+|---------|--------|
+| 1 | Initial ingest |
+`
+}
+
+func storedImplementFailed() string {
+	return `---
+task_id: M11
+phase: implement
+version: 1
+based_on_plan_version: 1
+status: failed
+gate: fail
+branch: feat/m11
+base_commit: a1b2c3d
+commits: []
+steps_total: 2
+steps_done: 1
+deviations: 1
+model: deepseek-flash
+---
+
+# Implement: Markdown with goldmark
+
+## Summary
+
+The gate does not pass yet.
+
+## Phase verification
+
+| Phase | Command | Result |
+|-------|---------|--------|
+| P-1 | ` + "`go test ./...`" + ` | fail |
+
+## Gate
+
+| Check | Command | Exit code | Result |
+|-------|---------|-----------|--------|
+| Tests | ` + "`go test ./...`" + ` | 1 | failing |
+
+## Deviations
+
+| ID | Step | What happened | Needed |
+|----|------|---------------|--------|
+| DV-1 | S-1 | The parser function is missing. | Add the function. |
+
+## Changelog
+
+| Version | Change |
+|---------|--------|
+| 1 | Initial implementation |
+`
+}
+
+func storedVerifyGO() string {
+	return `---
+task_id: M11
+phase: verify
+version: 3
+based_on_plan_version: 1
+based_on_implement_version: 1
+status: complete
+verdict: GO
+blockers: 0
+notes: 1
+verified_commit: d4e5f6a
+model: claude-opus-5-6
+---
+
+# Verify: Markdown with goldmark
+
+## Summary
+
+GO, with no blockers. A real push is not tested yet.
+
+## Acceptance criteria
+
+| AC | Verdict | Notes |
+|----|---------|-------|
+| AC-1 | met | The test passes. |
+
+## Findings
+
+| ID | Severity | Finding | Evidence | Returns to |
+|----|----------|---------|----------|------------|
+| V-1 | note | The message is shorter. | log | pear-implement |
+
+## Gate (re-run)
+
+| Check | Command | Exit code | Result |
+|-------|---------|-----------|--------|
+| Tests | ` + "`go test ./...`" + ` | 0 | all pass |
+
+## Changelog
+
+| Version | Change |
+|---------|--------|
+| 3 | Initial verification |
+`
+}
+
+func storedPRPrepared() string {
+	return `---
+task_id: M11
+phase: pr
+version: 1
+based_on_verify_version: 3
+status: prepared
+review: pending
+approval:
+head_commit: d4e5f6a0123456789abcdef0123456789abcdef0
+base: main-cli
+head: feat/m9
+state: draft
+labels: []
+reviewers: []
+pr_url:
+pr_number:
+failure:
+model: deepseek-flash
+---
+
+# PR: Markdown with goldmark
+
+## Needs attention
+
+None.
+
+## Changelog
+
+| Version | Change |
+|---------|--------|
+| 1 | Pull request prepared |
+
+## Title
+
+` + "`feat(cli): run the PR phase headless with an approval gate`" + `
+
+## Description
+
+Summary
+
+The PR phase now runs headless and prepares the pull request in pr.md. pear shows
+the prepared pull request at a new gate and writes the approval itself.
+
+Changes
+
+- pr.md has a prepared state. It holds the title, description, branches, commit,
+  state, labels, reviewers and a Needs attention section.
+- pear has two new gates, pr review and open failed.
+`
+}
+
+func phaseScreenCase(t *testing.T, name string, width, height int) *rootModel {
+	t.Helper()
+	plan := func() app.PhasePage {
+		page := storedPage(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+		page.Version = 1
+		page.Model = "claude-opus-5-6"
+		page.GateLine = "Approve accepts every proposal that you leave as it is."
+		page.Choices = []string{"approve", "give feedback with pear-plan"}
+		return page
+	}
+	ingest := func() app.PhasePage {
+		page := storedPage(t, artifact.PhaseIngest, storedIngestBlocked(), "ingest blocked, 2 questions for you", pipeline.StateNeedsReview)
+		page.Choices = []string{"give feedback with pear-ingest"}
+		return page
+	}
+	implement := func() app.PhasePage {
+		return storedPage(t, artifact.PhaseImplement, storedImplementFailed(), "implement failed, needs you", pipeline.StateFailed)
+	}
+	verify := func() app.PhasePage {
+		page := storedPage(t, artifact.PhaseVerify, storedVerifyGO(), "verify GO", pipeline.StateDone)
+		page.Facts = []string{"Verified commit  d4e5f6a"}
+		return page
+	}
+	pr := func() app.PhasePage {
+		page := storedPage(t, artifact.PhasePR, storedPRPrepared(), "pr needs your approval", pipeline.StateNeedsReview)
+		page.Choices = []string{"approve", "give feedback with pear-pr"}
+		page.Facts = []string{"Opens as  draft pull request, feat/m9 → main-cli, 7 commits"}
+		return page
+	}
+
+	var ov app.Overview
+	var phase artifact.Phase
+	prepare := func(*rootModel) {}
+	switch name {
+	case "plan":
+		ov = storedOverview(artifact.PhasePlan, pipeline.GatePlanReview, "", ingest(), plan())
+		phase = artifact.PhasePlan
+	case "decision":
+		ov = storedOverview(artifact.PhasePlan, pipeline.GatePlanReview, "", ingest(), plan())
+		phase = artifact.PhasePlan
+		prepare = func(root *rootModel) {
+			phase := root.topScreen().(*phaseScreen)
+			selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-3" })
+			phase.handleKey(keyCode(tea.KeyEnter))
+			selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-3" })
+		}
+	case "ingest-blocked":
+		ov = storedOverview(artifact.PhaseIngest, pipeline.GateQuestions, "", ingest(), plan())
+		phase = artifact.PhaseIngest
+	case "implement-failed":
+		ov = storedOverview(artifact.PhaseImplement, pipeline.GateFailed, "", ingest(), plan(), implement())
+		phase = artifact.PhaseImplement
+	case "verify-go":
+		ov = storedOverview(artifact.PhaseVerify, "", "", ingest(), plan(), verify())
+		phase = artifact.PhaseVerify
+	case "pr":
+		ov = storedOverview(artifact.PhasePR, pipeline.GatePRReview, "", ingest(), plan(), verify(), pr())
+		phase = artifact.PhasePR
+	case "search":
+		ov = storedOverview(artifact.PhasePlan, pipeline.GatePlanReview, "", ingest(), plan())
+		phase = artifact.PhasePlan
+		prepare = func(root *rootModel) {
+			phase := root.topScreen().(*phaseScreen)
+			typeSearch(t, phase, "differences")
+		}
+	case "links":
+		planPage := plan()
+		planPage.Outline = pageFromContent(t, artifact.PhasePlan,
+			strings.Replace(planFiveDecisions(), "Reason one.", "Reason one refers to AC-2.", 1),
+			"plan needs your review", pipeline.StateNeedsReview).Outline
+		ingestPage := storedPage(t, artifact.PhaseIngest, ingestWithAC2(), "ingest done", pipeline.StateDone)
+		verifyPage := storedPage(t, artifact.PhaseVerify, verifyWithAC2(), "verify GO, needs your review", pipeline.StateNeedsReview)
+		ingestPage.Version = 1
+		verifyPage.Version = 1
+		ov = storedOverview(artifact.PhasePlan, pipeline.GatePlanReview, "", ingestPage, planPage, verifyPage)
+		phase = artifact.PhasePlan
+		prepare = func(root *rootModel) {
+			phase := root.topScreen().(*phaseScreen)
+			selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-1" })
+			_, cmd := root.Update(keyText('g'))
+			if cmd != nil {
+				root.Update(cmd())
+			}
+		}
+	case "broken":
+		raw := "---\ntask_id: M11\n"
+		broken := app.PhasePage{
+			Phase: artifact.PhasePlan, Exists: true, Path: "/project/plan.md",
+			State: "plan", Warning: "pear cannot tell the state, because it cannot read plan.md.",
+			Problem: `no frontmatter between two "---" lines`, Raw: raw,
+		}
+		ov = storedOverview(artifact.PhasePlan, "", "plan.md", ingest(), broken)
+		phase = artifact.PhasePlan
+	}
+	m := newTestOverviewRoot(t, width, height, ov, newStyles(true))
+	ovs := m.topScreen().(*overviewScreen)
+	phaseScreen := ovs.phaseScreen(phase)
+	phaseScreen.update(tea.WindowSizeMsg{Width: width, Height: height})
+	m.screens = append(m.screens, phaseScreen)
+	prepare(m)
+	return m
+}
+
+func TestPhaseScreens(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+	}{
+		{"plan"}, {"decision"}, {"ingest-blocked"}, {"implement-failed"},
+		{"verify-go"}, {"pr"}, {"search"}, {"links"}, {"broken"},
+	} {
+		for _, size := range []struct {
+			w, h int
+			suf  string
+		}{{120, 34, "120x34"}, {80, 24, "80x24"}} {
+			t.Run(tc.name+"/"+size.suf, func(t *testing.T) {
+				m := phaseScreenCase(t, tc.name, size.w, size.h)
+				got := trimmedLines(ansi.Strip(m.View().Content))
+				assert.Equal(t, readScreen(t, "phase-"+tc.name+"-"+size.suf+".txt"), got)
+			})
+		}
+	}
+}
+
+func TestPhaseZMixesOpenRows(t *testing.T) {
+	page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+	s.handleKey(keyCode(tea.KeyEnter))
+	s.handleKey(keyText('z'))
+	for _, node := range allPhaseNodes(s.tree) {
+		assert.True(t, s.isOpen(node), node.key)
+	}
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
+	s.handleKey(keyCode(tea.KeyEnter))
+	assert.False(t, s.isOpen(s.findNodeByID("DR-1")))
+	s.handleKey(keyText('z'))
+	for _, node := range allPhaseNodes(s.tree) {
+		assert.True(t, s.isOpen(node), node.key)
+	}
+	s.handleKey(keyText('z'))
+	for _, node := range allPhaseNodes(s.tree) {
+		assert.False(t, s.isOpen(node), node.key)
+	}
+}
+
+func TestPhaseWithoutArtifact(t *testing.T) {
+	page := app.PhasePage{Phase: artifact.PhaseImplement, Exists: false, State: "implement"}
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(120, 34, ov, artifact.PhaseImplement, false)
+	assert.Equal(t, "implement has not started yet.", s.prompt())
+	assert.Equal(t, "implement has not started yet.", noticeText(t, s.handleKey(keyCode(tea.KeyEnter))))
+	assert.Empty(t, s.keys())
+}
+
+func TestPhaseBrokenTaskOtherPhasesOpenWithDigits(t *testing.T) {
+	ingest := pageFromContent(t, artifact.PhaseIngest, ingestWithAC2(), "ingest", "")
+	broken := app.PhasePage{
+		Phase: artifact.PhasePlan, Exists: true, Path: filepath.Join(t.TempDir(), "plan.md"),
+		State: "plan", Warning: "pear cannot tell the state, because it cannot read plan.md.",
+		Problem: `no frontmatter between two "---" lines`, Raw: "---\ntask_id: M11\n",
+	}
+	ov := overviewForPages("Markdown with goldmark", ingest, broken)
+	ov.Broken = "plan.md"
+	root := newTestOverviewRoot(t, 120, 34, ov, newStyles(false))
+	_, cmd := root.Update(keyText('3'))
+	require.NotNil(t, cmd)
+	msg := cmd()
+	_, cmd = root.Update(msg)
+	executeCmd(cmd)
+	brokenScreen, ok := root.topScreen().(*phaseScreen)
+	require.True(t, ok)
+	assert.Equal(t, artifact.PhasePlan, brokenScreen.phase)
+	assert.Contains(t, phaseBody(brokenScreen, 120, brokenScreen.bodyHeight()), "no frontmatter")
+
+	_, cmd = root.Update(keyText('1'))
+	require.NotNil(t, cmd)
+	msg = cmd()
+	_, cmd = root.Update(msg)
+	executeCmd(cmd)
+	ingestScreen, ok := root.topScreen().(*phaseScreen)
+	require.True(t, ok)
+	assert.Equal(t, artifact.PhaseIngest, ingestScreen.phase)
+	assert.Contains(t, phaseBody(ingestScreen, 120, ingestScreen.bodyHeight()), "Ingest summary")
 }
