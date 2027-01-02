@@ -1,6 +1,7 @@
 package command_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,7 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/command"
+	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
@@ -153,6 +156,16 @@ func TestRunHoldsLockAndRecordsSession(t *testing.T) {
 	statusOut, _, statusErr := runPear(t, "", "status", runTaskID)
 	require.NoError(t, statusErr)
 	assert.Contains(t, statusOut, "Task: task-one\nRuns:   plan, since "+state.StartedAt.Local().Format("15:04")+"\n")
+
+	tasks, listErr := app.NewTaskList(root).Read(context.Background())
+	require.NoError(t, listErr)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, app.GroupRunning, tasks[0].Group)
+	assert.Equal(t, "plan", tasks[0].Need)
+	ov, ovErr := app.NewOverviewReader(root, runTaskID).Read(context.Background())
+	require.NoError(t, ovErr)
+	assert.Equal(t, "plan running", ov.State)
+	assert.Equal(t, pipeline.StateRunning, ov.Symbol)
 
 	second := startPearProcess(t, root, "", "run", runTaskID, specPath)
 	start := time.Now()
@@ -299,6 +312,16 @@ func TestRecordFailureBeforeSession(t *testing.T) {
 	assert.Zero(t, state.AgentPID)
 	assert.Equal(t, specPath, state.Spec)
 	assertNoTemporaryFiles(t, dir)
+
+	tasks, listErr := app.NewTaskList(root).Read(context.Background())
+	require.NoError(t, listErr)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, app.GroupFailed, tasks[0].Group)
+	assert.Equal(t, "failed: pi does not list the skill pear-verify", tasks[0].Need)
+	ov, ovErr := app.NewOverviewReader(root, runTaskID).Read(context.Background())
+	require.NoError(t, ovErr)
+	assert.Equal(t, "failed: pi does not list the skill pear-verify", ov.State)
+	assert.Equal(t, pipeline.StateFailed, ov.Symbol)
 }
 
 func TestRecordFailureOfSession(t *testing.T) {

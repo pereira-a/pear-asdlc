@@ -31,6 +31,21 @@ func padCell(text string, width int) string {
 	return text + strings.Repeat(" ", pad)
 }
 
+// formatDuration returns a duration as 41s, 2m 41s or 1h 02m.
+func formatDuration(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d/time.Second))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm %02ds", int(d/time.Minute), int(d/time.Second)%60)
+	default:
+		return fmt.Sprintf("%dh %02dm", int(d/time.Hour), int(d/time.Minute)%60)
+	}
+}
+
 // formatAge returns the age of a time as now, 4m, 2h or 3d.
 func formatAge(d time.Duration) string {
 	switch {

@@ -519,3 +519,19 @@ func snapshot(t *testing.T, root string) map[string]fileState {
 	require.NoError(t, err)
 	return states
 }
+
+func TestStatusIgnoresRunJSON(t *testing.T) {
+	_, dir := setupStatusTask(t, "---\nstatus: open\n---\n# Task\n")
+	before, _, err := run(t, "status", runTaskID)
+	require.NoError(t, err)
+
+	ended := time.Now().UTC()
+	require.NoError(t, runstate.Write(dir, runstate.State{
+		Phase: "plan", StartedAt: ended.Add(-time.Minute),
+		EndedAt: ended, Result: runstate.ResultEnded,
+	}))
+
+	after, _, err := run(t, "status", runTaskID)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}

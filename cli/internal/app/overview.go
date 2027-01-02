@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
 // Overview is the data of the overview screen of one task.
@@ -27,6 +29,8 @@ type Overview struct {
 	NotCompared string
 	Link        string
 	Broken      string
+	Log         string
+	Interrupted bool
 
 	Symbol  pipeline.State
 	Gate    pipeline.GateKind
@@ -80,13 +84,23 @@ type OverviewReader struct {
 	root   string
 	taskID string
 
-	last        Overview
-	loaded      bool
-	files       map[string]fileStamp
-	source      string
-	branches    []string
-	branchFiles map[string]fileStamp
-	commonDir   string
+	last          Overview
+	loaded        bool
+	task          artifact.Task
+	status        pipeline.Status
+	notCompared   string
+	stale         bool
+	files         map[string]fileStamp
+	source        string
+	branches      []string
+	branchFiles   map[string]fileStamp
+	commonDir     string
+	runState      runstate.State
+	runExists     bool
+	runStamp      fileStamp
+	hasRunStamp   bool
+	runStatus     RunStatus
+	lastRunStatus RunStatus
 }
 
 // NewOverviewReader returns a reader for the overview of one task.
@@ -98,11 +112,25 @@ func NewOverviewReader(root, taskID string) *OverviewReader {
 func (r *OverviewReader) forget() {
 	r.last = Overview{}
 	r.loaded = false
+	r.task = artifact.Task{}
+	r.status = pipeline.Status{}
+	r.notCompared = ""
+	r.stale = false
 	r.files = nil
 	r.source = ""
 	r.branches = nil
 	r.branchFiles = nil
 	r.commonDir = ""
+}
+
+// resetRun drops the remembered lock and run.json state.
+func (r *OverviewReader) resetRun() {
+	r.runState = runstate.State{}
+	r.runExists = false
+	r.runStamp = fileStamp{}
+	r.hasRunStamp = false
+	r.runStatus = RunStatus{}
+	r.lastRunStatus = RunStatus{}
 }
 
 // Read returns the overview of the task. It reads the files and calls git only
@@ -111,84 +139,85 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 	dir, err := artifact.TaskDir(r.root, r.taskID)
 	if err != nil {
 		r.forget()
+		r.resetRun()
 		return Overview{}, err
 	}
-	if r.loaded && r.unchanged(dir) {
+	held, err := runstate.Held(dir)
+	if err != nil {
+		r.forget()
+		return Overview{}, err
+	}
+	stamps := snapshot(dir, r.source)
+	r.refreshRun(dir, held, stamps)
+	if r.loaded && r.sameInputs(stamps) && r.runStatus == r.lastRunStatus && (!r.stale || r.runStatus.Running) {
 		return r.last, nil
 	}
 	if err := r.recordFiles(ctx, dir); err != nil {
 		r.forget()
 		return Overview{}, err
 	}
+	r.runStatus = joinRun(dir, held, r.runState, r.runExists, r.files)
 	task, status, notCompared, err := run.ReadSourceState(ctx, r.root, dir)
 	if err != nil {
 		if fileErr, ok := errors.AsType[*artifact.FileError](err); ok {
-			r.forget()
-			return r.brokenOverview(dir, fileErr), nil
+			return r.handleFileError(ctx, dir, fileErr)
 		}
 		r.forget()
 		return Overview{}, err
 	}
-	commits, changes := readChanges(ctx, r.root, task)
-	action := status.Next
-	phases := phaseResults(task, status)
-	ov := Overview{
-		ID:          r.taskID,
-		Title:       documentTitle(task),
-		NotCompared: notCompared,
-		Broken:      "",
-		Symbol:      pipeline.StateNotStarted,
-		Gate:        action.Gate,
-		Choices:     choiceLabels(action),
-		Phases:      phases,
-		Changes:     changes,
-		Spec:        readSpec(r.root, dir, task.Documents),
-		Notice:      specNotice(task, status),
-		Link:        overviewLink(task),
-	}
-	if action.Kind == pipeline.ActionAsk {
-		view := gateview.Build(gateview.Input{
-			Dir: dir, Task: task, Action: action,
-			Documents: task.Documents, Commits: commits,
-		})
-		var totalText string
-		ov.Needs, ov.NeedTitle, ov.NeedTotal, ov.More, totalText = buildNeeds(view)
-		ov.State = totalText
-	} else {
-		ov.NeedTitle = ""
-	}
-	ov.State, ov.Symbol = overviewState(task, status, ov.State)
-	ov.Detail = overviewDetail(phases, action)
-	ov.Current = overviewCurrent(action)
-	if changes.Problem != "" {
-		r.forget()
-		return ov, nil
-	}
-	r.last = ov
-	r.loaded = true
-	return ov, nil
+	return r.finishBuild(ctx, dir, task, status, notCompared)
 }
 
-// unchanged reports whether the task files and branch files did not change.
-func (r *OverviewReader) unchanged(dir string) bool {
-	stamps := snapshot(dir, r.source)
+// refreshRun tests the lock and reads run.json when its size or time changed.
+func (r *OverviewReader) refreshRun(dir string, held bool, stamps map[string]fileStamp) {
+	stamp, hasStamp := stamps[runstate.StatePath(dir)]
+	if hasStamp != r.hasRunStamp || (hasStamp && stamp != r.runStamp) {
+		if hasStamp {
+			state, exists, err := runstate.Read(dir)
+			if err != nil {
+				exists = false
+			}
+			r.runState = state
+			r.runExists = exists
+		} else {
+			r.runState = runstate.State{}
+			r.runExists = false
+		}
+		r.runStamp = stamp
+		r.hasRunStamp = hasStamp
+	}
+	r.runStatus = joinRun(dir, held, r.runState, r.runExists, stamps)
+}
+
+// sameInputs reports whether the task files and branch files did not change.
+func (r *OverviewReader) sameInputs(stamps map[string]fileStamp) bool {
+	if !maps.Equal(stamps, r.files) {
+		return false
+	}
 	var branch map[string]fileStamp
 	if r.commonDir != "" && len(r.branches) > 0 {
 		branch = branchStamps(r.commonDir, r.branches)
 	}
-	return maps.Equal(stamps, r.files) && maps.Equal(branch, r.branchFiles)
+	return maps.Equal(branch, r.branchFiles)
 }
 
 // recordFiles records the source file and the branch files before the task is loaded.
 func (r *OverviewReader) recordFiles(ctx context.Context, dir string) error {
 	task, err := artifact.Load(dir)
 	if err != nil {
-		r.source = ""
-		r.branches = nil
-		r.files = snapshot(dir, "")
-		r.branchFiles = nil
+		if !r.loaded {
+			r.source = ""
+			r.branches = nil
+			r.branchFiles = nil
+			r.files = snapshot(dir, "")
+		}
 		return nil
 	}
+	return r.saveTaskFiles(ctx, dir, task)
+}
+
+// saveTaskFiles records the source and branch of a loaded task.
+func (r *OverviewReader) saveTaskFiles(ctx context.Context, dir string, task artifact.Task) error {
 	source := ""
 	if src := ingestSource(task.Documents); src != "" {
 		if path, problem := run.SourceFile(r.root, &artifact.Ingest{Source: src}); problem == "" {
@@ -214,6 +243,167 @@ func (r *OverviewReader) recordFiles(ctx context.Context, dir string) error {
 	return nil
 }
 
+// handleFileError keeps the last readable task while the run is active.
+func (r *OverviewReader) handleFileError(ctx context.Context, dir string, fileErr *artifact.FileError) (Overview, error) {
+	if !r.runStatus.Running {
+		r.forget()
+		return r.brokenOverview(dir, fileErr), nil
+	}
+	if r.loaded {
+		ov := r.buildOverview(ctx, dir, r.task, r.status, r.notCompared)
+		r.last = ov
+		r.stale = true
+		r.lastRunStatus = r.runStatus
+		r.files = snapshot(dir, r.source)
+		if len(r.branches) > 0 {
+			r.branchFiles = branchStamps(r.commonDir, r.branches)
+		} else {
+			r.branchFiles = nil
+		}
+		return ov, nil
+	}
+	task := artifact.LoadPartial(dir)
+	notCompared := run.CompareSource(dir, r.root, &task)
+	status, err := run.Evaluate(ctx, r.root, task)
+	if err != nil {
+		r.forget()
+		return Overview{}, err
+	}
+	if err := r.saveTaskFiles(ctx, dir, task); err != nil {
+		r.forget()
+		return Overview{}, err
+	}
+	ov := r.buildOverview(ctx, dir, task, status, notCompared)
+	r.task = task
+	r.status = status
+	r.notCompared = notCompared
+	r.last = ov
+	r.loaded = true
+	r.stale = true
+	r.lastRunStatus = r.runStatus
+	return ov, nil
+}
+
+// finishBuild stores a new overview of the task.
+func (r *OverviewReader) finishBuild(ctx context.Context, dir string, task artifact.Task, status pipeline.Status, notCompared string) (Overview, error) {
+	ov := r.buildOverview(ctx, dir, task, status, notCompared)
+	r.task = task
+	r.status = status
+	r.notCompared = notCompared
+	if ov.Changes.Problem != "" {
+		r.forget()
+		return ov, nil
+	}
+	r.last = ov
+	r.loaded = true
+	r.stale = false
+	r.lastRunStatus = r.runStatus
+	return ov, nil
+}
+
+// buildOverview builds the overview of a loaded task and applies the run state.
+func (r *OverviewReader) buildOverview(ctx context.Context, dir string, task artifact.Task, status pipeline.Status, notCompared string) Overview {
+	commits, changes := readChanges(ctx, r.root, task)
+	action := status.Next
+	phases := phaseResults(task, status)
+	ov := Overview{
+		ID:          r.taskID,
+		Title:       documentTitle(task, r.taskID),
+		NotCompared: notCompared,
+		Broken:      "",
+		Symbol:      pipeline.StateNotStarted,
+		Gate:        action.Gate,
+		Choices:     choiceLabels(action),
+		Phases:      phases,
+		Changes:     changes,
+		Spec:        readSpec(r.root, dir, task.Documents, r.runStatus.Spec),
+		Notice:      specNotice(task, status),
+		Link:        overviewLink(task),
+	}
+	if action.Kind == pipeline.ActionAsk {
+		view := gateview.Build(gateview.Input{
+			Dir: dir, Task: task, Action: action,
+			Documents: task.Documents, Commits: commits,
+		})
+		var totalText string
+		ov.Needs, ov.NeedTitle, ov.NeedTotal, ov.More, totalText = buildNeeds(view)
+		ov.State = totalText
+	} else {
+		ov.NeedTitle = ""
+	}
+	ov.State, ov.Symbol = overviewState(task, status, ov.State)
+	ov.Detail = overviewDetail(phases, action)
+	ov.Current = overviewCurrent(action)
+	r.applyRunStatus(&ov, task)
+	return ov
+}
+
+// applyRunStatus puts a running, failed or interrupted session over the
+// state that the artifacts give.
+func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task) {
+	run := r.runStatus
+	switch {
+	case run.Running:
+		ov.Gate = ""
+		ov.Choices = nil
+		ov.Needs = nil
+		ov.NeedTitle = ""
+		ov.NeedTotal = 0
+		ov.More = 0
+		ov.Detail = ""
+		ov.Symbol = pipeline.StateRunning
+		switch {
+		case run.Starting:
+			ov.State = startingLabel
+		case run.HasPhase:
+			ov.State = string(run.Phase) + " running"
+			ov.Current = run.Phase
+			setOverviewPhase(ov.Phases, run.Phase, pipeline.StateRunning)
+			if run.Phase == artifact.PhaseImplement && task.Implement != nil && task.Implement.StepsTotal > 0 {
+				ov.Detail = fmt.Sprintf("%d of %d steps", task.Implement.StepsDone, task.Implement.StepsTotal)
+			}
+		default:
+			ov.State = "running"
+		}
+	case run.Failed:
+		ov.Symbol = pipeline.StateFailed
+		if run.HasPhase {
+			ov.State = failedState(run.Phase, true, run.Reason)
+			ov.Current = run.Phase
+			setOverviewPhase(ov.Phases, run.Phase, pipeline.StateFailed)
+		} else {
+			ov.State = failedState("", false, run.Reason)
+		}
+		if run.Log != "" {
+			ov.Log = filepath.ToSlash(filepath.Join(".agents", "work", r.taskID, run.Log))
+		}
+	case run.Interrupted:
+		ov.Interrupted = true
+	}
+}
+
+// failedState returns the state line of a failed session.
+func failedState(phase artifact.Phase, hasPhase bool, reason string) string {
+	text := "failed"
+	if hasPhase {
+		text = string(phase) + " failed"
+	}
+	if reason == "" {
+		return text
+	}
+	return text + ": " + reason
+}
+
+// setOverviewPhase changes the state of one phase in the overview.
+func setOverviewPhase(phases []PhaseResult, phase artifact.Phase, state pipeline.State) {
+	for i := range phases {
+		if phases[i].Phase == phase {
+			phases[i].State = state
+			return
+		}
+	}
+}
+
 // taskBranches returns the task branch and the base branch, sorted and unique.
 func taskBranches(task artifact.Task) []string {
 	var branches []string
@@ -237,11 +427,11 @@ func (r *OverviewReader) brokenOverview(dir string, fileErr *artifact.FileError)
 	}
 	return Overview{
 		ID:     r.taskID,
-		Title:  readTitle(dir),
+		Title:  readTitle(dir, r.taskID),
 		State:  state,
 		Symbol: pipeline.StateFailed,
 		Broken: fileErr.File,
-		Spec:   readSpec(r.root, dir, docs),
+		Spec:   readSpec(r.root, dir, docs, r.runStatus.Spec),
 	}
 }
 
@@ -411,8 +601,9 @@ func ingestSource(docs artifact.Documents) string {
 	return ""
 }
 
-// readSpec returns the task spec or the copy spec.md in the task folder.
-func readSpec(root, dir string, docs artifact.Documents) Spec {
+// readSpec returns the task spec, the copy spec.md in the task folder, or the
+// spec path of run.json when there is no other source.
+func readSpec(root, dir string, docs artifact.Documents, runSpec string) Spec {
 	if src := ingestSource(docs); src != "" {
 		if path, problem := run.SourceFile(root, &artifact.Ingest{Source: src}); problem == "" {
 			if data, err := os.ReadFile(path); err == nil {
@@ -426,15 +617,24 @@ func readSpec(root, dir string, docs artifact.Documents) Spec {
 	}
 	copyPath := filepath.Join(dir, "spec.md")
 	data, err := os.ReadFile(copyPath)
-	if err != nil {
-		return Spec{Copy: true, Problem: err.Error()}
+	if err == nil {
+		return Spec{
+			Path: copyPath,
+			Name: displayPath(root, copyPath),
+			Text: string(data),
+			Copy: true,
+		}
 	}
-	return Spec{
-		Path: copyPath,
-		Name: displayPath(root, copyPath),
-		Text: string(data),
-		Copy: true,
+	if runSpec != "" {
+		if data, readErr := os.ReadFile(runSpec); readErr == nil {
+			return Spec{
+				Path: runSpec,
+				Name: displayPath(root, runSpec),
+				Text: string(data),
+			}
+		}
 	}
+	return Spec{Copy: true, Problem: err.Error()}
 }
 
 // displayPath returns the path relative to root when it is inside root.

@@ -84,6 +84,12 @@ func CompareSource(dir, root string, task *artifact.Task) string {
 	return ""
 }
 
+// Evaluate returns the status of task with the tip of its task branch.
+func Evaluate(ctx context.Context, root string, task artifact.Task) (pipeline.Status, error) {
+	_, status, err := evaluate(ctx, root, task)
+	return status, err
+}
+
 // evaluate looks up the branch tip and evaluates the next action of a task.
 func evaluate(ctx context.Context, root string, task artifact.Task) (artifact.Task, pipeline.Status, error) {
 	branchTip := ""
