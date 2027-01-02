@@ -12,6 +12,9 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 )
 
+// rawRowKey is the key of the original text row of a broken file.
+const rawRowKey = "raw"
+
 // phaseScreen shows the artifact of one phase.
 type phaseScreen struct {
 	styles   styles
@@ -19,13 +22,15 @@ type phaseScreen struct {
 	phase    artifact.Phase
 	prose    *prose
 
-	page      app.PhasePage
-	tree      *phaseTree
-	hasPage   bool
-	changed   map[string]int
-	change    string
-	hasBar    bool
-	hasChange bool
+	page             app.PhasePage
+	tree             *phaseTree
+	seen             app.PhasePage
+	hasSeen          bool
+	rememberedCursor string
+	changed          map[string]int
+	change           string
+	hasBar           bool
+	hasChange        bool
 
 	width  int
 	height int
@@ -77,47 +82,53 @@ func newPhaseScreen(ov *overviewScreen, phase artifact.Phase) *phaseScreen {
 	return m
 }
 
-// syncPage reads the page of this phase from the overview data.
+// syncPage reads the page of this phase from the overview data. The screen
+// always shows the newest page; seen is the last readable page and the base of
+// the next comparison.
 func (m *phaseScreen) syncPage() {
 	newPage := app.PhasePage{Phase: m.phase, State: string(m.phase)}
-	found := false
 	for _, p := range m.overview.ov.Pages {
 		if p.Phase == m.phase {
 			newPage = p
-			found = true
 			break
 		}
 	}
-	if !found {
-		newPage.State = string(m.phase)
-	}
-	if !m.hasPage {
-		m.page = newPage
-		m.tree = buildPhaseTree(newPage, m.overview.ov.Gate)
-		m.hasPage = true
-		return
-	}
-	readableNew := newPage.Exists && newPage.Problem == ""
-	readableOld := m.page.Exists && m.page.Problem == ""
-	if !readableNew {
-		// Keep the last page while the file is missing or cannot be read.
-		return
-	}
-	oldTree := m.tree
 	newTree := buildPhaseTree(newPage, m.overview.ov.Gate)
-	if readableOld && newPage.Version > m.page.Version {
+	readable := newPage.Exists && newPage.Problem == ""
+	if !readable {
+		if m.cursorKey != "" && m.cursorKey != rawRowKey {
+			m.rememberedCursor = m.cursorKey
+		}
+		m.page = newPage
+		m.tree = newTree
+		m.cursorKey = ""
+		m.cursorPos = 0
+		return
+	}
+	oldCursor := m.cursorKey
+	if m.rememberedCursor != "" {
+		oldCursor = m.rememberedCursor
+	}
+	var oldTree *phaseTree
+	higher := m.hasSeen && newPage.Version > m.seen.Version
+	if m.hasSeen {
+		oldTree = buildPhaseTree(m.seen, m.overview.ov.Gate)
+	}
+	if higher {
 		m.compareVersions(oldTree, newTree, newPage.Version)
 		m.setChangeLine(newPage, newPage.Version)
 	}
-	oldOpen := m.cursorKey
-	if oldOpen == "" {
-		layout := m.buildLines(bodyWidth(m.width))
-		m.keepCursorIn(layout.rows)
-		oldOpen = m.cursorKey
-	}
+	m.seen = newPage
+	m.hasSeen = true
 	m.page = newPage
 	m.tree = newTree
-	m.openMovedSections(oldTree, oldOpen)
+	m.rememberedCursor = ""
+	if oldCursor != "" {
+		m.cursorKey = oldCursor
+	}
+	if higher {
+		m.openMovedSections(oldTree, oldCursor)
+	}
 }
 
 // compareVersions marks changed and new nodes with the new version.
@@ -362,7 +373,7 @@ func (m *phaseScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // missingNotice returns the notice of a phase without an artifact.
 func (m *phaseScreen) missingNotice() string {
-	return string(m.phase) + " has not started yet."
+	return string(m.phase) + " has no artifact now."
 }
 
 // isOpen reports whether a node is open.
@@ -437,7 +448,12 @@ func (m *phaseScreen) takeAnchor(key string) phaseAnchor {
 func (m *phaseScreen) restoreAnchor(anchor phaseAnchor) {
 	layout := m.currentLayout()
 	if anchor.key != "" {
-		m.cursorKey = anchor.key
+		for _, row := range layout.rows {
+			if row.key == anchor.key {
+				m.cursorKey = anchor.key
+				break
+			}
+		}
 	}
 	m.keepCursorIn(layout.rows)
 	height := m.bodyHeight()
@@ -658,7 +674,11 @@ func (m *phaseScreen) header(width int) header {
 // keys returns the key bindings of the last row.
 func (m *phaseScreen) keys() []key.Binding {
 	if m.missing() {
-		return nil
+		return []key.Binding{
+			key.NewBinding(key.WithKeys("0", "1", "2", "3", "4", "5", "6"), key.WithHelp("0-6", "phase")),
+			key.NewBinding(key.WithKeys(keyEsc), key.WithHelp(keyEsc, "back")),
+			key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keys")),
+		}
 	}
 	if m.searching || m.searchActive {
 		return m.searchKeys()
@@ -696,7 +716,7 @@ func (m *phaseScreen) keys() []key.Binding {
 // prompt returns the notice or search text before the keys in the last row.
 func (m *phaseScreen) prompt() string {
 	if m.missing() {
-		return m.missingNotice()
+		return ""
 	}
 	return m.searchPrompt()
 }

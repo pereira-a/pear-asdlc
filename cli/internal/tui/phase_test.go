@@ -1106,20 +1106,31 @@ func TestPhaseNewVersionWhileReading(t *testing.T) {
 		assert.NotContains(t, body, "Version 1 is here.")
 	})
 
-	t.Run("missing or broken file keeps the last page", func(t *testing.T) {
+	t.Run("broken file shows the new page and readable returns", func(t *testing.T) {
 		page := pageFromContent(t, artifact.PhasePlan,
 			planWithDecisions(1, "Proposal one.", "Proposal two.", false, false, changelog1),
 			"plan needs your review", pipeline.StateNeedsReview)
+		page.Choices = []string{"approve", "give feedback with pear-plan"}
 		ov := overviewForPages("Markdown with goldmark", page)
 		s := newTestPhaseScreen(120, 80, ov, artifact.PhasePlan, false)
+		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
+		s.handleKey(keyCode(tea.KeyEnter))
+		cursor := s.cursorKey
+
 		broken := app.PhasePage{
 			Phase: artifact.PhasePlan, Exists: true, Path: page.Path,
-			State: "plan", Problem: `no frontmatter between two "---" lines`,
+			State: "plan", Warning: "pear cannot tell the state, because it cannot read plan.md.",
+			Problem: `no frontmatter between two "---" lines`, Raw: "---\ntask_id: M11\n",
 		}
 		mid := overviewForPages("Markdown with goldmark", broken)
 		s.overview.ov = mid
 		s.update(overviewMsg{owner: s.overview, ov: mid})
-		assert.Contains(t, phaseBody(s, 120, s.bodyHeight()), "Summary v1")
+		body := phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, `no frontmatter between two "---" lines`)
+		assert.Contains(t, body, "task_id: M11")
+		assert.NotContains(t, body, "Summary v1")
+		assert.NotContains(t, body, "plan needs your review")
+		assert.NotContains(t, body, "approve")
 
 		nextPage := pageFromContent(t, artifact.PhasePlan,
 			planWithDecisions(2, "Proposal one v2.", "Proposal two.", false, false, changelog2),
@@ -1127,11 +1138,49 @@ func TestPhaseNewVersionWhileReading(t *testing.T) {
 		final := overviewForPages("Markdown with goldmark", nextPage)
 		s.overview.ov = final
 		s.update(overviewMsg{owner: s.overview, ov: final})
-		body := phaseBody(s, 120, s.bodyHeight())
+		body = phaseBody(s, 120, s.bodyHeight())
 		assert.Contains(t, body, "Summary v2.")
 		assert.Contains(t, body, "changed in v2")
 		assert.Contains(t, body, "I changed DR-1 and moved DR-3.")
+		assert.Equal(t, cursor, s.cursorKey)
+		require.NotNil(t, s.findNodeByID("DR-1"))
+		assert.True(t, s.isOpen(s.findNodeByID("DR-1")))
 	})
+
+	t.Run("missing file shows no artifact and keeps place for later", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan,
+			planWithDecisions(1, "Proposal one.", "Proposal two.", false, false, changelog1),
+			"plan needs your review", pipeline.StateNeedsReview)
+		page.Choices = []string{"approve", "give feedback with pear-plan"}
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 80, ov, artifact.PhasePlan, false)
+		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
+		s.handleKey(keyCode(tea.KeyEnter))
+		cursor := s.cursorKey
+
+		missing := app.PhasePage{Phase: artifact.PhasePlan, Exists: false, State: "plan not started"}
+		mid := overviewForPages("Markdown with goldmark", missing)
+		s.overview.ov = mid
+		s.update(overviewMsg{owner: s.overview, ov: mid})
+		body := phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, "plan has no artifact now.")
+		assert.NotContains(t, body, "Summary v1")
+		assert.NotContains(t, body, "approve")
+		keys := keysText(s.keys())
+		assert.Contains(t, keys, "esc back")
+		assert.Contains(t, keys, "0-6 phase")
+		assert.NotContains(t, keys, "enter expand")
+
+		final := overviewForPages("Markdown with goldmark", page)
+		s.overview.ov = final
+		s.update(overviewMsg{owner: s.overview, ov: final})
+		body = phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, "Summary v1.")
+		assert.Equal(t, cursor, s.cursorKey)
+		require.NotNil(t, s.findNodeByID("DR-1"))
+		assert.True(t, s.isOpen(s.findNodeByID("DR-1")))
+	})
+
 }
 
 func (m *phaseScreen) findNodeByID(id string) *phaseNode {
@@ -1516,9 +1565,12 @@ func TestPhaseWithoutArtifact(t *testing.T) {
 	page := app.PhasePage{Phase: artifact.PhaseImplement, Exists: false, State: "implement"}
 	ov := overviewForPages("Markdown with goldmark", page)
 	s := newTestPhaseScreen(120, 34, ov, artifact.PhaseImplement, false)
-	assert.Equal(t, "implement has not started yet.", s.prompt())
-	assert.Equal(t, "implement has not started yet.", noticeText(t, s.handleKey(keyCode(tea.KeyEnter))))
-	assert.Empty(t, s.keys())
+	body := phaseBody(s, 120, s.bodyHeight())
+	assert.Contains(t, body, "implement has no artifact now.")
+	assert.Equal(t, "implement has no artifact now.", noticeText(t, s.handleKey(keyCode(tea.KeyEnter))))
+	keys := keysText(s.keys())
+	assert.Contains(t, keys, "esc back")
+	assert.Contains(t, keys, "0-6 phase")
 }
 
 func TestPhaseBrokenTaskOtherPhasesOpenWithDigits(t *testing.T) {

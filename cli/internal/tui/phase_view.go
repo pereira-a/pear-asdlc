@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -50,6 +51,10 @@ func (m *phaseScreen) buildLinesForce(contentWidth int, forceOpen bool) phaseLay
 		limit:     min(maxProseWidth, max(contentWidth-1, 1)),
 		forceOpen: forceOpen,
 	}
+	if m.missing() {
+		b.addLine(-1, false, plain(" "), styled(fmt.Sprintf("%s has no artifact now.", m.phase), b.styles.id))
+		return b.layout
+	}
 	m.addStateLines(b)
 	if m.page.Problem != "" && m.page.Raw != "" || m.page.Problem != "" && len(m.tree.sections) == 0 {
 		b.addProblemPage(m.page.Problem, m.page.Raw)
@@ -71,7 +76,7 @@ func (m *phaseScreen) buildLinesForce(contentWidth int, forceOpen bool) phaseLay
 // addStateLines adds the state line and the lines under it.
 func (m *phaseScreen) addStateLines(b *layoutBuilder) {
 	b.addLine(-1, false, b.stateSpans()...)
-	if m.hasChange {
+	if m.hasChange && m.page.Exists && m.page.Problem == "" {
 		if m.hasBar {
 			width := max(b.limit-5, 1)
 			for _, line := range b.prose.block(m.change, width) {
@@ -147,7 +152,7 @@ func (b *layoutBuilder) addProblemPage(problem, raw string) {
 	b.addBlank()
 	row := len(b.layout.rows)
 	b.layout.rows = append(b.layout.rows, phaseRow{
-		key: "raw", node: &phaseNode{key: "raw", title: strings.TrimSpace(problem)},
+		key: rawRowKey, node: &phaseNode{key: rawRowKey, title: strings.TrimSpace(problem)},
 	})
 	for i, line := range literalLines(raw, max(b.limit-3, 1)) {
 		b.addLine(row, i == 0, plain(spaces(2)+line))
