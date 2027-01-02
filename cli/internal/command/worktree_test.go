@@ -140,12 +140,14 @@ exit 0
 	assert.Contains(t, msg, "exit code 3")
 	assert.Contains(t, msg, "setup line two")
 	assert.Contains(t, msg, "logs/setup-")
+	assert.True(t, strings.HasSuffix(msg, " Run pear run task-one <spec> to try again."), msg)
 	state, ok, readErr := runstate.Read(dir)
 	require.NoError(t, readErr)
 	require.True(t, ok)
 	assert.Empty(t, state.Phase)
 	assert.Equal(t, runstate.ResultFailed, state.Result)
 	assert.Contains(t, state.Reason, "setup command")
+	assert.True(t, strings.HasSuffix(state.Reason, " Run pear run task-one <spec> to try again."), state.Reason)
 	info, ok, readErr := worktree.Read(dir)
 	require.NoError(t, readErr)
 	require.True(t, ok)
@@ -213,6 +215,35 @@ exit 0
 	assert.Equal(t, specContent, string(data))
 }
 
+func TestStopDuringSetupHasNoRetryMessage(t *testing.T) {
+	root := setupRunRepo(t)
+	stateDir := t.TempDir()
+	started := filepath.Join(stateDir, "started")
+	setupScript := fmt.Sprintf(`#!/bin/sh
+trap 'exit 0' TERM
+touch %q
+while true; do sleep 0.05; done
+`, started)
+	writeExecutable(t, filepath.Join(root, "setup.sh"), setupScript)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "pear.yaml"), []byte("worktree:\n  setup: ./setup.sh\n"), 0o644))
+	runGit(t, root, "add", "setup.sh", "pear.yaml")
+	runGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", "setup")
+	specPath := writeSpec(t)
+	dir := filepath.Join(root, ".agents", "work", runTaskID)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	newFakePi(t, settledEvents)
+
+	p := startPearProcess(t, root, "", "run", runTaskID, specPath)
+	waitForFile(t, started)
+	require.NoError(t, p.cmd.Process.Signal(syscall.SIGINT))
+	_ = p.wait(t, 10*time.Second)
+
+	assert.NotContains(t, p.out.String()+p.errOut.String(), "to try again.")
+}
+
 func TestTaskBranchWorktreeAndErrors(t *testing.T) {
 	root := setupRunRepo(t)
 	base := commitRunFile(t, root, "base.txt", "one")
@@ -230,6 +261,7 @@ func TestTaskBranchWorktreeAndErrors(t *testing.T) {
 	_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Your checkout is on feat/task-one. Switch it to another branch, then run pear run task-one <spec> again.")
+	assert.NotContains(t, err.Error(), "to try again.")
 	assert.Equal(t, 0, fake.sessionCount())
 
 	runGit(t, root, "checkout", "main")

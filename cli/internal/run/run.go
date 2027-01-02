@@ -350,7 +350,7 @@ func (r *Runner) sessionFolder(ctx context.Context) (string, error) {
 		LockFile: r.lockFile(),
 	})
 	if err != nil {
-		return "", err
+		return "", r.prepareError(ctx, err)
 	}
 	if folder == r.Root {
 		r.notice("The project has no commit yet, so the agents work in your checkout.")
@@ -358,6 +358,27 @@ func (r *Runner) sessionFolder(ctx context.Context) (string, error) {
 	r.worktreeDir = folder
 	r.worktreeReady = true
 	return folder, nil
+}
+
+// retryError adds how to try a failed preparation again.
+type retryError struct {
+	err    error
+	taskID string
+}
+
+func (e *retryError) Error() string {
+	return e.err.Error() + " Run pear run " + e.taskID + " <spec> to try again."
+}
+
+func (e *retryError) Unwrap() error { return e.err }
+
+// prepareError adds how to try a failed preparation again. It adds nothing
+// when the user stopped the run or the message already names pear run.
+func (r *Runner) prepareError(ctx context.Context, err error) error {
+	if ctx.Err() != nil || strings.Contains(err.Error(), "pear run") {
+		return err
+	}
+	return &retryError{err: err, taskID: r.TaskID}
 }
 
 // notice sends lines of pear text when a progress receiver is set.

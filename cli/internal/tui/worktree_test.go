@@ -195,6 +195,17 @@ func TestWorktreeLongPathAt80(t *testing.T) {
 	}
 }
 
+func TestOverviewShowsRetryMessageAt80(t *testing.T) {
+	ov := failedOverview()
+	ov.State = "failed: setup command: ./setup.sh ended with exit code 3\nLog: /project/.agents/work/M11/logs/setup.log Run pear run M11 <spec> to try again."
+	body := overviewContent(t, 80, 24, ov)
+	compact := strings.Join(strings.Fields(strings.ReplaceAll(body, "┃", " ")), " ")
+	assert.Contains(t, compact, "Run pear run M11 <spec> to try again.")
+	for line := range strings.SplitSeq(body, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 80)
+	}
+}
+
 func TestWorktreeSizeCommand(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "file"), make([]byte, 4096), 0o644))
