@@ -309,7 +309,7 @@ func buildSourceTree(root string, entries []ignoreEntry, excluded []string) (*tr
 		}
 		if info.IsDir() {
 			node := tree.add(entry.path, kindDir)
-			if err := walkSourceDir(root, entry.path, node, ex); err != nil {
+			if err := walkDirContents(root, entry.path, node, ex); err != nil {
 				return nil, err
 			}
 			continue
@@ -349,27 +349,33 @@ func markPythonEnvs(root, rel string, node *treeNode) {
 	}
 }
 
-// walkSourceDir adds the contents of a folder of root to node without
+// walkDirContents adds the contents of a folder of root to node without
 // following links or opening excluded paths.
-func walkSourceDir(root, rel string, node *treeNode, excluded []string) error {
-	full := filepath.Join(root, filepath.FromSlash(rel))
+func walkDirContents(root, rel string, node *treeNode, excluded []string) error {
+	full := root
+	if rel != "" {
+		full = filepath.Join(root, filepath.FromSlash(rel))
+	}
 	entries, err := os.ReadDir(full)
 	if err != nil {
-		return fmt.Errorf("read ignored folder %s: %w", full, err)
+		return fmt.Errorf("read folder %s: %w", full, err)
 	}
 	for _, entry := range entries {
-		childRel := rel + "/" + entry.Name()
-		if isExcludedPath(childRel, excluded) {
+		childRel := entry.Name()
+		if rel != "" {
+			childRel = rel + "/" + entry.Name()
+		}
+		if excluded != nil && isExcludedPath(childRel, excluded) {
 			continue
 		}
-		childFull := filepath.Join(root, filepath.FromSlash(childRel))
+		childFull := filepath.Join(full, entry.Name())
 		info, err := os.Lstat(childFull)
 		if err != nil {
-			return fmt.Errorf("read ignored path %s: %w", childFull, err)
+			return fmt.Errorf("read %s: %w", childFull, err)
 		}
 		if info.IsDir() {
 			child := node.add(entry.Name(), kindDir)
-			if err := walkSourceDir(root, childRel, child, excluded); err != nil {
+			if err := walkDirContents(root, childRel, child, excluded); err != nil {
 				return err
 			}
 			continue
@@ -386,42 +392,10 @@ func walkSourceDir(root, rel string, node *treeNode, excluded []string) error {
 // readTree builds the tree of every path in root. It never follows links.
 func readTree(root string) (*treeNode, error) {
 	tree := newTree()
-	if err := walkTree(root, "", tree); err != nil {
+	if err := walkDirContents(root, "", tree, nil); err != nil {
 		return nil, err
 	}
 	return tree, nil
-}
-
-// walkTree adds the contents of the folder full under node.
-func walkTree(full, rel string, node *treeNode) error {
-	entries, err := os.ReadDir(full)
-	if err != nil {
-		return fmt.Errorf("read folder %s: %w", full, err)
-	}
-	for _, entry := range entries {
-		childRel := entry.Name()
-		if rel != "" {
-			childRel = rel + "/" + entry.Name()
-		}
-		childFull := filepath.Join(full, entry.Name())
-		info, err := os.Lstat(childFull)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", childFull, err)
-		}
-		if info.IsDir() {
-			child := node.add(entry.Name(), kindDir)
-			if err := walkTree(childFull, childRel, child); err != nil {
-				return err
-			}
-			continue
-		}
-		kind := kindFile
-		if info.Mode()&os.ModeSymlink != 0 {
-			kind = kindSymlink
-		}
-		node.add(entry.Name(), kind)
-	}
-	return nil
 }
 
 // CopyIgnored copies the ignored files of the checkout into the worktree,
