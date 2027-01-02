@@ -73,11 +73,6 @@ func newWorktreeOverviewRoot(t *testing.T, width, height int, ov app.Overview, o
 	return m
 }
 
-func worktreeScreenRoot(t *testing.T, width, height int, ov app.Overview, open, hasSize bool, size int64, cursor string) *rootModel {
-	t.Helper()
-	return newWorktreeOverviewRoot(t, width, height, ov, open, hasSize, size, cursor)
-}
-
 func TestWorktreeScreens(t *testing.T) {
 	const size = int64(312 * 1024 * 1024)
 	cases := []struct {
@@ -90,37 +85,37 @@ func TestWorktreeScreens(t *testing.T) {
 		{
 			name: "closed 120 by 34", width: 120, height: 34, file: "overview-worktree-120x34.txt",
 			root: func(t *testing.T, width, height int) *rootModel {
-				return worktreeScreenRoot(t, width, height, overviewWithWorktree(), false, true, size, "")
+				return newWorktreeOverviewRoot(t, width, height, overviewWithWorktree(), false, true, size, "")
 			},
 		},
 		{
 			name: "closed 80 by 24", width: 80, height: 24, file: "overview-worktree-80x24.txt",
 			root: func(t *testing.T, width, height int) *rootModel {
-				return worktreeScreenRoot(t, width, height, overviewWithWorktree(), false, true, size, "")
+				return newWorktreeOverviewRoot(t, width, height, overviewWithWorktree(), false, true, size, "")
 			},
 		},
 		{
 			name: "open 120 by 34", width: 120, height: 34, file: "overview-worktree-open-120x34.txt",
 			root: func(t *testing.T, width, height int) *rootModel {
-				return worktreeScreenRoot(t, width, height, overviewWithWorktree(), true, true, size, idWorktree)
+				return newWorktreeOverviewRoot(t, width, height, overviewWithWorktree(), true, true, size, idWorktree)
 			},
 		},
 		{
 			name: "open 80 by 24", width: 80, height: 24, file: "overview-worktree-open-80x24.txt",
 			root: func(t *testing.T, width, height int) *rootModel {
-				return worktreeScreenRoot(t, width, height, overviewWithWorktree(), true, true, size, idWorktree)
+				return newWorktreeOverviewRoot(t, width, height, overviewWithWorktree(), true, true, size, idWorktree)
 			},
 		},
 		{
 			name: "preparing 120 by 34", width: 120, height: 34, file: "overview-preparing-120x34.txt",
 			root: func(t *testing.T, width, height int) *rootModel {
-				return worktreeScreenRoot(t, width, height, preparingOverview(), false, false, 0, "")
+				return newWorktreeOverviewRoot(t, width, height, preparingOverview(), false, false, 0, "")
 			},
 		},
 		{
 			name: "preparing 80 by 24", width: 80, height: 24, file: "overview-preparing-80x24.txt",
 			root: func(t *testing.T, width, height int) *rootModel {
-				return worktreeScreenRoot(t, width, height, preparingOverview(), false, false, 0, "")
+				return newWorktreeOverviewRoot(t, width, height, preparingOverview(), false, false, 0, "")
 			},
 		},
 		{

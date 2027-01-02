@@ -135,14 +135,25 @@ func DisplayPath(path string) string {
 	return path
 }
 
-// Folder returns the worktree folder of a task when it exists, otherwise
-// root. It is used to read the reflog of the folder where the agent worked.
-func Folder(root, dir string) string {
+// Existing returns the existing worktree folder of a task, or "" when there
+// is no folder. It uses the record when it has a path, otherwise the path
+// computed from the checkout.
+func Existing(root, dir string) string {
 	if info, ok, err := Read(dir); err == nil && ok && info.Path != "" && isDir(info.Path) {
 		return info.Path
 	}
-	if target, err := Dir(root, filepath.Base(dir)); err == nil && isDir(target) {
+	target, err := Dir(root, filepath.Base(dir))
+	if err == nil && isDir(target) {
 		return target
+	}
+	return ""
+}
+
+// Folder returns the worktree folder of a task when it exists, otherwise
+// root. It is used to read the reflog of the folder where the agent worked.
+func Folder(root, dir string) string {
+	if path := Existing(root, dir); path != "" {
+		return path
 	}
 	return root
 }
@@ -404,12 +415,10 @@ func linkTaskDir(ctx context.Context, opts Options, target string) error {
 // removeUnfinished removes a worktree that was not ready yet. It removes the
 // link first, then the worktree, and falls back to os.RemoveAll and a prune.
 func removeUnfinished(ctx context.Context, root, target, taskID string) error {
-	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
-		return git.WorktreePrune(ctx, root)
-	} else if err != nil {
-		return fmt.Errorf("check worktree folder %s: %w", target, err)
-	}
 	info, err := os.Lstat(target)
+	if errors.Is(err, fs.ErrNotExist) {
+		return git.WorktreePrune(ctx, root)
+	}
 	if err != nil {
 		return fmt.Errorf("check worktree folder %s: %w", target, err)
 	}

@@ -150,7 +150,7 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 	}
 	stamps := snapshot(dir, r.source)
 	r.refreshRun(dir, held, stamps)
-	wt := readWorktree(r.root, r.taskID, dir).Path
+	wt := readWorktree(r.root, dir).Path
 	if r.loaded && r.sameInputs(stamps) && r.runStatus == r.lastRunStatus && r.worktree == wt {
 		return r.last, nil
 	}
@@ -309,7 +309,7 @@ func (r *OverviewReader) buildOverview(ctx context.Context, dir string, task art
 		Choices:     choiceLabels(action),
 		Phases:      phases,
 		Changes:     changes,
-		Worktree:    readWorktree(r.root, r.taskID, dir),
+		Worktree:    readWorktree(r.root, dir),
 		Spec:        readSpec(r.root, dir, task.Documents, r.runStatus.Spec),
 		Notice:      specNotice(task, status),
 		Link:        overviewLink(task),
@@ -424,23 +424,12 @@ func taskBranches(task artifact.Task) []string {
 
 // readWorktree returns the existing worktree folder of a task, or an empty
 // Worktree when there is no folder.
-func readWorktree(root, taskID, dir string) Worktree {
-	path := ""
-	if info, ok, err := worktree.Read(dir); err == nil && ok && info.Path != "" && isDir(info.Path) {
-		path = info.Path
-	} else if target, err := worktree.Dir(root, taskID); err == nil && isDir(target) {
-		path = target
-	}
+func readWorktree(root, dir string) Worktree {
+	path := worktree.Existing(root, dir)
 	if path == "" {
 		return Worktree{}
 	}
 	return Worktree{Path: path, Name: worktree.DisplayPath(path)}
-}
-
-// isDir reports whether path is a folder.
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }
 
 // brokenOverview returns the overview of a task with an unreadable artifact.
