@@ -1,6 +1,7 @@
 package command_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
 const wantFinishedStatus = `Task: finished-task
@@ -37,6 +39,86 @@ func TestStatusPrintsPhasesNextActionAndReason(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, stderr)
 	assert.Equal(t, wantFinishedStatus, stdout)
+}
+
+func TestStatusShowsRunningSession(t *testing.T) {
+	_, dir := setupStatusTask(t, "---\nstatus: open\n---\n# Task\n")
+	started := time.Now().Truncate(time.Minute)
+
+	t.Run("running phase", func(t *testing.T) {
+		lock, err := runstate.Acquire(context.Background(), dir)
+		require.NoError(t, err)
+		defer func() { _ = lock.Release() }()
+		require.NoError(t, runstate.Write(dir, runstate.State{
+			Phase: "implement", PID: 4242, StartedAt: started,
+		}))
+
+		stdout, stderr, err := run(t, "status", runTaskID)
+
+		require.NoError(t, err)
+		assert.Empty(t, stderr)
+		lines := strings.Split(stdout, "\n")
+		require.GreaterOrEqual(t, len(lines), 3)
+		assert.Equal(t, "Task: task-one", lines[0])
+		assert.Equal(t, "Runs:   implement, since "+started.Local().Format("15:04"), lines[1])
+		assert.Equal(t, "", lines[2])
+	})
+
+	t.Run("starting", func(t *testing.T) {
+		lock, err := runstate.Acquire(context.Background(), dir)
+		require.NoError(t, err)
+		defer func() { _ = lock.Release() }()
+		require.NoError(t, runstate.Write(dir, runstate.State{PID: 4242, StartedAt: started}))
+
+		stdout, stderr, err := run(t, "status", runTaskID)
+
+		require.NoError(t, err)
+		assert.Empty(t, stderr)
+		assert.Contains(t, stdout, "Task: task-one\nRuns:   starting, since "+started.Local().Format("15:04")+"\n")
+	})
+
+	t.Run("no record", func(t *testing.T) {
+		require.NoError(t, os.Remove(filepath.Join(dir, "run.json")))
+		lock, err := runstate.Acquire(context.Background(), dir)
+		require.NoError(t, err)
+		defer func() { _ = lock.Release() }()
+
+		stdout, stderr, err := run(t, "status", runTaskID)
+
+		require.NoError(t, err)
+		assert.Empty(t, stderr)
+		assert.Contains(t, stdout, "Task: task-one\nRuns:   unknown phase\n")
+	})
+
+	t.Run("record with an end is not running", func(t *testing.T) {
+		require.NoError(t, runstate.Write(dir, runstate.State{
+			Phase: "implement", StartedAt: started,
+			EndedAt: started.Add(time.Minute), Result: runstate.ResultEnded,
+		}))
+		lock, err := runstate.Acquire(context.Background(), dir)
+		require.NoError(t, err)
+		defer func() { _ = lock.Release() }()
+
+		stdout, _, err := run(t, "status", runTaskID)
+
+		require.NoError(t, err)
+		assert.NotContains(t, stdout, "Runs:")
+		assert.True(t, strings.HasPrefix(stdout, "Task: task-one\n\nPHASE"))
+	})
+
+	t.Run("free lock is not running", func(t *testing.T) {
+		require.NoError(t, runstate.Write(dir, runstate.State{
+			Phase: "implement", PID: 4242, StartedAt: started,
+		}))
+		lock, err := runstate.Acquire(context.Background(), dir)
+		require.NoError(t, err)
+		require.NoError(t, lock.Release())
+
+		stdout, _, err := run(t, "status", runTaskID)
+
+		require.NoError(t, err)
+		assert.NotContains(t, stdout, "Runs:")
+	})
 }
 
 func TestStatusShowsPRState(t *testing.T) {
@@ -143,11 +225,13 @@ func TestStatusShowsPRState(t *testing.T) {
 
 func TestStatusReportsCommitsAfterVerification(t *testing.T) {
 	root, commit := setupTaskRepo(t)
+	runGit(t, root, "checkout", "feat/finished-task")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "change.txt"), []byte("two\n"), 0o644))
 	runGit(t, root, "add", "change.txt")
 	runGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.com",
 		"-c", "commit.gpgsign=false", "commit", "-m", "second")
 	newCommit := runGit(t, root, "rev-parse", "HEAD")
+	runGit(t, root, "checkout", "main")
 
 	stdout, stderr, err := run(t, "status", "finished-task")
 
@@ -245,7 +329,7 @@ func TestStatusAgreesWithRunAboutSpec(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root, dir := setupStatusTask(t, spec, "")
+			root, dir := setupStatusTask(t, spec)
 			linkPath := filepath.Join(root, "task.md")
 			writeArtifact(t, linkPath, tc.link)
 			writeArtifact(t, filepath.Join(dir, "ingest.md"), withSource(ingestDone(runTaskID, 1), "file:"+linkPath))
@@ -271,7 +355,7 @@ func TestStatusAgreesWithRunAboutSpec(t *testing.T) {
 
 func TestStatusFindsRelativeSource(t *testing.T) {
 	const spec = "---\nstatus: open\n---\n# Task\n\nThe spec.\n"
-	root, dir := setupStatusTask(t, spec, "")
+	root, dir := setupStatusTask(t, spec)
 	writeArtifact(t, filepath.Join(root, "task.md"), "---\nstatus: open\n---\n# Task\n\nOther text.\n")
 	writeArtifact(t, filepath.Join(dir, "ingest.md"), withSource(ingestDone(runTaskID, 1), "file:task.md"))
 	sub := filepath.Join(root, "sub")
@@ -327,7 +411,7 @@ func TestStatusReportsSpecNotCompared(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root, _ := setupStatusTask(t, spec, "")
+			root, _ := setupStatusTask(t, spec)
 			if tc.source != "" {
 				writeArtifact(t, filepath.Join(root, ".agents", "work", runTaskID, "ingest.md"), withSource(ingestDone(runTaskID, 1), tc.source))
 			}
@@ -347,7 +431,7 @@ func TestStatusReportsSpecNotCompared(t *testing.T) {
 }
 
 // setupStatusTask creates a git repo with a task that has a complete implement and no verify.
-func setupStatusTask(t *testing.T, spec, source string) (root, dir string) {
+func setupStatusTask(t *testing.T, spec string) (root, dir string) {
 	t.Helper()
 
 	root = t.TempDir()
@@ -355,11 +439,7 @@ func setupStatusTask(t *testing.T, spec, source string) (root, dir string) {
 	t.Chdir(root)
 	dir = filepath.Join(root, ".agents", "work", runTaskID)
 	writeArtifact(t, filepath.Join(dir, "spec.md"), spec)
-	ingest := ingestDone(runTaskID, 1)
-	if source != "" {
-		ingest = withSource(ingest, source)
-	}
-	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingest)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
 	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
 	writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
@@ -377,6 +457,8 @@ func setupTaskRepo(t *testing.T) (root, commit string) {
 	runGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.com",
 		"-c", "commit.gpgsign=false", "commit", "-m", "initial")
 	commit = runGit(t, root, "rev-parse", "HEAD")
+	runGit(t, root, "branch", "main")
+	runGit(t, root, "checkout", "main")
 
 	workDir := filepath.Join(root, ".agents", "work")
 	require.NoError(t, os.MkdirAll(workDir, 0o755))
@@ -440,4 +522,56 @@ func snapshot(t *testing.T, root string) map[string]fileState {
 	})
 	require.NoError(t, err)
 	return states
+}
+
+func TestStatusIgnoresRunJSON(t *testing.T) {
+	_, dir := setupStatusTask(t, "---\nstatus: open\n---\n# Task\n")
+	before, _, err := run(t, "status", runTaskID)
+	require.NoError(t, err)
+
+	ended := time.Now().UTC()
+	require.NoError(t, runstate.Write(dir, runstate.State{
+		Phase: "plan", StartedAt: ended.Add(-time.Minute),
+		EndedAt: ended, Result: runstate.ResultEnded,
+	}))
+
+	after, _, err := run(t, "status", runTaskID)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+func TestStatusPrintsTaskAndRunLineBeforeError(t *testing.T) {
+	_, dir := setupStatusTask(t, "---\nstatus: open\n---\n# Task\n")
+	lock, err := runstate.Acquire(context.Background(), dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Release() })
+	started := time.Now().Truncate(time.Minute)
+	require.NoError(t, runstate.Write(dir, runstate.State{
+		Phase: "implement", PID: 4242, StartedAt: started,
+	}))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "plan.md"), []byte("---\ntask_id: task-one\n"), 0o644))
+
+	stdout, stderr, err := run(t, "status", runTaskID)
+
+	require.Error(t, err)
+	assert.Equal(t, "Task: task-one\nRuns:   implement, since "+started.Local().Format("15:04")+"\n", stdout)
+	assert.Contains(t, stderr, "plan.md")
+
+	require.NoError(t, lock.Release())
+	stdout, stderr, err = run(t, "status", runTaskID)
+	require.Error(t, err)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "plan.md")
+}
+
+func TestStatusIgnoresUnreadableLock(t *testing.T) {
+	_, dir := setupStatusTask(t, "---\nstatus: open\n---\n# Task\n")
+	require.NoError(t, os.Symlink("run.lock", filepath.Join(dir, "run.lock")))
+
+	stdout, stderr, err := run(t, "status", runTaskID)
+
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "Task: task-one")
+	assert.NotContains(t, stdout, "Runs:")
 }

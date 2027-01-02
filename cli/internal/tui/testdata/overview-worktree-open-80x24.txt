@@ -1,0 +1,24 @@
+ pear   pear-asdlc › M9  Headless PR phase             ◆ 5 need you  ✗ 1 failed
+ 0 task  1✓ingest 2✓research 3✓plan 4✓implement 5✓verify 6◆pr
+────────────────────────────────────────────────────────────────────────────────
+
+
+ Phases
+   ✓  ingest     v3  2 assumptions
+   ✓  research   v2  done
+   ✓  plan       v4  approved · 6 phases · 48 steps                            ┃
+   ✓  implement  v3  48 of 48 steps · 7 commits · gate passes                  ┃
+   ✓  verify     v3  GO · 12 of 12 criteria met · 7 notes                      ┃
+   ◆  pr         v1  prepared, not open yet                                    ┃
+                                                                               ┃
+ Changes  feat/m9 → main-cli                                                   ┃
+   7 commits                                                                   ┃
+   34 files  +2566 −148  the diff of the pull request                          ┃
+                                                                               ┃
+›▾ Worktree  up to 312 MB                                                      ┃
+     Folder  ~/.local/share/pear/worktrees/pear-asdlc-3f9a1c20/M9              ┃
+             o opens it in your editor                                         ┃
+                                                                               ┃
+ Spec  specs/M9.md                                                             ┃
+────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move   enter open   o editor   1-6 phase   esc tasks   w next that needs yo…

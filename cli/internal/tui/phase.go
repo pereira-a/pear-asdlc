@@ -430,7 +430,7 @@ func (m *phaseScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.toggleCurrent()
 	case keyRight, "l":
 		m.openCurrent()
-	case "left", "h":
+	case keyLeft, "h":
 		m.closeCurrent()
 	case "z":
 		m.toggleAll()
@@ -797,7 +797,7 @@ func (m *phaseScreen) keys() []key.Binding {
 			enterHelp = "collapse"
 		}
 		bindings = append(bindings, key.NewBinding(
-			key.WithKeys(keyEnter, keyRight, "l", "left", "h"),
+			key.WithKeys(keyEnter, keyRight, "l", keyLeft, "h"),
 			key.WithHelp(keyEnter, enterHelp)))
 	}
 	nodes := allPhaseNodes(m.tree)

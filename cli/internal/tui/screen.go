@@ -11,17 +11,21 @@ import (
 
 // The keys and row actions shared by more than one place.
 const (
-	keyDown      = "down"
-	keyEnter     = "enter"
-	keyPgUp      = "pgup"
-	keyPgDown    = "pgdown"
-	keyRight     = "right"
-	actionLink   = "link"
-	actionSpec   = "spec"
-	actionPhase  = "phase"
-	actionItem   = "item"
-	actionMore   = "more"
-	noticeNoTask = "No task needs you."
+	keyDown          = "down"
+	keyEnter         = "enter"
+	keyPgUp          = "pgup"
+	keyPgDown        = "pgdown"
+	keyRight         = "right"
+	keyLeft          = "left"
+	actionLink       = "link"
+	actionSpec       = "spec"
+	actionPhase      = "phase"
+	actionItem       = "item"
+	actionMore       = "more"
+	actionWorktree   = "worktree"
+	idWorktree       = "worktree"
+	idWorktreeFolder = "worktree-folder"
+	noticeNoTask     = "No task needs you."
 
 	// overviewSelected names the overview row in a sidebar or header line.
 	overviewSelected = "overview"

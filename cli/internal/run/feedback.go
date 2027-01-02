@@ -72,7 +72,18 @@ func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase ar
 }
 
 // SendFeedback sends the feedback text to the last session of the phase.
-func (r *Runner) SendFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) error {
+func (r *Runner) SendFeedback(ctx context.Context, phase artifact.Phase, text string) error {
+	return r.work(ctx, func(ctx context.Context) error {
+		task, _, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
+		if err != nil {
+			return err
+		}
+		return r.sendFeedback(ctx, task, phase, text)
+	})
+}
+
+// sendFeedback sends the feedback text while the caller holds the lock.
+func (r *Runner) sendFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) (err error) {
 	planBefore, err := readArtifact(r.Dir, artifact.PhasePlan)
 	if err != nil {
 		return err
@@ -87,6 +98,9 @@ func (r *Runner) SendFeedback(ctx context.Context, task artifact.Task, phase art
 	result := r.deliverFeedbackSession(ctx, task, phase, text, last)
 	if result.err != nil && !result.started {
 		return result.err
+	}
+	if result.active != nil {
+		defer func() { r.finishSession(result.active, phase, ctx, err) }()
 	}
 	rejected, failErr := r.checkFeedbackResult(ctx, planBefore, result.err)
 	return r.reportFeedbackResult(phase, result, rejected, failErr)
@@ -103,13 +117,16 @@ func (r *Runner) deliverFeedbackSession(ctx context.Context, task artifact.Task,
 		if err != nil {
 			return sessionResult{err: err}
 		}
-		return r.runSession(ctx, phase, sessionID, prompt(in), "feedback", string(phase), "")
+		return r.runSession(ctx, phase, sessionID, prompt(in), "feedback", string(phase), "", text, whyFeedback)
 	}
 	result := runOnce(last.ID, last)
 	if result.err != nil && !result.started {
 		return result
 	}
 	if errors.Is(result.err, pi.ErrSessionNotFound) {
+		if result.active != nil {
+			r.finishSession(result.active, phase, ctx, result.err)
+		}
 		r.Progress.Notice(fmt.Sprintf("The pi session of %s does not exist any more. Your feedback goes to a new session.", phase))
 		return runOnce("", pi.SavedSession{})
 	}

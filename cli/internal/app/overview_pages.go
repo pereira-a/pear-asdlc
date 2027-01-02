@@ -30,13 +30,17 @@ type PhasePage struct {
 	Problem  string
 	Raw      string
 	Facts    []string
+	// Unread marks a file of a running task that pear cannot read yet.
+	Unread bool
 }
 
-// pageInput holds what the page builder needs from one read.
+// pageInput holds what the page builder needs from one read. ov has the run
+// state already applied.
 type pageInput struct {
 	dir       string
 	task      artifact.Task
-	status    pipeline.Status
+	ov        Overview
+	run       RunStatus
 	action    pipeline.Action
 	outlines  map[artifact.Phase]outline.Outline
 	totalText string
@@ -54,9 +58,13 @@ func readOutlines(docs artifact.Documents) map[artifact.Phase]outline.Outline {
 
 // phasePages builds the six phase pages of one read.
 func phasePages(in pageInput) []PhasePage {
-	pages := make([]PhasePage, 0, len(in.status.Phases))
-	for _, ps := range in.status.Phases {
-		pages = append(pages, phasePage(in, ps))
+	// While an agent works, no gate waits for the user.
+	if in.run.Running {
+		in.action = pipeline.Action{}
+	}
+	pages := make([]PhasePage, 0, len(in.ov.Phases))
+	for _, phase := range in.ov.Phases {
+		pages = append(pages, phasePage(in, phase.PhaseStatus))
 	}
 	return pages
 }
@@ -73,7 +81,11 @@ func phasePage(in pageInput, ps pipeline.PhaseStatus) PhasePage {
 		Path:    filepath.Join(in.dir, phase.File()),
 		Outline: in.outlines[phase],
 	}
+	page.Unread = in.run.Running && !page.Exists && fileExists(page.Path)
 	page.State, page.Symbol = pageState(in.task, ps, in.action, in.totalText)
+	if in.run.Failed && in.run.HasPhase && in.run.Phase == phase {
+		page.State, page.Symbol = in.ov.State, pipeline.StateFailed
+	}
 	if ps.State == pipeline.StateOutOfDate {
 		page.Warning = fmt.Sprintf("%s is out of date: %s", phase, ps.Reason)
 	}

@@ -11,23 +11,40 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/proc"
 )
 
 // Session holds what pear gives to one pi process.
 type Session struct {
-	Dir       string // project root where pi starts
-	Model     string
-	SessionID string // ID of the session to continue; empty starts a new session
-	Prompt    string
-	LogPath   string                  // file for the event stream; empty writes no log
-	Activity  func(activity.Activity) // receives each activity; nil reports nothing
+	Dir          string // project root where pi starts
+	Model        string
+	SessionID    string // ID of the session to continue; empty starts a new session
+	Prompt       string
+	LogPath      string                  // file for the event stream; empty writes no log
+	Activity     func(activity.Activity) // receives each activity; nil reports nothing
+	LockFile     *os.File                // open task lock passed to pi, so that it keeps the lock if pear dies
+	Started      func(pid int)           // called with the process number after pi starts
+	LiveInterval time.Duration           // minimum time between live output writes; zero means one second
+	SaveError    func(error)             // called once after the stream when another file could not be written
+	TrustFolder  string                  // checkout folder for pi trust; empty disables the trust option
+	Notice       func(string)            // called when the trust file cannot be read
 }
+
+// LogError is returned when pear cannot open the event log of a session.
+type LogError struct{ Err error }
+
+// Error returns the text of the error that stopped the log from opening.
+func (e *LogError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the error that stopped the log from opening.
+func (e *LogError) Unwrap() error { return e.Err }
 
 // Skills returns the skill names that pi lists in the project root.
 func Skills(ctx context.Context, dir string) ([]string, error) {
@@ -99,7 +116,7 @@ func Run(ctx context.Context, s Session) (string, error) {
 	if s.LogPath != "" {
 		file, err := openLog(s.LogPath)
 		if err != nil {
-			return "", err
+			return "", &LogError{Err: err}
 		}
 		defer func() { _ = file.Close() }()
 		log = file
@@ -108,13 +125,22 @@ func Run(ctx context.Context, s Session) (string, error) {
 	if s.Activity != nil {
 		reader = newActivityReader(s.Dir, s.Activity)
 	}
-	events := newStreamWriter(log, reader)
+	var live *liveWriter
+	if s.LogPath != "" {
+		live = newLiveWriter(livePath(s.LogPath), s.LiveInterval, nil)
+	}
+	events := newStreamWriter(log, reader, live)
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	cmd := exec.CommandContext(ctx, "pi", runArgs(s)...)
+	args := runArgs(s)
+	if option := trustArg(s); option != "" {
+		args = insertBeforePrompt(args, option)
+	}
+	cmd := exec.CommandContext(ctx, "pi", args...)
 	cmd.Dir = s.Dir
+	cmd.Env = reflogEnv()
 	cmd.Stdout = events
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -122,7 +148,22 @@ func Run(ctx context.Context, s Session) (string, error) {
 		return cmd.Process.Signal(syscall.SIGTERM)
 	}
 	cmd.WaitDelay = 10 * time.Second
-	runErr := cmd.Run()
+	if s.LockFile != nil {
+		cmd.ExtraFiles = []*os.File{s.LockFile}
+	}
+	runErr := cmd.Start()
+	if runErr == nil {
+		if s.Started != nil && cmd.Process != nil {
+			s.Started(cmd.Process.Pid)
+		}
+		runErr = cmd.Wait()
+	}
+	events.Close()
+	if s.SaveError != nil {
+		if err := events.saveError(); err != nil {
+			s.SaveError(err)
+		}
+	}
 	if s.SessionID != "" && events.sessionID == "" && sessionMissing(stderr.String()) {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return events.text, fmt.Errorf("%w: %s", ErrSessionNotFound, msg)
@@ -132,7 +173,24 @@ func Run(ctx context.Context, s Session) (string, error) {
 	if runErr != nil {
 		return events.text, proc.CommandError("pi", runErr, stderr.String())
 	}
+	if err := events.logError(); err != nil {
+		return events.text, err
+	}
 	return events.result(stderr.String())
+}
+
+// livePath returns the path of the live tool output file for a log file.
+func livePath(logPath string) string {
+	return strings.TrimSuffix(logPath, ".jsonl") + ".live.json"
+}
+
+// reflogEnv returns the environment for pi with GIT_REFLOG_ACTION set, so
+// that every git commit of the agent is marked in the reflog.
+func reflogEnv() []string {
+	env := slices.DeleteFunc(os.Environ(), func(item string) bool {
+		return strings.HasPrefix(item, "GIT_REFLOG_ACTION=")
+	})
+	return append(env, "GIT_REFLOG_ACTION="+git.ReflogAction)
 }
 
 // runArgs returns the arguments of a headless pi session.
@@ -142,6 +200,34 @@ func runArgs(s Session) []string {
 		args = append(args, "--session", s.SessionID)
 	}
 	return append(args, s.Prompt)
+}
+
+// trustArg returns --approve or --no-approve when pi runs in a worktree and
+// the checkout has a trust decision. A trust file that cannot be read adds no
+// option and gives one notice.
+func trustArg(s Session) string {
+	if s.TrustFolder == "" || filepath.Clean(s.Dir) == filepath.Clean(s.TrustFolder) {
+		return ""
+	}
+	option, err := ReadTrust(s.TrustFolder)
+	if err != nil {
+		if s.Notice != nil {
+			s.Notice("pear could not read the pi trust file: " + err.Error())
+		}
+		return ""
+	}
+	return option
+}
+
+// insertBeforePrompt puts flags before the last argument, the prompt.
+func insertBeforePrompt(args []string, flags ...string) []string {
+	if len(args) == 0 {
+		return flags
+	}
+	out := make([]string, 0, len(args)+len(flags))
+	out = append(out, args[:len(args)-1]...)
+	out = append(out, flags...)
+	return append(out, args[len(args)-1])
 }
 
 // sessionMissing reports whether the stderr text says that pi cannot find the session.

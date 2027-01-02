@@ -18,6 +18,31 @@ func (e *FileError) Error() string { return e.Err.Error() }
 // Unwrap returns the wrapped error.
 func (e *FileError) Unwrap() error { return e.Err }
 
+// FileErrors returns every FileError that err contains.
+func FileErrors(err error) []*FileError {
+	var out []*FileError
+	var walk func(error)
+	walk = func(e error) {
+		if e == nil {
+			return
+		}
+		if fileErr, ok := e.(*FileError); ok {
+			out = append(out, fileErr)
+			return
+		}
+		switch joined := e.(type) {
+		case interface{ Unwrap() []error }:
+			for _, child := range joined.Unwrap() {
+				walk(child)
+			}
+		case interface{ Unwrap() error }:
+			walk(joined.Unwrap())
+		}
+	}
+	walk(err)
+	return out
+}
+
 // Load reads and validates the artifacts in a task folder.
 // It uses the folder name as the task ID and returns an empty Task on a problem.
 func Load(dir string) (Task, error) {
@@ -42,30 +67,43 @@ func Load(dir string) (Task, error) {
 	return task, nil
 }
 
-// FileErrors returns every *FileError in err, also inside a joined error.
-func FileErrors(err error) []*FileError {
-	var out []*FileError
-	var walk func(error)
-	walk = func(err error) {
-		if err == nil {
-			return
-		}
-		if fileErr, ok := err.(*FileError); ok {
-			out = append(out, fileErr)
-			return
-		}
-		if joined, ok := err.(interface{ Unwrap() []error }); ok {
-			for _, child := range joined.Unwrap() {
-				walk(child)
-			}
-			return
-		}
-		if next := errors.Unwrap(err); next != nil {
-			walk(next)
+// LoadPartial reads the artifacts in a task folder and leaves out the files
+// that have an error, so that a running task can still show the rest.
+func LoadPartial(dir string) Task {
+	task, err := Load(dir)
+	if err == nil {
+		return task
+	}
+	broken := map[string]bool{}
+	for _, fileErr := range FileErrors(err) {
+		broken[fileErr.File] = true
+	}
+	docs, _ := ReadDocuments(dir)
+	for _, phase := range Phases() {
+		if broken[phase.File()] {
+			docs[phase] = &Document{phase: phase, file: phase.File()}
 		}
 	}
-	walk(err)
-	return out
+	task = Task{ID: filepath.Base(filepath.Clean(dir)), Documents: docs}
+	if ingest, err := parseDocument(docs[PhaseIngest], parseIngest); err == nil {
+		task.Ingest = ingest
+	}
+	if research, err := parseDocument(docs[PhaseResearch], parseResearch); err == nil {
+		task.Research = research
+	}
+	if plan, err := parseDocument(docs[PhasePlan], parsePlan); err == nil {
+		task.Plan = plan
+	}
+	if implement, err := parseDocument(docs[PhaseImplement], parseImplement); err == nil {
+		task.Implement = implement
+	}
+	if verify, err := parseDocument(docs[PhaseVerify], parseVerify); err == nil {
+		task.Verify = verify
+	}
+	if pr, err := parseDocument(docs[PhasePR], parsePR); err == nil {
+		task.PR = pr
+	}
+	return task
 }
 
 // parseDocument builds the typed artifact from a document that was already read.

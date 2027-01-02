@@ -40,6 +40,22 @@ func TestLoad(t *testing.T) {
 		assert.Equal(t, "deepseek/deepseek-flash", cfg.Model(artifact.PhaseIngest))
 	})
 
+	t.Run("worktree settings", func(t *testing.T) {
+		cfg, err := config.Load(writeConfig(t, "worktree:\n  exclude: [data/, build/output]\n  setup: uv sync --group 'dev tools' \"--frozen\"\n"))
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"data", "build/output"}, cfg.Worktree.Exclude)
+		assert.Equal(t, []string{"uv", "sync", "--group", "dev tools", "--frozen"}, cfg.Worktree.Setup)
+	})
+
+	t.Run("no worktree settings", func(t *testing.T) {
+		cfg, err := config.Load(writeConfig(t, ""))
+
+		require.NoError(t, err)
+		assert.Empty(t, cfg.Worktree.Exclude)
+		assert.Empty(t, cfg.Worktree.Setup)
+	})
+
 	cases := []struct {
 		name    string
 		content string
@@ -64,6 +80,36 @@ func TestLoad(t *testing.T) {
 			name:    "model without provider",
 			content: "models:\n  plan: claude-opus\n",
 			wantErr: []string{"pear.yaml", "plan"},
+		},
+		{
+			name:    "unknown worktree key",
+			content: "worktree:\n  other: value\n",
+			wantErr: []string{"pear.yaml", "other"},
+		},
+		{
+			name:    "exclude absolute",
+			content: "worktree:\n  exclude: [/tmp/data]\n",
+			wantErr: []string{`pear.yaml: field "worktree.exclude"`},
+		},
+		{
+			name:    "exclude empty",
+			content: "worktree:\n  exclude: [\"\"]\n",
+			wantErr: []string{`pear.yaml: field "worktree.exclude"`},
+		},
+		{
+			name:    "exclude outside",
+			content: "worktree:\n  exclude: [../data, a/../../b]\n",
+			wantErr: []string{`pear.yaml: field "worktree.exclude"`},
+		},
+		{
+			name:    "exclude root folder",
+			content: "worktree:\n  exclude: [\".\"]\n",
+			wantErr: []string{`pear.yaml: field "worktree.exclude"`},
+		},
+		{
+			name:    "setup open quote",
+			content: "worktree:\n  setup: echo \"uv sync\n",
+			wantErr: []string{`pear.yaml: field "worktree.setup"`},
 		},
 	}
 

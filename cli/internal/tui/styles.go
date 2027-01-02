@@ -13,8 +13,11 @@ type styles struct {
 
 	pear            lipgloss.Style
 	badge           lipgloss.Style
+	badgeCyan       lipgloss.Style
+	badgeRed        lipgloss.Style
 	headingNeedsYou lipgloss.Style
 	headingFailed   lipgloss.Style
+	headingRunning  lipgloss.Style
 	headingReady    lipgloss.Style
 	headingDone     lipgloss.Style
 	count           lipgloss.Style
@@ -24,9 +27,11 @@ type styles struct {
 	cursorRow       lipgloss.Style
 	needRed         lipgloss.Style
 	needYellow      lipgloss.Style
+	needCyan        lipgloss.Style
 	needFaint       lipgloss.Style
 	symYellow       lipgloss.Style
 	symRed          lipgloss.Style
+	symCyan         lipgloss.Style
 	symFaint        lipgloss.Style
 	errorStyle      lipgloss.Style
 	added           lipgloss.Style
@@ -60,14 +65,19 @@ func newStyles(color bool) styles {
 		s.agent = lipgloss.NewStyle().Foreground(lipgloss.Magenta)
 		s.pear = s.pear.Foreground(lipgloss.Black).Background(lipgloss.Yellow)
 		s.badge = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+		s.badgeCyan = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
+		s.badgeRed = lipgloss.NewStyle().Foreground(lipgloss.Red)
 		s.headingNeedsYou = s.headingNeedsYou.Foreground(lipgloss.Yellow)
 		s.headingFailed = s.headingFailed.Foreground(lipgloss.Red)
 		s.cursor = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 		s.cursorRow = lipgloss.NewStyle().Background(lipgloss.BrightBlack)
 		s.needRed = lipgloss.NewStyle().Foreground(lipgloss.Red)
 		s.needYellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+		s.needCyan = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
 		s.symYellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 		s.symRed = lipgloss.NewStyle().Foreground(lipgloss.Red)
+		s.symCyan = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
+		s.headingRunning = s.headingRunning.Foreground(lipgloss.Cyan)
 		s.errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Red)
 		s.added = lipgloss.NewStyle().Foreground(lipgloss.Green)
 		s.removed = lipgloss.NewStyle().Foreground(lipgloss.Red)
@@ -96,6 +106,8 @@ func (s styles) symbolFor(state pipeline.State) (string, lipgloss.Style) {
 		return "◆", s.symYellow
 	case pipeline.StateFailed:
 		return "✗", s.symRed
+	case pipeline.StateRunning:
+		return "●", s.symCyan
 	case pipeline.StateOutOfDate, pipeline.StateInProgress:
 		return "↻", s.symFaint
 	case pipeline.StateNotStarted:
@@ -114,6 +126,8 @@ func (s styles) heading(group string) lipgloss.Style {
 		return s.headingNeedsYou
 	case "Failed":
 		return s.headingFailed
+	case "Running":
+		return s.headingRunning
 	case "Done":
 		return s.headingDone
 	default:

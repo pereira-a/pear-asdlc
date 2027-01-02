@@ -37,7 +37,7 @@ func TestAppReturnsAtPlanReview(t *testing.T) {
 	ingest := settledEvents + writeScript(filepath.Join(dir, "ingest.md"), ingestDone(1))
 	research := settledEvents + writeScript(filepath.Join(dir, "research.md"), researchDone(1))
 	plan := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(1))
-	implement := settledEvents + writeScript(filepath.Join(dir, "implement.md"), implementComplete(1))
+	implement := settledEvents + writeScript(filepath.Join(dir, "implement.md"), implementComplete())
 	verify := settledEvents + writeScript(filepath.Join(dir, "verify.md"), verifySkipped(1, 1))
 	fake := newFakePi(t, ingest, research, plan, implement, verify)
 	rec := &recorder{}
@@ -86,7 +86,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 
 		require.NoError(t, err)
 		require.NotNil(t, gate)
-		assert.Equal(t, []string{"started plan", "activity", "ended", "finished plan"}, rec.events)
+		assert.Equal(t, []string{"notice", "started plan", "activity", "ended", "finished plan"}, rec.events)
 	})
 
 	t.Run("plan fails", func(t *testing.T) {
@@ -99,7 +99,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Nil(t, gate)
-		assert.Equal(t, []string{"started plan", "activity", "ended", "failed plan"}, rec.events)
+		assert.Equal(t, []string{"notice", "started plan", "activity", "ended", "failed plan"}, rec.events)
 		var phaseErr *run.PhaseError
 		require.ErrorAs(t, err, &phaseErr)
 		assert.Equal(t, artifact.PhasePlan, phaseErr.Phase)
@@ -120,14 +120,14 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		runner := newRunner(t, root, dir, specPath, rec)
 		a := app.New(runner)
 
-		task, _, err := run.ReadState(context.Background(), root, dir, specPath)
+		_, _, err := run.ReadState(context.Background(), root, dir, specPath)
 		require.NoError(t, err)
-		err = a.SendFeedback(context.Background(), task, artifact.PhasePlan, "feedback text")
+		err = a.SendFeedback(context.Background(), artifact.PhasePlan, "feedback text")
 
 		require.NoError(t, err)
 		require.Equal(t, 2, fake.sessionCount())
 		assert.Equal(t, []string{
-			"started plan", "ended", "notice",
+			"notice", "started plan", "ended", "notice",
 			"started plan", "activity", "ended", "finished plan",
 		}, rec.events)
 	})
@@ -142,21 +142,21 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		runner := newRunner(t, root, dir, specPath, rec)
 		a := app.New(runner)
 
-		task, _, err := run.ReadState(context.Background(), root, dir, specPath)
+		_, _, err := run.ReadState(context.Background(), root, dir, specPath)
 		require.NoError(t, err)
-		err = a.SendFeedback(context.Background(), task, artifact.PhasePlan, "feedback text")
+		err = a.SendFeedback(context.Background(), artifact.PhasePlan, "feedback text")
 
 		require.Error(t, err)
 		require.Equal(t, 1, fake.sessionCount())
 		assert.Equal(t, []string{
-			"started plan", "activity", "ended", "failed plan", "notice",
+			"notice", "started plan", "activity", "ended", "failed plan", "notice",
 		}, rec.events)
 	})
 
 	t.Run("implement runs again after a NO_GO and fails", func(t *testing.T) {
 		root, dir, specPath := setupPlanTask(t)
 		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(1))
-		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(1))
+		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete())
 		writeArtifact(t, filepath.Join(dir, "verify.md"), verifyNoGo(1, 1, 1, "implement"))
 		newFakePi(t, failedEvents)
 		rec := &recorder{}
@@ -167,7 +167,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		require.Error(t, err)
 		assert.Nil(t, gate)
 		assert.Equal(t, []string{
-			"retry", "started implement", "activity", "ended", "failed implement",
+			"retry", "notice", "started implement", "activity", "ended", "failed implement",
 		}, rec.events)
 	})
 
@@ -190,7 +190,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		assert.Equal(t, pipeline.GateOpenFailed, gate.Action.Gate)
 		require.Equal(t, 1, fake.sessionCount())
 		assert.Equal(t, []string{
-			"started pr", "activity", "ended", "failed pr",
+			"notice", "started pr", "activity", "ended", "failed pr",
 		}, rec.events)
 	})
 }
@@ -262,10 +262,10 @@ func TestAppDoesNotOpenChangedPR(t *testing.T) {
 		require.NotNil(t, gate)
 		require.NoError(t, a.Apply(context.Background(), gate, approve))
 
-		task, _, err := run.ReadState(context.Background(), root, dir, specPath)
+		task, status, err := run.ReadState(context.Background(), root, dir, specPath)
 		require.NoError(t, err)
 		editPR(t, dir, "The description.", "The new description.")
-		require.NoError(t, runner.OpenPR(context.Background(), task))
+		require.NoError(t, runner.OpenPR(context.Background(), task, status.Next))
 
 		assert.Equal(t, 0, fake.sessionCount())
 		assert.NotContains(t, rec.events, "started pr")

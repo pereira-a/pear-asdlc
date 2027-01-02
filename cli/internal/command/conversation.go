@@ -117,13 +117,13 @@ func (c *conversation) askGate(ctx context.Context, gate *run.Gate) error {
 // applyChoice does the choice of the user.
 func (c *conversation) applyChoice(ctx context.Context, gate *run.Gate, choice pipeline.Choice) error {
 	if choice.Kind == pipeline.ChoiceFeedback {
-		return c.giveFeedback(ctx, gate.Task, choice.Phase)
+		return c.giveFeedback(ctx, choice.Phase)
 	}
 	return c.app.Apply(ctx, gate, choice)
 }
 
 // giveFeedback reads feedback text, sends it and offers to send it again on a failure.
-func (c *conversation) giveFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase) error {
+func (c *conversation) giveFeedback(ctx context.Context, phase artifact.Phase) error {
 	text, sent, err := c.readFeedback(phase)
 	if err != nil {
 		return err
@@ -132,7 +132,7 @@ func (c *conversation) giveFeedback(ctx context.Context, task artifact.Task, pha
 		return nil
 	}
 	for {
-		err := c.app.SendFeedback(ctx, task, phase, text)
+		err := c.app.SendFeedback(ctx, phase, text)
 		if err == nil {
 			return nil
 		}
@@ -167,11 +167,11 @@ func (c *conversation) giveFeedback(ctx context.Context, task artifact.Task, pha
 
 // feedback prepares feedback to one phase, reads or checks the text, sends it and reports the error.
 func (c *conversation) feedback(ctx context.Context, phase artifact.Phase, text string, ask bool) error {
-	task, err := c.app.PrepareFeedback(ctx, phase)
-	if err != nil {
+	if _, err := c.app.PrepareFeedback(ctx, phase); err != nil {
 		return err
 	}
 	var sent bool
+	var err error
 	if ask {
 		text, sent, err = c.readFeedback(phase)
 	} else {
@@ -183,7 +183,7 @@ func (c *conversation) feedback(ctx context.Context, phase artifact.Phase, text 
 	if !sent {
 		return errNotSent
 	}
-	return c.app.SendFeedback(ctx, task, phase, text)
+	return c.app.SendFeedback(ctx, phase, text)
 }
 
 // readFeedback reads the feedback text of the user.

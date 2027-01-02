@@ -14,12 +14,23 @@ import (
 const prApprovalRejectedMessage = "The agent approved or opened the pull request in pr.md. pear removed that, because only you approve a pull request."
 
 // PreparePR runs pear-pr to prepare the pull request in pr.md.
-func (r *Runner) PreparePR(ctx context.Context, task artifact.Task) error {
+func (r *Runner) PreparePR(ctx context.Context, action pipeline.Action) error {
+	return r.work(ctx, func(ctx context.Context) error {
+		task, ok, err := r.currentAction(ctx, action)
+		if err != nil || !ok {
+			return err
+		}
+		return r.preparePR(ctx, task)
+	})
+}
+
+// preparePR runs pear-pr to prepare the pull request while the caller holds the lock.
+func (r *Runner) preparePR(ctx context.Context, task artifact.Task) error {
 	in := preparePRPrompt(r.TaskID)
 	if err := r.addPRUnverified(ctx, task, &in); err != nil {
 		return err
 	}
-	return r.runHeadless(ctx, artifact.PhasePR, prompt(in), "", "")
+	return r.runHeadless(ctx, artifact.PhasePR, prompt(in), "", "", "")
 }
 
 // addPRUnverified sets Unverified when verify gave GO and the branch has a
@@ -37,7 +48,21 @@ func (r *Runner) addPRUnverified(ctx context.Context, task artifact.Task, in *pr
 }
 
 // OpenPR pushes the branch and opens the pull request in a headless run.
-func (r *Runner) OpenPR(ctx context.Context, task artifact.Task) error {
+func (r *Runner) OpenPR(ctx context.Context, task artifact.Task, action pipeline.Action) error {
+	return r.work(ctx, func(ctx context.Context) error {
+		current, ok, err := r.currentAction(ctx, action)
+		if err != nil || !ok {
+			return err
+		}
+		if !openPRMatches(task, current) {
+			return nil
+		}
+		return r.openPR(ctx, current)
+	})
+}
+
+// openPR pushes the branch and opens the pull request while the caller holds the lock.
+func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
 	current, status, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
 	if err != nil {
 		return err
@@ -53,7 +78,7 @@ func (r *Runner) OpenPR(ctx context.Context, task artifact.Task) error {
 	if err := r.addPRUnverified(ctx, current, &in); err != nil {
 		return err
 	}
-	if err := r.runHeadless(ctx, artifact.PhasePR, prompt(in), "open", digest); err != nil {
+	if err := r.runHeadless(ctx, artifact.PhasePR, prompt(in), "open", digest, whyOpenPR); err != nil {
 		return r.openPRFailed(ctx, err)
 	}
 	return r.reportPROpen(ctx, current)
@@ -73,7 +98,7 @@ func openPRNext(status pipeline.Status) bool {
 
 // openPRFailed checks whether the state moved to the open-failed gate after a failed run.
 func (r *Runner) openPRFailed(ctx context.Context, err error) error {
-	_, after, stateErr := ReadState(ctx, r.Root, r.Dir, r.Spec)
+	_, after, stateErr := ReadState(context.WithoutCancel(ctx), r.Root, r.Dir, r.Spec)
 	if stateErr != nil {
 		return stateErr
 	}

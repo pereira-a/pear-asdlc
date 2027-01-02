@@ -64,6 +64,7 @@ func setupPRRepo(t *testing.T) (root, dir, tip, specPath string) {
 	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
 	writeArtifact(t, filepath.Join(dir, "implement.md"), implementCompleteBase(runTaskID, 1, 1, base[:7]))
 	writeArtifact(t, filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 1, 1))
+	runGit(t, root, "checkout", "main")
 	return root, dir, tip, specPath
 }
 
@@ -306,7 +307,9 @@ func TestRunAsksAgainAfterPRChange(t *testing.T) {
 		root, dir, tip, specPath := setupPRRepo(t)
 		writePreparedPR(t, dir, "feat/task-one", tip)
 		approvePRFile(t, dir)
+		runGit(t, root, "checkout", "feat/task-one")
 		newTip := commitRunFile(t, root, "later.txt", "three")
+		runGit(t, root, "checkout", "main")
 		fake := newFakePi(t)
 
 		stdout, _, err := runPear(t, "q\n", "run", runTaskID, specPath)

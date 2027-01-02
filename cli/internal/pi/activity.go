@@ -11,28 +11,6 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
 )
 
-// activityEvent is the part of one pi event that the activity reader uses.
-type activityEvent struct {
-	Type                  string           `json:"type"`
-	Message               *activityMessage `json:"message"`
-	AssistantMessageEvent *activityUpdate  `json:"assistantMessageEvent"`
-	ToolCallID            string           `json:"toolCallId"`
-	ToolName              string           `json:"toolName"`
-	Args                  json.RawMessage  `json:"args"`
-	IsError               bool             `json:"isError"`
-	Attempt               int              `json:"attempt"`
-	MaxAttempts           int              `json:"maxAttempts"`
-	DelayMs               float64          `json:"delayMs"`
-	ErrorMessage          string           `json:"errorMessage"`
-	Reason                string           `json:"reason"`
-}
-
-// activityMessage is the message of a message event.
-type activityMessage struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
-}
-
 // activityUpdate is the nested event of a message_update record.
 type activityUpdate struct {
 	Type         string `json:"type"`
@@ -75,15 +53,8 @@ func (r *activityReader) messageID(contentIndex int) string {
 	return fmt.Sprintf("message-%d-%d", r.messageNumber, contentIndex)
 }
 
-// read reads one record of the stream. It ignores a record that does not decode.
-func (r *activityReader) read(line []byte) {
-	if len(bytes.TrimSpace(line)) == 0 {
-		return
-	}
-	var ev activityEvent
-	if err := json.Unmarshal(line, &ev); err != nil {
-		return
-	}
+// readEvent reads one decoded record of the stream.
+func (r *activityReader) readEvent(ev *streamEvent) {
 	switch ev.Type {
 	case "message_start":
 		if ev.Message != nil && ev.Message.Role == roleAssistant {
@@ -94,9 +65,9 @@ func (r *activityReader) read(line []byte) {
 	case "message_end":
 		r.readMessageEnd(ev.Message)
 	case "tool_execution_start":
-		r.readToolStart(&ev)
-	case "tool_execution_end":
-		r.readToolEnd(&ev)
+		r.readToolStart(ev)
+	case eventToolEnd:
+		r.readToolEnd(ev)
 	case "auto_retry_start", "summarization_retry_scheduled":
 		r.report(activity.Activity{
 			Kind:        activity.KindRetry,
@@ -137,30 +108,27 @@ func (r *activityReader) readMessageUpdate(update *activityUpdate) {
 }
 
 // readMessageEnd reads one completed message.
-func (r *activityReader) readMessageEnd(message *activityMessage) {
+func (r *activityReader) readMessageEnd(message *streamMessage) {
 	if message == nil || message.Role != roleAssistant {
 		return
 	}
 	if r.messageNumber == 0 {
 		r.messageNumber = 1
 	}
-	var blocks []contentBlock
-	if len(message.Content) > 0 && json.Unmarshal(message.Content, &blocks) == nil {
-		for i, block := range blocks {
-			if block.Type == "text" && block.Text != "" {
-				r.report(activity.Activity{
-					Kind: activity.KindMessage,
-					ID:   r.messageID(i),
-					Text: block.Text,
-				})
-			}
+	for i, block := range decodeBlocks(message.Content) {
+		if block.Type == "text" && block.Text != "" {
+			r.report(activity.Activity{
+				Kind: activity.KindMessage,
+				ID:   r.messageID(i),
+				Text: block.Text,
+			})
 		}
 	}
 	r.nextMessage()
 }
 
 // readToolStart reads the start of a tool call.
-func (r *activityReader) readToolStart(ev *activityEvent) {
+func (r *activityReader) readToolStart(ev *streamEvent) {
 	a := activity.Activity{
 		Kind:   activity.KindTool,
 		ID:     ev.ToolCallID,
@@ -174,7 +142,7 @@ func (r *activityReader) readToolStart(ev *activityEvent) {
 }
 
 // readToolEnd reads the end of a tool call. Only a failed call is an activity.
-func (r *activityReader) readToolEnd(ev *activityEvent) {
+func (r *activityReader) readToolEnd(ev *streamEvent) {
 	a, ok := r.tools[ev.ToolCallID]
 	delete(r.tools, ev.ToolCallID)
 	if !ev.IsError {

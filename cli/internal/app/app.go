@@ -21,6 +21,14 @@ type App struct{ runner *run.Runner }
 // need only Root and Dir.
 func New(runner *run.Runner) *App { return &App{runner: runner} }
 
+// TaskID returns the ID of the task.
+func (a *App) TaskID() string {
+	if a.runner.TaskID != "" {
+		return a.runner.TaskID
+	}
+	return filepath.Base(a.runner.Dir)
+}
+
 // Run runs the phases until a gate, a failure or the end of the task.
 func (a *App) Run(ctx context.Context) (*run.Gate, error) {
 	return a.runner.Run(ctx)
@@ -30,18 +38,15 @@ func (a *App) Run(ctx context.Context) (*run.Gate, error) {
 func (a *App) Apply(ctx context.Context, gate *run.Gate, choice pipeline.Choice) error {
 	switch choice.Kind {
 	case pipeline.ChoiceApprove:
-		if gate.Action.Gate == pipeline.GatePRReview {
-			return a.approvePR(gate.Task)
-		}
-		return a.approvePlan(ctx, gate.Action)
+		return a.approve(ctx, gate)
 	case pipeline.ChoicePR:
-		return a.runner.PreparePR(ctx, gate.Task)
+		return a.runner.PreparePR(ctx, gate.Action)
 	case pipeline.ChoiceOpen:
-		return a.runner.OpenPR(ctx, gate.Task)
+		return a.runner.OpenPR(ctx, gate.Task, gate.Action)
 	case pipeline.ChoiceVerify:
-		return a.runner.VerifyAgain(ctx)
+		return a.runner.VerifyAgain(ctx, gate.Action)
 	case pipeline.ChoiceSkip:
-		return a.runner.SkipVerification(ctx)
+		return a.runner.SkipVerification(ctx, gate.Action)
 	default:
 		return fmt.Errorf("unknown choice %q", choice.Kind)
 	}
@@ -52,7 +57,8 @@ func (a *App) State(ctx context.Context) (artifact.Task, pipeline.Status, string
 	return run.ReadSourceState(ctx, a.runner.Root, a.runner.Dir)
 }
 
-// PrepareFeedback checks the phase name, its artifact file and the skills, then reads the state.
+// PrepareFeedback checks the phase name and its artifact file, then checks the
+// skills and reads the state with the lock and the record.
 func (a *App) PrepareFeedback(ctx context.Context, phase artifact.Phase) (artifact.Task, error) {
 	switch phase {
 	case artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan, artifact.PhaseImplement, artifact.PhaseVerify:
@@ -62,19 +68,12 @@ func (a *App) PrepareFeedback(ctx context.Context, phase artifact.Phase) (artifa
 	if _, err := a.ArtifactPath(phase); err != nil {
 		return artifact.Task{}, err
 	}
-	if err := a.runner.CheckSkills(ctx); err != nil {
-		return artifact.Task{}, err
-	}
-	task, _, err := run.ReadState(ctx, a.runner.Root, a.runner.Dir, a.runner.Spec)
-	if err != nil {
-		return artifact.Task{}, err
-	}
-	return task, nil
+	return a.runner.PrepareFeedback(ctx)
 }
 
 // SendFeedback sends the feedback text of the user to one phase.
-func (a *App) SendFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) error {
-	return a.runner.SendFeedback(ctx, task, phase, text)
+func (a *App) SendFeedback(ctx context.Context, phase artifact.Phase, text string) error {
+	return a.runner.SendFeedback(ctx, phase, text)
 }
 
 // ArtifactPath returns the path of the artifact of one phase.
@@ -88,17 +87,22 @@ func (a *App) ArtifactPath(phase artifact.Phase) (string, error) {
 	return path, nil
 }
 
-// approvePlan writes the plan approval when the next action did not change.
-func (a *App) approvePlan(ctx context.Context, action pipeline.Action) error {
-	// Read the state again, because it can change while the user thinks.
-	_, status, err := run.ReadState(ctx, a.runner.Root, a.runner.Dir, a.runner.Spec)
-	if err != nil {
-		return err
-	}
-	if status.Next != action {
-		return nil
-	}
-	return artifact.SetReview(a.runner.Dir, artifact.ReviewApproved)
+// approve writes the plan or pull request approval when the next action did
+// not change. It holds the lock while it reads the state and writes.
+func (a *App) approve(ctx context.Context, gate *run.Gate) error {
+	return a.runner.WithLock(ctx, func() error {
+		_, status, err := run.ReadState(ctx, a.runner.Root, a.runner.Dir, a.runner.Spec)
+		if err != nil {
+			return err
+		}
+		if status.Next != gate.Action {
+			return nil
+		}
+		if gate.Action.Gate == pipeline.GatePRReview {
+			return a.approvePR(gate.Task)
+		}
+		return artifact.SetReview(a.runner.Dir, artifact.ReviewApproved)
+	})
 }
 
 // approvePR records the user approval of the digest that the gate showed.

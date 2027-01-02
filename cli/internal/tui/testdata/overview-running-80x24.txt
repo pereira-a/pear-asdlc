@@ -1,0 +1,24 @@
+ pear   pear-asdlc › scope-additions  Scope addition…  ◆ 5 need you  ✗ 1 failed
+ 0 task  1✓ingest 2✓research 3✓plan 4●implement 5○verify 6○pr
+────────────────────────────────────────────────────────────────────────────────
+
+›● implement running
+   9 of 14 steps
+
+ Phases
+   ✓  ingest     v1  7 criteria
+   ✓  research   v1  5 constraints
+   ✓  plan       v2  approved · 3 phases · 14 steps
+   ●  implement  v1  9 of 14 steps · 2 commits
+   ○  verify         not started
+   ○  pr             not started
+
+ Changes  feat/scope-additions → main-cli
+   2 commits
+
+ Spec  specs/scope-additions.md
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move   enter open   1-6 phase   esc tasks   w next that needs you   ? keys

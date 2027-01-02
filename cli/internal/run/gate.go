@@ -32,20 +32,33 @@ func (r *Runner) newGate(ctx context.Context, task artifact.Task, action pipelin
 }
 
 // VerifyAgain runs verify again after the user asks for it.
-func (r *Runner) VerifyAgain(ctx context.Context) error {
-	return r.runVerifyChoice(ctx, verifyAgainPrompt(r.TaskID))
+func (r *Runner) VerifyAgain(ctx context.Context, action pipeline.Action) error {
+	return r.verifyChoice(ctx, action, verifyAgainPrompt(r.TaskID))
 }
 
 // SkipVerification runs verify with a skip after the user asks for it.
-func (r *Runner) SkipVerification(ctx context.Context) error {
-	return r.runVerifyChoice(ctx, skipVerifyPrompt(r.TaskID))
+func (r *Runner) SkipVerification(ctx context.Context, action pipeline.Action) error {
+	return r.verifyChoice(ctx, action, skipVerifyPrompt(r.TaskID))
+}
+
+// verifyChoice runs one verify choice when the next action did not change.
+func (r *Runner) verifyChoice(ctx context.Context, action pipeline.Action, in promptInput) error {
+	return r.work(ctx, func(ctx context.Context) error {
+		_, ok, err := r.currentAction(ctx, action)
+		if err != nil || !ok {
+			return err
+		}
+		return r.runVerifyChoice(ctx, in)
+	})
 }
 
 // runVerifyChoice runs a headless verify for the choices verify again and skip.
 func (r *Runner) runVerifyChoice(ctx context.Context, in promptInput) error {
 	note := "verify again"
+	why := whyVerifyAgain
 	if in.SkipVerify {
 		note = "skip verification"
+		why = whySkipVerify
 	}
-	return r.runHeadless(ctx, artifact.PhaseVerify, prompt(in), note, "")
+	return r.runHeadless(ctx, artifact.PhaseVerify, prompt(in), note, "", why)
 }

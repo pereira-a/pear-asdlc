@@ -47,15 +47,19 @@ func (m *overviewScreen) sidebarLines(selected string) []string {
 	lines = append(lines, blankSidebar())
 	for i, phase := range ov.Phases {
 		state := displayState(ov.Gate, phase.Phase, phase.State)
-		symbol, _ := m.styles.symbolFor(state)
+		symbol, symbolStyle := m.styles.symbolFor(state)
 		version := ""
 		if phase.Version > 0 {
 			version = "v" + strconv.Itoa(phase.Version)
 		}
-		row := " " + strconv.Itoa(i+1) + " " + symbol + " " +
-			padCell(cleanText(string(phase.Phase)), 15) +
-			padLeftCell(version, 4) + "  "
-		lines = append(lines, m.sidebarRow(row, selected == string(phase.Phase)))
+		number := " " + strconv.Itoa(i+1) + " "
+		rest := " " + padCell(cleanText(string(phase.Phase)), 15) + padLeftCell(version, 4) + "  "
+		chosen := selected == string(phase.Phase)
+		// Each part has its own style, so that the color of the symbol does
+		// not end the background of the selected row.
+		lines = append(lines, padVisible(m.phaseSegment(number, chosen)+
+			m.styles.selected(symbolStyle, chosen).Render(symbol)+
+			m.phaseSegment(rest, chosen)))
 	}
 	lines = append(lines, blankSidebar())
 	commits := "none"
@@ -75,11 +79,7 @@ func (m *overviewScreen) sidebarLines(selected string) []string {
 
 // sidebarRow returns one sidebar row, highlighted when selected.
 func (m *overviewScreen) sidebarRow(row string, selected bool) string {
-	padded := padVisible(row)
-	if selected {
-		return m.styles.cursorRow.Render(padded)
-	}
-	return padded
+	return m.phaseSegment(padVisible(row), selected)
 }
 
 // brokenSidebarRows returns the six phase names of a broken task.
@@ -136,12 +136,14 @@ func (m *overviewScreen) phaseLine(selected string) string {
 			b.WriteString(" ")
 		}
 		state := displayState(ov.Gate, phase.Phase, phase.State)
-		symbol, _ := m.styles.symbolFor(state)
+		symbol, symbolStyle := m.styles.symbolFor(state)
 		if symbol == "" {
 			symbol = " "
 		}
-		text := strconv.Itoa(i+1) + symbol + cleanText(string(phase.Phase))
-		b.WriteString(m.phaseSegment(text, selected == string(phase.Phase)))
+		chosen := selected == string(phase.Phase)
+		b.WriteString(m.phaseSegment(strconv.Itoa(i+1), chosen))
+		b.WriteString(m.styles.selected(symbolStyle, chosen).Render(symbol))
+		b.WriteString(m.phaseSegment(cleanText(string(phase.Phase)), chosen))
 	}
 	return b.String()
 }

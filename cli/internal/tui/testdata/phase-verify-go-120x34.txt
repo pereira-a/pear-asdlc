@@ -1,4 +1,4 @@
- pear   pear-asdlc › M11 › verify                                                                          ◆ 5 need you
+ pear   pear-asdlc › M11 › verify                                                              ◆ 5 need you  ✗ 1 failed
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                           │
  M11                      │ ✓ verify GO                                                          v3 · claude-opus-5-6

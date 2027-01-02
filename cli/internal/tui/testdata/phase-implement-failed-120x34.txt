@@ -1,4 +1,4 @@
- pear   pear-asdlc › M11 › implement                                                                       ◆ 5 need you
+ pear   pear-asdlc › M11 › implement                                                           ◆ 5 need you  ✗ 1 failed
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                           │
  M11                      │ ✗ implement failed, needs you                                         v1 · deepseek-flash

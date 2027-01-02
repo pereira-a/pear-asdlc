@@ -1,4 +1,4 @@
- pear   pear-asdlc › M11 › ingest                                                                          ◆ 5 need you
+ pear   pear-asdlc › M11 › ingest                                                              ◆ 5 need you  ✗ 1 failed
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                           │
  M11                      │ ◆ ingest blocked, 2 questions for you                                 v1 · deepseek-flash

@@ -583,6 +583,7 @@ func TestLoadReadsCommitFields(t *testing.T) {
 		name        string
 		fields      string
 		wantBase    string
+		wantBranch  string
 		wantCommits []string
 		wantErr     string
 	}{
@@ -596,6 +597,13 @@ func TestLoadReadsCommitFields(t *testing.T) {
 			name:        "empty commits",
 			fields:      "base_commit: a1b2c3d\ncommits: []\n",
 			wantBase:    "a1b2c3d",
+			wantCommits: []string{},
+		},
+		{
+			name:        "optional base branch",
+			fields:      "base_commit: a1b2c3d\nbase_branch: main-cli\ncommits: []\n",
+			wantBase:    "a1b2c3d",
+			wantBranch:  "main-cli",
 			wantCommits: []string{},
 		},
 		{
@@ -643,6 +651,7 @@ func TestLoadReadsCommitFields(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, task.Implement)
 			assert.Equal(t, tc.wantBase, task.Implement.BaseCommit)
+			assert.Equal(t, tc.wantBranch, task.Implement.BaseBranch)
 			assert.Equal(t, tc.wantCommits, task.Implement.Commits)
 		})
 	}

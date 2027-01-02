@@ -20,7 +20,7 @@ const keyEsc = "esc"
 
 // The groups of the list in display order.
 var groupOrder = []app.TaskGroup{
-	app.GroupNeedsYou, app.GroupFailed, app.GroupReady, app.GroupDone,
+	app.GroupNeedsYou, app.GroupFailed, app.GroupRunning, app.GroupReady, app.GroupDone,
 }
 
 // listRow is one cursorable row of the list: a task or the heading Done.
@@ -127,7 +127,7 @@ func (m *listScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		if task, ok := m.cursorTask(); ok {
 			return openTaskCmd(task.ID)
 		}
-	case "left", "h":
+	case keyLeft, "h":
 		if m.filterText == "" && (m.onDoneHeading() || m.cursorInDoneTask()) {
 			m.doneOpen = false
 			m.cursorID = doneCursorID

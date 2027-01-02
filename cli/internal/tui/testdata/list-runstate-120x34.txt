@@ -1,0 +1,34 @@
+ pear   pear-asdlc                                                                ◆ 5 need you  ● 1 running  ✗ 1 failed
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ Needs you  5
+›  M11               Markdown with goldmark                ✓ ✓ ◆ ○ ○ ○  plan review, 7 decisions                    4m
+   show-cost         Show what each run costs              ✓ ✓ ✓ ✓ ◆ ○  your review                                 5m
+   M9                Headless PR phase                     ✓ ✓ ✓ ✓ ✓ ◆  approve pull request                       18m
+   pear-approve      Approve a plan without pear run       ◆ ○ ○ ○ ○ ○  ingest, 2 questions                         1h
+   gate-tables       Same table layout in every phase      ✓ ✓ ✓ ✗ ○ ○  implement failed                            2h
+
+ Failed  1
+   broken-plan       Plan with invalid data                    ✗        cannot read plan.md                         3h
+
+ Running  1
+   scope-additions   Scope additions in the plan           ✓ ✓ ✓ ● ○ ○  implement 2m 41s                           now
+
+ Ready  1
+   pear-list         List all tasks with their state       ✓ ✓ ○ ○ ○ ○  plan is next                                1d
+
+ ▸ Done  6
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move   enter open   / filter   w next that needs you   ? keys   q quit

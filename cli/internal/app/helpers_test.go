@@ -236,8 +236,8 @@ func planApproved(version int) string {
 		taskID, version)
 }
 
-func implementComplete(version int) string {
-	return implementCompleteBase(version, "a1b2c3d")
+func implementComplete() string {
+	return implementCompleteBase(1, "a1b2c3d")
 }
 
 func implementCompleteBase(version int, base string) string {
@@ -331,5 +331,6 @@ func setupPRTask(t *testing.T) (root, dir, tip, specPath string) {
 	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(1))
 	writeArtifact(t, filepath.Join(dir, "implement.md"), implementCompleteBase(1, base[:7]))
 	writeArtifact(t, filepath.Join(dir, "verify.md"), verifySkipped(1, 1))
+	runGit(t, root, "checkout", "main")
 	return root, dir, tip, specPath
 }

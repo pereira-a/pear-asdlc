@@ -10,7 +10,11 @@ import (
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
+
+// preparingState is the state text while the worktree is prepared.
+const preparingState = "preparing the worktree"
 
 // overviewScreen shows the overview of one task.
 type overviewScreen struct {
@@ -21,18 +25,27 @@ type overviewScreen struct {
 	reader *app.OverviewReader
 	read   func(context.Context) (app.Overview, error)
 
-	tasks     []app.TaskSummary
-	now       time.Time
-	width     int
-	height    int
-	ov        app.Overview
-	hasOv     bool
-	lastErr   error
-	reading   bool
-	cursorID  string
-	cursorPos int
-	phases    map[artifact.Phase]*phaseScreen
-	trail     []phaseTrailEntry
+	tasks        []app.TaskSummary
+	now          time.Time
+	width        int
+	height       int
+	ov           app.Overview
+	hasOv        bool
+	lastErr      error
+	reading      bool
+	cursorID     string
+	cursorPos    int
+	worktreeOpen bool
+	phases       map[artifact.Phase]*phaseScreen
+	trail        []phaseTrailEntry
+
+	worktreeCounting  bool
+	worktreeRecount   bool
+	worktreeSize      int64
+	worktreeHasSize   bool
+	worktreeCountPath string
+	worktreeCountedAt time.Time
+	worktreeCountGen  int
 }
 
 // newOverviewScreen returns the overview screen of one task.
@@ -56,21 +69,11 @@ func (m *overviewScreen) update(msg tea.Msg) tea.Cmd {
 	case tasksMsg:
 		m.tasks = msg.tasks
 		m.now = msg.now
-		return m.startRead()
+		return batchCmds(m.startRead(), m.startWorktreeCount())
 	case overviewMsg:
-		if msg.owner != m {
-			return nil
-		}
-		m.reading = false
-		if msg.err != nil {
-			m.lastErr = msg.err
-			return nil
-		}
-		m.lastErr = nil
-		m.ov = msg.ov
-		m.hasOv = true
-		m.keepCursor()
-		return nil
+		return m.handleOverviewMsg(msg)
+	case worktreeSizeMsg:
+		return m.handleWorktreeSizeMsg(msg)
 	case editorMsg:
 		if msg.err != nil {
 			return nil
@@ -121,8 +124,26 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return openPhaseCmd(row.phase, row.item)
 		case actionMore:
 			return openPhaseNeedsCmd(row.phase)
+		case actionWorktree:
+			if msg.String() == keyEnter {
+				m.worktreeOpen = !m.worktreeOpen
+			} else {
+				m.worktreeOpen = true
+			}
+			m.keepCursor()
+			return nil
 		default:
 			return noticeCmd("There is nothing to open here yet.")
+		}
+	case keyLeft:
+		row := m.currentRow()
+		if row.id == idWorktree || row.id == idWorktreeFolder {
+			if m.worktreeOpen {
+				m.worktreeOpen = false
+				m.cursorID = idWorktree
+				m.keepCursor()
+			}
+			return nil
 		}
 	case "o":
 		row := m.currentRow()
@@ -132,6 +153,8 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 				return m.openSpec()
 			}
 			return openFile(m.ctx, m.ov.Spec.Path)
+		case actionWorktree:
+			return openFile(m.ctx, m.ov.Worktree.Path)
 		case "broken":
 			return openFile(m.ctx, m.brokenPath())
 		default:
@@ -147,6 +170,93 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return noticeCmd("This key works only in the task list.")
 	}
 	return nil
+}
+
+// handleOverviewMsg applies a read result and starts a size count when needed.
+func (m *overviewScreen) handleOverviewMsg(msg overviewMsg) tea.Cmd {
+	if msg.owner != m {
+		return nil
+	}
+	m.reading = false
+	if msg.err != nil {
+		m.lastErr = msg.err
+		return nil
+	}
+	m.lastErr = nil
+	oldPath := m.ov.Worktree.Path
+	wasPreparing := m.ov.State == preparingState
+	m.ov = msg.ov
+	m.hasOv = true
+	if msg.ov.Worktree.Path == "" {
+		m.worktreeOpen = false
+	}
+	if msg.ov.Worktree.Path != oldPath && msg.ov.Worktree.Path != m.worktreeCountPath {
+		m.worktreeHasSize = false
+		m.worktreeCountedAt = time.Time{}
+	}
+	if wasPreparing && msg.ov.State != preparingState && msg.ov.Worktree.Path != "" {
+		m.worktreeCountGen++
+		m.worktreeHasSize = false
+		m.worktreeCountedAt = time.Time{}
+		m.worktreeCountPath = ""
+		m.worktreeRecount = m.worktreeCounting
+	}
+	m.keepCursor()
+	return m.startWorktreeCount()
+}
+
+// handleWorktreeSizeMsg applies a size count and ignores a stale one.
+func (m *overviewScreen) handleWorktreeSizeMsg(msg worktreeSizeMsg) tea.Cmd {
+	if msg.owner != m {
+		return nil
+	}
+	if msg.gen != m.worktreeCountGen {
+		m.worktreeCounting = false
+		if m.worktreeRecount {
+			m.worktreeRecount = false
+			return m.startWorktreeCount()
+		}
+		return nil
+	}
+	m.worktreeCounting = false
+	m.worktreeCountedAt = time.Now()
+	if msg.err != nil {
+		return nil
+	}
+	if msg.path == m.ov.Worktree.Path {
+		m.worktreeSize = msg.size
+		m.worktreeHasSize = true
+	}
+	return nil
+}
+
+// worktreeSizeMsg carries the result of one count of the worktree size.
+type worktreeSizeMsg struct {
+	owner *overviewScreen
+	path  string
+	gen   int
+	size  int64
+	err   error
+}
+
+// startWorktreeCount starts a count of the worktree size when there is a
+// folder, no count is running, and the last count is missing or a minute old.
+func (m *overviewScreen) startWorktreeCount() tea.Cmd {
+	path := m.ov.Worktree.Path
+	if path == "" || m.worktreeCounting {
+		return nil
+	}
+	if m.worktreeCountPath == path && !m.worktreeCountedAt.IsZero() && time.Since(m.worktreeCountedAt) < time.Minute {
+		return nil
+	}
+	m.worktreeCounting = true
+	m.worktreeRecount = false
+	m.worktreeCountPath = path
+	gen := m.worktreeCountGen
+	return func() tea.Msg {
+		size, err := worktree.Size(path)
+		return worktreeSizeMsg{owner: m, path: path, gen: gen, size: size, err: err}
+	}
 }
 
 // openSpec opens the spec screen, or says why there is no spec file.

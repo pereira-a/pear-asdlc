@@ -1,4 +1,4 @@
- pear   pear-asdlc › M9                                                                                    ◆ 5 need you
+ pear   pear-asdlc › M9                                                                        ◆ 5 need you  ✗ 1 failed
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                           │
  M9                       │›◆ pr needs your approval

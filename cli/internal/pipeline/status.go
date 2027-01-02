@@ -9,6 +9,7 @@ type State string
 // The states of a phase.
 const (
 	StateNotStarted  State = "not started"
+	StateRunning     State = "running"
 	StateOutOfDate   State = "out of date"
 	StateInProgress  State = "in progress"
 	StateBlocked     State = "blocked"
