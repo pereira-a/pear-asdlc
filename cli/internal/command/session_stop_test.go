@@ -1,6 +1,7 @@
 package command_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,43 @@ while true; do sleep 0.05; done
 			assert.Empty(t, live)
 		})
 	}
+}
+
+func TestSessionFailsWhenLogWriteFails(t *testing.T) {
+	if _, err := os.Stat("/dev/full"); err != nil {
+		t.Skip("needs /dev/full")
+	}
+	root, dir, specPath := setupPlanRunTask(t)
+	logDir := filepath.Join(dir, "logs")
+	require.NoError(t, os.MkdirAll(logDir, 0o755))
+	base := time.Now().UTC().Truncate(time.Millisecond).Add(-500 * time.Millisecond)
+	for i := range 3500 {
+		name := fmt.Sprintf("plan-%s.jsonl", base.Add(time.Duration(i)*time.Millisecond).Format("20060102T150405.000Z"))
+		require.NoError(t, os.Symlink("/dev/full", filepath.Join(logDir, name)))
+	}
+	newFakePi(t, `set -e
+printf '{"type":"session","version":3,"id":"s1","cwd":"/tmp"}\n'
+i=0
+while [ $i -lt 60 ]; do
+  /bin/echo '{"type":"agent_start"}'
+  i=$((i + 1))
+  sleep 0.05
+done
+`)
+	start := time.Now()
+
+	_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), 2*time.Second)
+	sessions, err := runstate.Sessions(dir)
+	require.NoError(t, err)
+	require.Len(t, sessions, 1)
+	assert.Equal(t, runstate.SessionFailed, sessions[0].Result)
+	live, err := filepath.Glob(filepath.Join(logDir, "*.live.json"))
+	require.NoError(t, err)
+	assert.Empty(t, live)
+	_ = root
 }
 
 func TestFailedSessionKeepsAgentCommitAndRemovesLiveOutput(t *testing.T) {
