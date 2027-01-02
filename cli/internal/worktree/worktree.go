@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/atomicfile"
@@ -145,6 +146,44 @@ func Folder(root, dir string) string {
 	return root
 }
 
+// repoLock is the lock of the repository folder of worktrees.
+type repoLock struct{ file *os.File }
+
+// Release unlocks the repository folder. It can be called more than once.
+func (l *repoLock) Release() {
+	if l == nil || l.file == nil {
+		return
+	}
+	_ = syscall.Flock(int(l.file.Fd()), syscall.LOCK_UN)
+	_ = l.file.Close()
+	l.file = nil
+}
+
+// lockRepo takes the lock of the repository folder of worktrees. It serializes
+// git worktree changes and the one line in info/exclude between tasks.
+func lockRepo(target string) (*repoLock, error) {
+	dir := filepath.Dir(target)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create worktree folder %s: %w", dir, err)
+	}
+	file, err := os.Open(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open worktree folder %s: %w", dir, err)
+	}
+	for {
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
+		if errors.Is(err, syscall.EINTR) {
+			continue
+		}
+		if err != nil {
+			_ = file.Close()
+			return nil, fmt.Errorf("lock worktree folder %s: %w", dir, err)
+		}
+		break
+	}
+	return &repoLock{file: file}, nil
+}
+
 // Options holds what Ensure needs to make a worktree.
 type Options struct {
 	Root     string
@@ -168,6 +207,11 @@ func Ensure(ctx context.Context, opts Options) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("make the worktree: %w", err)
 	}
+	lock, err := lockRepo(target)
+	if err != nil {
+		return "", fmt.Errorf("make the worktree: %w", err)
+	}
+	defer lock.Release()
 	use, recreate, err := resolveExisting(ctx, opts, info, hasInfo, target)
 	if err != nil {
 		return "", err
@@ -209,6 +253,7 @@ func Ensure(ctx context.Context, opts Options) (string, error) {
 	if err := linkTaskDir(ctx, opts, target); err != nil {
 		return "", fmt.Errorf("make the worktree: %w", err)
 	}
+	lock.Release()
 	if err := CopyIgnored(ctx, opts, target); err != nil {
 		return "", fmt.Errorf("copy the ignored files: %w", err)
 	}
