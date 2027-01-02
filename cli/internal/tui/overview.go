@@ -13,6 +13,9 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
+// preparingState is the state text while the worktree is prepared.
+const preparingState = "preparing the worktree"
+
 // overviewScreen shows the overview of one task.
 type overviewScreen struct {
 	styles styles
@@ -35,10 +38,12 @@ type overviewScreen struct {
 	worktreeOpen bool
 
 	worktreeCounting  bool
+	worktreeRecount   bool
 	worktreeSize      int64
 	worktreeHasSize   bool
 	worktreeCountPath string
 	worktreeCountedAt time.Time
+	worktreeCountGen  int
 }
 
 // newOverviewScreen returns the overview screen of one task.
@@ -63,41 +68,9 @@ func (m *overviewScreen) update(msg tea.Msg) tea.Cmd {
 		m.now = msg.now
 		return batchCmds(m.startRead(), m.startWorktreeCount())
 	case overviewMsg:
-		if msg.owner != m {
-			return nil
-		}
-		m.reading = false
-		if msg.err != nil {
-			m.lastErr = msg.err
-			return nil
-		}
-		m.lastErr = nil
-		oldPath := m.ov.Worktree.Path
-		m.ov = msg.ov
-		m.hasOv = true
-		if msg.ov.Worktree.Path == "" {
-			m.worktreeOpen = false
-		}
-		if msg.ov.Worktree.Path != oldPath && msg.ov.Worktree.Path != m.worktreeCountPath {
-			m.worktreeHasSize = false
-			m.worktreeCountedAt = time.Time{}
-		}
-		m.keepCursor()
-		return m.startWorktreeCount()
+		return m.handleOverviewMsg(msg)
 	case worktreeSizeMsg:
-		if msg.owner != m {
-			return nil
-		}
-		m.worktreeCounting = false
-		m.worktreeCountedAt = time.Now()
-		if msg.err != nil {
-			return nil
-		}
-		if msg.path == m.ov.Worktree.Path {
-			m.worktreeSize = msg.size
-			m.worktreeHasSize = true
-		}
-		return nil
+		return m.handleWorktreeSizeMsg(msg)
 	case editorMsg:
 		if msg.err != nil {
 			return nil
@@ -190,10 +163,69 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// handleOverviewMsg applies a read result and starts a size count when needed.
+func (m *overviewScreen) handleOverviewMsg(msg overviewMsg) tea.Cmd {
+	if msg.owner != m {
+		return nil
+	}
+	m.reading = false
+	if msg.err != nil {
+		m.lastErr = msg.err
+		return nil
+	}
+	m.lastErr = nil
+	oldPath := m.ov.Worktree.Path
+	wasPreparing := m.ov.State == preparingState
+	m.ov = msg.ov
+	m.hasOv = true
+	if msg.ov.Worktree.Path == "" {
+		m.worktreeOpen = false
+	}
+	if msg.ov.Worktree.Path != oldPath && msg.ov.Worktree.Path != m.worktreeCountPath {
+		m.worktreeHasSize = false
+		m.worktreeCountedAt = time.Time{}
+	}
+	if wasPreparing && msg.ov.State != preparingState && msg.ov.Worktree.Path != "" {
+		m.worktreeCountGen++
+		m.worktreeHasSize = false
+		m.worktreeCountedAt = time.Time{}
+		m.worktreeCountPath = ""
+		m.worktreeRecount = m.worktreeCounting
+	}
+	m.keepCursor()
+	return m.startWorktreeCount()
+}
+
+// handleWorktreeSizeMsg applies a size count and ignores a stale one.
+func (m *overviewScreen) handleWorktreeSizeMsg(msg worktreeSizeMsg) tea.Cmd {
+	if msg.owner != m {
+		return nil
+	}
+	if msg.gen != m.worktreeCountGen {
+		m.worktreeCounting = false
+		if m.worktreeRecount {
+			m.worktreeRecount = false
+			return m.startWorktreeCount()
+		}
+		return nil
+	}
+	m.worktreeCounting = false
+	m.worktreeCountedAt = time.Now()
+	if msg.err != nil {
+		return nil
+	}
+	if msg.path == m.ov.Worktree.Path {
+		m.worktreeSize = msg.size
+		m.worktreeHasSize = true
+	}
+	return nil
+}
+
 // worktreeSizeMsg carries the result of one count of the worktree size.
 type worktreeSizeMsg struct {
 	owner *overviewScreen
 	path  string
+	gen   int
 	size  int64
 	err   error
 }
@@ -209,10 +241,12 @@ func (m *overviewScreen) startWorktreeCount() tea.Cmd {
 		return nil
 	}
 	m.worktreeCounting = true
+	m.worktreeRecount = false
 	m.worktreeCountPath = path
+	gen := m.worktreeCountGen
 	return func() tea.Msg {
 		size, err := worktree.Size(path)
-		return worktreeSizeMsg{owner: m, path: path, size: size, err: err}
+		return worktreeSizeMsg{owner: m, path: path, gen: gen, size: size, err: err}
 	}
 }
 

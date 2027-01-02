@@ -232,3 +232,29 @@ func TestWorktreeSizeCommand(t *testing.T) {
 		assert.Zero(t, size)
 	})
 }
+
+func TestWorktreeSizeCountsAgainAfterPreparing(t *testing.T) {
+	dir := t.TempDir()
+	ov := overviewWithWorktree()
+	ov.Worktree.Path = dir
+	ov.Worktree.Name = worktree.DisplayPath(dir)
+	ov.State = "preparing the worktree"
+	ov.Symbol = pipeline.StateRunning
+	s := newOverviewScreen(context.Background(), "/project", "M9", newStyles(false))
+	s.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	cmd := s.update(overviewMsg{owner: s, ov: ov})
+	require.NotNil(t, cmd)
+	msg := cmd()
+	s.update(msg)
+	require.True(t, s.worktreeHasSize)
+
+	next := ov
+	next.State = "plan running"
+	cmd = s.update(overviewMsg{owner: s, ov: next})
+
+	require.NotNil(t, cmd, "count again when preparing ends")
+	assert.False(t, s.worktreeHasSize)
+	sizeMsg, ok := cmd().(worktreeSizeMsg)
+	require.True(t, ok)
+	assert.Equal(t, dir, sizeMsg.path)
+}
