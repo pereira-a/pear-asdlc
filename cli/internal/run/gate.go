@@ -20,7 +20,7 @@ func (r *Runner) newGate(ctx context.Context, task artifact.Task, action pipelin
 	var commits []gateview.Commit
 	if action.Gate == pipeline.GateFinalReview {
 		var err error
-		commits, err = taskCommits(ctx, r.Root, task)
+		commits, err = TaskCommits(ctx, r.Root, task)
 		if err != nil {
 			return nil, err
 		}

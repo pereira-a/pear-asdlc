@@ -35,6 +35,7 @@ type Group struct {
 	Note       string // pear text at the end of the group
 	Problem    string // why pear cannot read the section, or ""
 	Raw        string // original text of that section
+	Noun       string // the name of one entry, or "" for "item"
 }
 
 // Entry is one item of a group.

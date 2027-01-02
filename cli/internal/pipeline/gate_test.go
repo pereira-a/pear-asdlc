@@ -110,3 +110,47 @@ func TestActionChoices(t *testing.T) {
 		})
 	}
 }
+
+func TestChoiceLabel(t *testing.T) {
+	cases := []struct {
+		name   string
+		choice pipeline.Choice
+		want   string
+	}{
+		{
+			name:   "approve",
+			choice: pipeline.Choice{Kind: pipeline.ChoiceApprove, Phase: artifact.PhasePlan},
+			want:   "approve",
+		},
+		{
+			name:   "feedback",
+			choice: pipeline.Choice{Kind: pipeline.ChoiceFeedback, Phase: artifact.PhaseImplement},
+			want:   "give feedback with pear-implement",
+		},
+		{
+			name:   "verify",
+			choice: pipeline.Choice{Kind: pipeline.ChoiceVerify, Phase: artifact.PhaseVerify},
+			want:   "verify again",
+		},
+		{
+			name:   "skip",
+			choice: pipeline.Choice{Kind: pipeline.ChoiceSkip, Phase: artifact.PhaseVerify},
+			want:   "skip verification",
+		},
+		{
+			name:   "pr",
+			choice: pipeline.Choice{Kind: pipeline.ChoicePR, Phase: artifact.PhasePR},
+			want:   "open the pull request",
+		},
+		{
+			name:   "open",
+			choice: pipeline.Choice{Kind: pipeline.ChoiceOpen, Phase: artifact.PhasePR},
+			want:   "try again",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, tc.choice.Label())
+		})
+	}
+}

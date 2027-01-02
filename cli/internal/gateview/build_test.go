@@ -692,3 +692,73 @@ func group(t *testing.T, groups []gateview.Group, title string) gateview.Group {
 	t.Fatalf("group %q not found in %s", title, strings.Join(titles(groups), ", "))
 	return gateview.Group{}
 }
+
+func TestBuildNamesEntries(t *testing.T) {
+	cases := []struct {
+		name    string
+		fixture string
+		action  pipeline.Action
+		commits []gateview.Commit
+		group   string
+		noun    string
+	}{
+		{
+			name: "open decisions", fixture: "ran-task",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhasePlan, Gate: pipeline.GatePlanReview},
+			group:  "Open decisions", noun: "decision",
+		},
+		{
+			name: "blocking questions", fixture: "failed-task",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhaseIngest, Gate: pipeline.GateQuestions},
+			group:  "Blocking questions", noun: "question",
+		},
+		{
+			name: "blocking dependencies", fixture: "failed-task",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhaseIngest, Gate: pipeline.GateQuestions},
+			group:  "Blocking dependencies", noun: "",
+		},
+		{
+			name: "contradicted assumptions", fixture: "failed-task",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhaseResearch, Gate: pipeline.GateQuestions},
+			group:  "Contradicted assumptions", noun: "contradicted assumption",
+		},
+		{
+			name: "failed commands", fixture: "failed-task",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhaseImplement, Gate: pipeline.GateFailed},
+			group:  "Commands that did not pass", noun: "failed command",
+		},
+		{
+			name: "deviations", fixture: "failed-task",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhaseImplement, Gate: pipeline.GateFailed},
+			group:  "Deviations", noun: "deviation",
+		},
+		{
+			name: "blockers", fixture: "failed-task",
+			action: pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhasePlan, Gate: pipeline.GateNoGo},
+			group:  "Blockers", noun: "blocker",
+		},
+		{
+			name: "unverified commits", fixture: "ran-task",
+			action:  pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhasePR, Gate: pipeline.GateFinalReview},
+			commits: []gateview.Commit{{Hash: "bbbbbbb2222222", Subject: "two", Author: gateview.AuthorYou}},
+			group:   "Commits that are not verified", noun: "unverified commit",
+		},
+		{
+			name: "verdict has no noun", fixture: "ran-task",
+			action:  pipeline.Action{Kind: pipeline.ActionAsk, Phase: artifact.PhasePR, Gate: pipeline.GateFinalReview},
+			commits: []gateview.Commit{{Hash: "bbbbbbb2222222", Subject: "two", Author: gateview.AuthorYou}},
+			group:   "Verdict", noun: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join("..", "artifact", "testdata", tc.fixture)
+			task, docs := loadFixture(t, dir)
+			view := gateview.Build(gateview.Input{
+				Dir: dir, Task: task, Action: tc.action, Documents: docs, Commits: tc.commits,
+			})
+			g := group(t, view.Needs, tc.group)
+			assert.Equal(t, tc.noun, g.Noun)
+		})
+	}
+}

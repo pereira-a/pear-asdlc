@@ -1,0 +1,34 @@
+ pear   pear-asdlc › M11                                                                                   ◆ 5 need you
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                          │
+ M11                      │›◆ plan needs your review, 7 decisions
+ Markdown with goldmark   │   7 open decisions · 5 phases · 26 steps
+                          │
+ 0 Overview               │   approve   give feedback with pear-plan
+                          │   You decide with pear run for now.
+ 1 ✓ ingest           v2  │
+ 2 ✓ research         v2  │ What needs you  7
+ 3 ◆ plan             v1  │   DR-1  What does pear show for a table without rows? (Q-2)
+ 4 ○ implement            │   DR-2  Do you accept the differences of the task?
+ 5 ○ verify               │   DR-3  Do you accept the differences that the task does not list?
+ 6 ○ pr                   │   DR-4  What occurs if the title in pr.md is not exactly one code span?
+                          │   DR-5  How does the baseline check run? (Q-1, RQ-2)
+ c Commits          none  │   2 more
+ d Full diff        none  │
+                          │ Phases
+                          │   ✓  ingest     v2  3 assumptions
+                          │   ✓  research   v2  done
+                          │   ◆  plan       v1  7 open decisions · 5 phases · 26 steps
+                          │   ○  implement      not started
+                          │   ○  verify         not started
+                          │   ○  pr             not started
+                          │
+                          │ Changes  none yet
+                          │   This task has no commits yet.
+                          │
+                          │ Spec  specs/M11.md
+                          │
+                          │
+                          │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move   esc tasks   w next that needs you   ? keys

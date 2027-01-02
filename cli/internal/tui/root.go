@@ -45,6 +45,7 @@ type rootModel struct {
 	screens []screen
 	dlg     *dialog
 	lastErr error
+	notice  string
 }
 
 // newRoot returns the root model with the list screen on its stack.
@@ -79,15 +80,31 @@ func (m *rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.topScreen().update(msg)
-		return m, nil
+		return m, m.broadcast(msg)
 	case readMsg:
-		m.handleRead(msg)
-		return m, tea.Tick(time.Second, func(time.Time) tea.Msg {
+		cmd := m.handleRead(msg)
+		tick := tea.Tick(time.Second, func(time.Time) tea.Msg {
 			return tickMsg{}
 		})
+		return m, batchCmds(tick, cmd)
 	case tickMsg:
 		return m, m.readCmd
+	case tasksMsg:
+		return m, m.broadcast(msg)
+	case noticeMsg:
+		m.notice = msg.text
+		return m, nil
+	case openTaskMsg:
+		return m, m.openTask(msg.id)
+	case openSpecMsg:
+		return m, m.openSpec(msg)
+	case overviewMsg:
+		return m, m.broadcast(msg)
+	case editorMsg:
+		if msg.err != nil {
+			m.notice = msg.err.Error()
+		}
+		return m, m.broadcast(msg)
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	default:
@@ -95,18 +112,68 @@ func (m *rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 }
 
+// openTask opens the overview of one task on top of the task list.
+func (m *rootModel) openTask(id string) tea.Cmd {
+	m.screens = m.screens[:1]
+	s := newOverviewScreen(m.ctx, m.root, id, m.styles)
+	m.screens = append(m.screens, s)
+	size := s.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	tasks := s.update(tasksMsg{tasks: m.tasks, now: m.now})
+	return batchCmds(size, tasks)
+}
+
+// openSpec puts the spec screen of one task on the stack.
+func (m *rootModel) openSpec(msg openSpecMsg) tea.Cmd {
+	s := newSpecScreen(m.ctx, m.root, msg.id, m.styles)
+	m.screens = append(m.screens, s)
+	size := s.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	s.overview.tasks = m.tasks
+	s.overview.now = m.now
+	if msg.ov.ID != "" {
+		s.overview.update(overviewMsg{owner: s.overview, ov: msg.ov})
+		s.refresh()
+	}
+	tasks := s.update(tasksMsg{tasks: m.tasks, now: m.now})
+	return batchCmds(size, tasks)
+}
+
 // handleRead updates the tasks and screens from a read result.
-func (m *rootModel) handleRead(msg readMsg) {
+func (m *rootModel) handleRead(msg readMsg) tea.Cmd {
 	m.now = msg.at
 	if msg.err != nil {
 		m.lastErr = msg.err
-		return
+		return nil
 	}
 	m.lastErr = nil
 	m.tasks = msg.tasks
 	m.loaded = true
+	return m.broadcast(tasksMsg{tasks: msg.tasks, now: msg.at})
+}
+
+// broadcast gives a message to every screen and batches their commands.
+func (m *rootModel) broadcast(msg tea.Msg) tea.Cmd {
+	cmds := make([]tea.Cmd, 0, len(m.screens))
 	for _, s := range m.screens {
-		s.update(tasksMsg{tasks: msg.tasks, now: msg.at})
+		cmds = append(cmds, s.update(msg))
+	}
+	return batchCmds(cmds...)
+}
+
+// batchCmds returns nil for no commands, the command itself for one, and a batch for more.
+func batchCmds(cmds ...tea.Cmd) tea.Cmd {
+	var list []tea.Cmd
+	for _, cmd := range cmds {
+		if cmd != nil {
+			list = append(list, cmd)
+		}
+	}
+	switch len(list) {
+	case 0:
+		return nil
+	case 1:
+		return list[0]
+	default:
+		return tea.Batch(list...)
 	}
 }
 
@@ -116,6 +183,7 @@ func (m *rootModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if text == "ctrl+c" {
 		return m, tea.Quit
 	}
+	m.notice = ""
 	if m.dlg != nil {
 		if text == keyEsc {
 			m.dlg = nil
@@ -148,11 +216,22 @@ func (m *rootModel) render() string {
 	if width < 60 || height < 16 {
 		return "Make the window larger. pear needs 60 by 16."
 	}
+	h := m.topScreen().header(width)
 	lines := make([]string, 0, height)
-	lines = append(lines, m.topLine())
+	lines = append(lines, m.topLine(h))
+	if h.phases != "" {
+		lines = append(lines, ansi.Truncate(h.phases, width, ""))
+	}
 	lines = append(lines, strings.Repeat("─", width))
-	lines = append(lines, m.errorLine())
+	gap := ansi.Truncate(h.gap, width, "")
+	if m.lastErr != nil {
+		gap = m.errorLine()
+	}
+	lines = append(lines, gap)
 	bodyHeight := max(height-5, 0)
+	if h.phases != "" {
+		bodyHeight = max(height-6, 0)
+	}
 	lines = append(lines, m.bodyLines(bodyHeight)...)
 	lines = append(lines, strings.Repeat("─", width))
 	lines = append(lines, m.lastLine())
@@ -162,10 +241,21 @@ func (m *rootModel) render() string {
 	return strings.Join(lines, "\n")
 }
 
-// topLine returns the first row with the project and the tasks that need you.
-func (m *rootModel) topLine() string {
+// topLine returns the first row from the screen header.
+func (m *rootModel) topLine(h header) string {
+	if h.file != "" {
+		var b strings.Builder
+		b.WriteString(" ")
+		b.WriteString(m.styles.pear.Render("pear"))
+		b.WriteString("   ")
+		if h.task != "" {
+			b.WriteString(m.styles.id.Render(h.task))
+			b.WriteString(" › ")
+		}
+		b.WriteString(h.file)
+		return ansi.Truncate(b.String(), m.width, "")
+	}
 	project := m.project
-	leftWidth := 8 + ansi.StringWidth(project)
 	count := 0
 	for _, task := range m.tasks {
 		if task.Group == app.GroupNeedsYou {
@@ -179,18 +269,45 @@ func (m *rootModel) topLine() string {
 		badge = fmt.Sprintf("◆ %d need you", count)
 	}
 	badgeWidth := ansi.StringWidth(badge)
-	gap := m.width - 1 - leftWidth - badgeWidth
-	if gap < 0 {
-		project = truncateCell(project, max(len(project)+gap, 0))
-		gap = 0
+	maxLeft := m.width - 1 - badgeWidth
+	taskWidth := 0
+	if h.task != "" {
+		taskWidth = 3 + ansi.StringWidth(h.task)
+	}
+	prefixWidth := 8 + ansi.StringWidth(project) + taskWidth
+	title := h.title
+	if title != "" {
+		space := maxLeft - prefixWidth
+		if space <= 2 {
+			title = ""
+		} else {
+			title = truncateCell(title, space-2)
+		}
+	}
+	titleWidth := 0
+	if title != "" {
+		titleWidth = 2 + ansi.StringWidth(title)
+	}
+	if prefixWidth+titleWidth > maxLeft {
+		project = truncateCell(project, max(maxLeft-8-taskWidth, 0))
+		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth
 	}
 	var b strings.Builder
 	b.WriteString(" ")
 	b.WriteString(m.styles.pear.Render("pear"))
 	b.WriteString("   ")
 	b.WriteString(project)
+	if h.task != "" {
+		b.WriteString(" › ")
+		b.WriteString(m.styles.id.Render(h.task))
+	}
+	if title != "" {
+		b.WriteString("  ")
+		b.WriteString(m.styles.needFaint.Render(title))
+	}
 	if badge != "" {
-		b.WriteString(strings.Repeat(" ", gap))
+		gap := maxLeft - prefixWidth - titleWidth
+		b.WriteString(strings.Repeat(" ", max(gap, 0)))
 		b.WriteString(m.styles.badge.Render(badge))
 	}
 	return b.String()
@@ -229,6 +346,9 @@ func (m *rootModel) bodyLines(height int) []string {
 
 // lastLine returns the last row with the prompt and the keys.
 func (m *rootModel) lastLine() string {
+	if m.notice != "" {
+		return ansi.Truncate(" "+m.notice, m.width, "")
+	}
 	top := m.topScreen()
 	prompt := top.prompt()
 	keys := m.shortHelp(top.keys())

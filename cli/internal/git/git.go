@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/proc"
@@ -18,6 +20,16 @@ type Commit struct {
 	Hash    string
 	Subject string
 }
+
+// DiffSize is the number of files and lines changed by a diff.
+type DiffSize struct {
+	Files   int
+	Added   int
+	Removed int
+}
+
+// shortStatPattern reads the output of git diff --shortstat.
+var shortStatPattern = regexp.MustCompile(`^ *(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?$`)
 
 // ShortHash returns the first 7 characters of a hash.
 func ShortHash(hash string) string {
@@ -43,6 +55,34 @@ func Commits(ctx context.Context, dir, from, branch string) ([]Commit, error) {
 		commits = append(commits, Commit{Hash: hash, Subject: subject})
 	}
 	return commits, nil
+}
+
+// ShortStat returns the size of the diff from from to the local branch. When
+// mergeBase is true, the diff starts at the merge base with the branch.
+func ShortStat(ctx context.Context, dir, from, branch string, mergeBase bool) (DiffSize, error) {
+	args := []string{"-C", dir, "diff", "--shortstat", "--no-ext-diff", "--no-textconv",
+		"--no-color", "--no-relative", "--find-renames", "--diff-algorithm=default"}
+	if mergeBase {
+		args = append(args, "--merge-base")
+	}
+	args = append(args, from, "refs/heads/"+branch, "--")
+	cmd := exec.CommandContext(ctx, "git", args...)
+	stdout, err := cmd.Output()
+	if err != nil {
+		return DiffSize{}, gitError(fmt.Sprintf("git diff %s..%s", from, branch), err)
+	}
+	text := strings.TrimSpace(string(stdout))
+	if text == "" {
+		return DiffSize{}, nil
+	}
+	m := shortStatPattern.FindStringSubmatch(text)
+	if m == nil {
+		return DiffSize{}, fmt.Errorf("git diff %s..%s: unexpected line %q", from, branch, text)
+	}
+	files, _ := strconv.Atoi(m[1])
+	added, _ := strconv.Atoi(m[2])
+	removed, _ := strconv.Atoi(m[3])
+	return DiffSize{Files: files, Added: added, Removed: removed}, nil
 }
 
 // Branches returns the full commit hash of each local branch in the repo at dir.

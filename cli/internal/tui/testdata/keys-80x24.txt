@@ -4,16 +4,16 @@
  Nee│                                                                      │
 ›  M│  ↑ ↓  or  j k       move                                             │4m
    s│  pgup pgdn          move one page                                    │5m
-   M│  enter, →           expand                                           │8m
+   M│  enter, →           open or expand                                   │8m
    p│  ←                  collapse                                         │1h
    g│  esc                back, always                                     │2h
-    │  /                  filter                                           │
- Fai│  q                  quit from the task list                          │
-   b│  ctrl+c             quit from everywhere                             │3h
-    │                                                                      │
- Rea╰─ esc close ──────────────────────────────────────────────────────────╯
-   pear-list         List all tasks with thei… plan is next                 1d
-
+    │  o                  open the file in your editor                     │
+ Fai│  w                  next task that needs you                         │
+   b│  /                  filter                                           │3h
+    │  q                  quit from the task list                          │
+ Rea│  ctrl+c             quit from everywhere                             │
+   p│                                                                      │1d
+    ╰─ esc close ──────────────────────────────────────────────────────────╯
  ▸ Done  6
 
 
@@ -21,4 +21,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────
- ↑↓ move   / filter   ? keys   q quit
+ ↑↓ move   enter open   / filter   w next that needs you   ? keys   q quit

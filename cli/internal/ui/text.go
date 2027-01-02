@@ -21,8 +21,9 @@ func Clean(s string) string {
 	}, ansi.Strip(s))
 }
 
-// wrapLines wraps text at width cells. Width 0 means no wrap.
-func wrapLines(text string, width int) string {
+// WrapLines wraps text at width cells. Width 0 means no wrap.
+// It keeps the spaces at the start of a line.
+func WrapLines(text string, width int) string {
 	if width == 0 {
 		return text
 	}
@@ -42,9 +43,9 @@ func formatElapsed(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", minutes, seconds)
 }
 
-// wrapWords wraps text at spaces. It divides a word only when the word is wider than width.
+// WrapWords wraps text at spaces. It divides a word only when the word is wider than width.
 // It does not use ansi.Wrap, because ansi.Wrap can split AC-7 after the hyphen.
-func wrapWords(text string, width int) []string {
+func WrapWords(text string, width int) []string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if width <= 0 {
 		return strings.Split(text, "\n")

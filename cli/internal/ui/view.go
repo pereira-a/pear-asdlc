@@ -78,11 +78,11 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 	if g.Problem != "" {
 		const sentence = "pear cannot read this section."
 		problem := p.styled(p.styles.warning, sentence) + " " + Clean(g.Problem)
-		lines = append(lines, prefixLines("  ", "  ", wrapWords(problem, contentWidth))...)
+		lines = append(lines, prefixLines("  ", "  ", WrapWords(problem, contentWidth))...)
 		if g.Raw != "" {
 			lines = append(lines, "  The original text:")
 			for _, rawLine := range splitLines(Clean(g.Raw)) {
-				wrapped := wrapLines(rawLine, contentWidth)
+				wrapped := WrapLines(rawLine, contentWidth)
 				for _, line := range splitLines(wrapped) {
 					lines = append(lines, p.agentBase()+line)
 				}
@@ -359,7 +359,7 @@ func hanging(first, rest, text string, width int) []string {
 	}
 	lines := splitLines(text)
 	if width > 0 {
-		lines = wrapWords(text, max(width-max(0, ansi.StringWidth(first)-4), 1))
+		lines = WrapWords(text, max(width-max(0, ansi.StringWidth(first)-4), 1))
 	}
 	return prefixLines(first, rest, lines)
 }

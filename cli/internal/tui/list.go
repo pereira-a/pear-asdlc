@@ -103,21 +103,29 @@ func (m *listScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "up", "k":
 		m.move(-1)
-	case "down", "j":
+	case keyDown, "j":
 		m.move(1)
-	case "pgup":
+	case keyPgUp:
 		m.move(-m.bodyHeight())
-	case "pgdown":
+	case keyPgDown:
 		m.move(m.bodyHeight())
-	case "enter":
+	case keyEnter:
 		if m.onDoneHeading() && m.filterText == "" {
 			m.doneOpen = !m.doneOpen
 			m.keepCursor()
+			break
+		}
+		if task, ok := m.cursorTask(); ok {
+			return openTaskCmd(task.ID)
 		}
 	case "right", "l":
 		if m.onDoneHeading() && m.filterText == "" {
 			m.doneOpen = true
 			m.keepCursor()
+			break
+		}
+		if task, ok := m.cursorTask(); ok {
+			return openTaskCmd(task.ID)
 		}
 	case "left", "h":
 		if m.filterText == "" && (m.onDoneHeading() || m.cursorInDoneTask()) {
@@ -134,6 +142,14 @@ func (m *listScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.filter.Reset()
 			m.keepCursor()
 		}
+	case "o":
+		return noticeCmd("Open a task first.")
+	case "w":
+		task, notice := nextTask(m.tasks, m.cursorID, true)
+		if notice != "" {
+			return noticeCmd(notice)
+		}
+		return openTaskCmd(task.ID)
 	case "q":
 		return tea.Quit
 	}
@@ -143,7 +159,7 @@ func (m *listScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 // handleFilterKey handles one key press while the filter is being written.
 func (m *listScreen) handleFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
-	case "enter":
+	case keyEnter:
 		m.filtering = false
 		m.filterText = m.filter.Value()
 		m.keepCursor()
@@ -157,7 +173,7 @@ func (m *listScreen) handleFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "up":
 		m.move(-1)
 		return nil
-	case "down":
+	case keyDown:
 		m.move(1)
 		return nil
 	}
@@ -213,6 +229,22 @@ func (m *listScreen) hasMatch() bool {
 	return false
 }
 
+// header returns an empty header for the list.
+func (m *listScreen) header(int) header { return header{} }
+
+// cursorTask returns the task under the cursor.
+func (m *listScreen) cursorTask() (app.TaskSummary, bool) {
+	if m.cursorID == "" || m.onDoneHeading() {
+		return app.TaskSummary{}, false
+	}
+	for _, task := range m.tasks {
+		if task.ID == m.cursorID {
+			return task, true
+		}
+	}
+	return app.TaskSummary{}, false
+}
+
 // keys returns the key bindings of the last row.
 func (m *listScreen) keys() []key.Binding {
 	if m.filtering {
@@ -224,17 +256,24 @@ func (m *listScreen) keys() []key.Binding {
 	bindings := []key.Binding{
 		key.NewBinding(key.WithKeys("up", "k", "down", "j"), key.WithHelp("↑↓", "move")),
 	}
-	if m.onDoneHeading() && m.filterText == "" {
+	doneHeading := m.onDoneHeading() && m.filterText == ""
+	if doneHeading {
 		action := "open"
 		if m.doneOpenEffective() {
 			action = "close"
 		}
 		bindings = append(bindings, key.NewBinding(
-			key.WithKeys("enter", "right", "l"), key.WithHelp("enter", action)))
+			key.WithKeys(keyEnter, keyRight, "l"), key.WithHelp("enter", action)))
+	} else if _, ok := m.cursorTask(); ok {
+		bindings = append(bindings, key.NewBinding(
+			key.WithKeys(keyEnter, keyRight, "l"), key.WithHelp("enter", "open")))
 	}
 	bindings = append(bindings, key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")))
 	if m.filterText != "" {
 		bindings = append(bindings, key.NewBinding(key.WithKeys(keyEsc), key.WithHelp(keyEsc, "clear filter")))
+	}
+	if !doneHeading && m.filterText == "" {
+		bindings = append(bindings, key.NewBinding(key.WithKeys("w"), key.WithHelp("w", "next that needs you")))
 	}
 	bindings = append(bindings,
 		key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keys")),

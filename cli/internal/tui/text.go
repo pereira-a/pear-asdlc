@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 // truncateCell cuts text to a number of cells and ends a cut text with an ellipsis.
@@ -41,4 +43,26 @@ func formatAge(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
 	}
+}
+
+// cleanText removes escape sequences and control characters, and U+0080 to U+009F.
+func cleanText(text string) string {
+	text = ui.Clean(text)
+	return strings.Map(func(r rune) rune {
+		if r >= 0x80 && r <= 0x9f {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// scrollBarBounds returns the first and last row of a body that show the scroll bar.
+func scrollBarBounds(rows, height, offset int) (int, int) {
+	if height <= 0 || rows <= height {
+		return 0, 0
+	}
+	length := min(max(height*height/rows, 1), height)
+	maxOffset := max(rows-height, 1)
+	start := min(max(offset*(height-length)/maxOffset, 0), height-length)
+	return start, start + length
 }

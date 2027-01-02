@@ -1,6 +1,10 @@
 package tui
 
-import "charm.land/lipgloss/v2"
+import (
+	"charm.land/lipgloss/v2"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+)
 
 // styles holds the Lip Gloss styles of the TUI. Without color, no style has a
 // color; bold and faint stay and the cursor row is inverted.
@@ -25,6 +29,9 @@ type styles struct {
 	symRed          lipgloss.Style
 	symFaint        lipgloss.Style
 	errorStyle      lipgloss.Style
+	added           lipgloss.Style
+	removed         lipgloss.Style
+	sidebarFaint    lipgloss.Style
 	filterText      lipgloss.Style
 	filterPrompt    lipgloss.Style
 	filterCursor    lipgloss.Style
@@ -44,6 +51,7 @@ func newStyles(color bool) styles {
 		id:              lipgloss.NewStyle().Bold(true),
 		needFaint:       lipgloss.NewStyle().Faint(true),
 		symFaint:        lipgloss.NewStyle().Faint(true),
+		sidebarFaint:    lipgloss.NewStyle().Faint(true),
 	}
 	if color {
 		s.pear = s.pear.Foreground(lipgloss.Black).Background(lipgloss.Yellow)
@@ -57,6 +65,8 @@ func newStyles(color bool) styles {
 		s.symYellow = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 		s.symRed = lipgloss.NewStyle().Foreground(lipgloss.Red)
 		s.errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Red)
+		s.added = lipgloss.NewStyle().Foreground(lipgloss.Green)
+		s.removed = lipgloss.NewStyle().Foreground(lipgloss.Red)
 	} else {
 		s.cursorRow = lipgloss.NewStyle().Reverse(true)
 	}
@@ -70,6 +80,26 @@ func (s styles) selected(base lipgloss.Style, selected bool) lipgloss.Style {
 		return base
 	}
 	return base.Inherit(s.cursorRow)
+}
+
+// symbolFor returns the symbol and the style of a phase state.
+func (s styles) symbolFor(state pipeline.State) (string, lipgloss.Style) {
+	switch state {
+	case pipeline.StateDone, pipeline.StateApproved:
+		return "✓", lipgloss.NewStyle()
+	case pipeline.StateNeedsReview, pipeline.StateBlocked:
+		return "◆", s.symYellow
+	case pipeline.StateFailed:
+		return "✗", s.symRed
+	case pipeline.StateOutOfDate, pipeline.StateInProgress:
+		return "↻", s.symFaint
+	case pipeline.StateNotStarted:
+		return "○", s.symFaint
+	case pipeline.StateSkipped:
+		return "–", s.symFaint
+	default:
+		return "", lipgloss.NewStyle()
+	}
 }
 
 // heading returns the style of a group heading.

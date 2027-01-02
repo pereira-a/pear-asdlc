@@ -181,3 +181,57 @@ func TestDocumentTitle(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentCount(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		want    int
+		wantErr bool
+	}{
+		{
+			name:    "number",
+			content: "---\ntask_id: task\nphase: plan\ncount: 4\n---\n",
+			want:    4,
+		},
+		{
+			name:    "zero",
+			content: "---\ntask_id: task\nphase: plan\ncount: 0\n---\n",
+			want:    0,
+		},
+		{
+			name:    "no field",
+			content: "---\ntask_id: task\nphase: plan\n---\n",
+			want:    0,
+		},
+		{
+			name:    "empty field",
+			content: "---\ntask_id: task\nphase: plan\ncount:\n---\n",
+			wantErr: true,
+		},
+		{
+			name:    "text",
+			content: "---\ntask_id: task\nphase: plan\ncount: many\n---\n",
+			wantErr: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "plan.md"), []byte(tc.content), 0o644))
+			docs, err := artifact.ReadDocuments(dir)
+			require.NoError(t, err)
+
+			got, err := docs[artifact.PhasePlan].Count("count")
+
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "plan.md")
+				assert.Contains(t, err.Error(), "count")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
