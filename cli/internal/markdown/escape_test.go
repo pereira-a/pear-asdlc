@@ -19,6 +19,7 @@ func TestEscapeHTML(t *testing.T) {
 		{name: "code stays", in: "`<task-id>` and\n\n```\n<div>\n```", want: "`<task-id>` and\n\n```\n<div>\n```"},
 		{name: "html block", in: "<div>\n<span>x</span>\n</div>", want: "\\<div>\n\\<span>x\\</span>\n\\</div>"},
 		{name: "comment", in: "<!-- note -->", want: `\<!-- note -->`},
+		{name: "indented html", in: "  <div>\n  text\n  </div>", want: "  \\<div>\n  text\n  \\</div>"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -53,6 +54,23 @@ func TestEscapeCell(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, markdown.EscapeCell(tc.in))
+		})
+	}
+}
+
+func TestEscapeLinkDefinitions(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "definition", in: "[ref]: http://x.y", want: `\[ref]: http://x.y`},
+		{name: "after a paragraph", in: "text\n\n[ref]: http://x.y", want: "text\n\n\\[ref]: http://x.y"},
+		{name: "code stays", in: "`[ref]: http://x.y`", want: "`[ref]: http://x.y`"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, markdown.EscapeLinkDefinitions(tc.in))
 		})
 	}
 }

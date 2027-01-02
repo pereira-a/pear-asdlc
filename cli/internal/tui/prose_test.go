@@ -74,6 +74,50 @@ func TestProse(t *testing.T) {
 		assert.Contains(t, text, "- item")
 	})
 
+	t.Run("ordered list keeps the number and the dot", func(t *testing.T) {
+		p := newProse(false)
+		text := stripPlain(strings.Join(p.block("1. Run it.\n2. Stop it.", 80), "\n"))
+		assert.Contains(t, text, "1. Run it.")
+		assert.Contains(t, text, "2. Stop it.")
+	})
+
+	t.Run("task list keeps the boxes", func(t *testing.T) {
+		p := newProse(false)
+		text := stripPlain(strings.Join(p.block("- [x] done\n- [ ] open", 80), "\n"))
+		assert.Contains(t, text, "[x] done")
+		assert.Contains(t, text, "[ ] open")
+	})
+
+	t.Run("nested list keeps the level", func(t *testing.T) {
+		p := newProse(false)
+		text := stripPlain(strings.Join(p.block("- outer\n  - inner", 80), "\n"))
+		assert.Contains(t, text, "outer")
+		assert.Contains(t, text, "inner")
+		assert.Contains(t, strings.Split(text, "\n")[1], "  - inner")
+	})
+
+	t.Run("empty line after a heading", func(t *testing.T) {
+		p := newProse(false)
+		lines := p.block("## Summary\n\nText.", 80)
+		require.GreaterOrEqual(t, len(lines), 3)
+		assert.Equal(t, "Summary", ansi.Strip(lines[0]))
+		assert.Equal(t, "", ansi.Strip(lines[1]))
+		assert.Equal(t, "Text.", ansi.Strip(lines[2]))
+	})
+
+	t.Run("link definition stays as text", func(t *testing.T) {
+		p := newProse(false)
+		text := stripPlain(strings.Join(p.block("See\n\n[ref]: http://x.y", 80), "\n"))
+		assert.Contains(t, text, "[ref]: http://x.y")
+	})
+
+	t.Run("indented html has no visible backslash", func(t *testing.T) {
+		p := newProse(false)
+		text := stripPlain(strings.Join(p.block("  <div>", 80), "\n"))
+		assert.Contains(t, text, "<div>")
+		assert.NotContains(t, text, "\\")
+	})
+
 	t.Run("cache returns the same lines", func(t *testing.T) {
 		p := newProse(false)
 		one := p.block("Same text", 40)
@@ -82,3 +126,5 @@ func TestProse(t *testing.T) {
 		assert.Equal(t, one, two)
 	})
 }
+
+func stripPlain(text string) string { return ansi.Strip(text) }

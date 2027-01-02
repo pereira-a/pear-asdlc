@@ -18,13 +18,13 @@
                           │
                           │    Changes
                           │
-                          │    - pr.md has a prepared state. It holds the title, description, branches, commit, state,
-                          │      labels, reviewers and a Needs attention section.
-                          │    - pear has two new gates, pr review and open failed.
+                          │    1. Run it.
+                          │    2. Stop it.
+                          │
+                          │    [x] done
+                          │    [ ] open
                           │
                           │ ▸ Everything else in pr.md  1 section
-                          │
-                          │
                           │
                           │
                           │

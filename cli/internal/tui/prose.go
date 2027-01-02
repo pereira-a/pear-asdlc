@@ -64,6 +64,7 @@ func (p *prose) render(text string, width int, cell bool) []string {
 	if cell {
 		text = markdown.EscapeCell(text)
 	}
+	text = markdown.EscapeLinkDefinitions(text)
 	text = markdown.EscapeHTML(text)
 	renderer := p.renderer(width)
 	out, err := renderer.Render(text)
@@ -151,12 +152,19 @@ func proseStyle(color bool) gem.StyleConfig {
 			LevelIndent: 2,
 		},
 		Heading: gem.StyleBlock{
-			StylePrimitive: gem.StylePrimitive{Bold: &bold},
+			StylePrimitive: gem.StylePrimitive{Bold: &bold, BlockSuffix: "\n"},
 		},
 		Strong: gem.StylePrimitive{Bold: &bold},
 		Emph:   gem.StylePrimitive{Italic: &italic},
 		Item:   gem.StylePrimitive{BlockPrefix: "- "},
-		Code:   gem.StyleBlock{StylePrimitive: gem.StylePrimitive{}},
+		Enumeration: gem.StylePrimitive{
+			BlockPrefix: ". ",
+		},
+		Task: gem.StyleTask{
+			Ticked:   "[x] ",
+			Unticked: "[ ] ",
+		},
+		Code: gem.StyleBlock{StylePrimitive: gem.StylePrimitive{}},
 		CodeBlock: gem.StyleCodeBlock{
 			StyleBlock: gem.StyleBlock{StylePrimitive: gem.StylePrimitive{}},
 		},

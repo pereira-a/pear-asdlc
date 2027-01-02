@@ -2,13 +2,14 @@
 ────────────────────────────────────────────────────────────────────────────────
 
 Headless PR phase                                                              ┃
+                                                                               ┃
 The PR phase runs headless like the other phases. pear shows the prepared pull ┃
 request, and I approve it or give feedback. After that, a second run opens it. ┃
                                                                                ┃
 - Requirement 01                                                               ┃
 - Requirement 02                                                               ┃
 - Requirement 03                                                               ┃
-- Requirement 04                                                               ┃
+- Requirement 04
 - Requirement 05
 - Requirement 06
 - Requirement 07
@@ -19,6 +20,5 @@ request, and I approve it or give feedback. After that, a second run opens it. �
 - Requirement 12
 - Requirement 13
 - Requirement 14
-- Requirement 15
 ────────────────────────────────────────────────────────────────────────────────
  ↑↓ scroll   pgup pgdn page   o editor   esc back   ? keys

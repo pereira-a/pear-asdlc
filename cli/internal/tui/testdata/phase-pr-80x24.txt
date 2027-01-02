@@ -14,8 +14,8 @@
  ▾ Description  as the reviewer sees it                                        ┃
     Summary                                                                    ┃
                                                                                ┃
-    The PR phase now runs headless and prepares the pull request in pr.md. pear┃
-    shows the prepared pull request at a new gate and writes the approval      ┃
+    The PR phase now runs headless and prepares the pull request in pr.md. pear
+    shows the prepared pull request at a new gate and writes the approval
     itself.
 
     Changes

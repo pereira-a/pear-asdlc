@@ -46,8 +46,10 @@ func htmlOffsets(text string) []int {
 		switch n := node.(type) {
 		case *ast.RawHTML:
 			start, raw = rawHTML(n, source)
+			start += angleOffset(source, start)
 		case *ast.HTMLBlock:
 			start, raw = htmlBlock(n, source)
+			start += angleOffset(source, start)
 		default:
 			return ast.WalkContinue, nil
 		}
@@ -58,6 +60,50 @@ func htmlOffsets(text string) []int {
 	})
 	slices.Sort(offsets)
 	return slices.Compact(offsets)
+}
+
+// angleOffset returns the offset of the first < at or after start.
+func angleOffset(source []byte, start int) int {
+	if start < 0 || start >= len(source) {
+		return 0
+	}
+	if at := bytes.IndexByte(source[start:], '<'); at > 0 {
+		return at
+	}
+	return 0
+}
+
+// EscapeLinkDefinitions puts a backslash before the [ of each link definition,
+// so that Markdown keeps the text instead of using it as a definition.
+func EscapeLinkDefinitions(text string) string {
+	for {
+		source := []byte(text)
+		root := htmlParser.Parser().Parse(gtext.NewReader(source))
+		var offsets []int
+		_ = ast.Walk(root, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+			if !entering {
+				return ast.WalkContinue, nil
+			}
+			definition, ok := node.(*ast.LinkReferenceDefinition)
+			if !ok || definition.Lines().Len() == 0 {
+				return ast.WalkContinue, nil
+			}
+			first := definition.Lines().At(0)
+			raw := first.Value(source)
+			if at := bytes.IndexByte(raw, '['); at >= 0 {
+				offsets = append(offsets, first.Start+at)
+			}
+			return ast.WalkContinue, nil
+		})
+		if len(offsets) == 0 {
+			return text
+		}
+		slices.Sort(offsets)
+		offsets = slices.Compact(offsets)
+		for _, at := range slices.Backward(offsets) {
+			text = text[:at] + `\` + text[at:]
+		}
+	}
 }
 
 // rawHTML returns the start offset and the text of a raw HTML node.

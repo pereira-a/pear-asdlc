@@ -798,6 +798,16 @@ func TestPhaseSearch(t *testing.T) {
 		assert.IsType(t, &overviewScreen{}, root.topScreen())
 	})
 
+	t.Run("quotes in the query are not escaped", func(t *testing.T) {
+		content := strings.Replace(planFiveDecisions(), "Reason three explains why.", `say "hello" reason.`, 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		typeSearch(t, s, `"hello"`)
+		assert.NotContains(t, s.prompt(), `\"`)
+		assert.Contains(t, s.prompt(), `""hello""`)
+	})
+
 	t.Run("n and p without search say to search first", func(t *testing.T) {
 		page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
 		ov := overviewForPages("Markdown with goldmark", page)
@@ -1324,16 +1334,18 @@ None.
 
 ## Description
 
-Summary
+## Summary
 
 The PR phase now runs headless and prepares the pull request in pr.md. pear shows
 the prepared pull request at a new gate and writes the approval itself.
 
-Changes
+## Changes
 
-- pr.md has a prepared state. It holds the title, description, branches, commit,
-  state, labels, reviewers and a Needs attention section.
-- pear has two new gates, pr review and open failed.
+1. Run it.
+2. Stop it.
+
+- [x] done
+- [ ] open
 `
 }
 

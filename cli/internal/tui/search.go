@@ -335,9 +335,9 @@ func (m *phaseScreen) searchPrompt() string {
 		return ""
 	}
 	if len(m.matches) == 0 {
-		return fmt.Sprintf("No match for %q.", m.searchQuery)
+		return fmt.Sprintf(`No match for "%s".`, m.searchQuery)
 	}
-	return fmt.Sprintf("%q %d of %d", m.searchQuery, m.matchIndex+1, len(m.matches))
+	return fmt.Sprintf(`"%s" %d of %d`, m.searchQuery, m.matchIndex+1, len(m.matches))
 }
 
 // searchKeys returns the key bindings of the search.
