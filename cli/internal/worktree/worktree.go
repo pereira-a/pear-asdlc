@@ -166,6 +166,9 @@ func Ensure(ctx context.Context, opts Options) (string, error) {
 	if err := linkTaskDir(ctx, opts, target); err != nil {
 		return "", fmt.Errorf("make the worktree: %w", err)
 	}
+	if err := CopyIgnored(ctx, opts, target); err != nil {
+		return "", fmt.Errorf("copy the ignored files: %w", err)
+	}
 	info.ReadyAt = time.Now().UTC()
 	if err := Write(opts.Dir, info); err != nil {
 		return "", fmt.Errorf("make the worktree: %w", err)
