@@ -11,6 +11,51 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
+// SplitTables cuts the top-level tables that have rows out of text. It returns
+// the remaining text with its parts joined by one empty line, and the tables in
+// file order.
+func SplitTables(text string) (rest string, tables []Block) {
+	root, source := parse(text)
+	var parts []string
+	cursor := 0
+	for node := range children(root) {
+		table, ok := node.(*east.Table)
+		if !ok {
+			continue
+		}
+		block := tableBlock(table, source)
+		if len(block.Rows) == 0 {
+			continue
+		}
+		start := lineStart(source, table.Pos())
+		end := lineEnd(source, table.LastChild().Pos())
+		parts = append(parts, string(source[cursor:start]))
+		tables = append(tables, block)
+		cursor = end
+	}
+	parts = append(parts, string(source[cursor:]))
+	kept := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			kept = append(kept, trimmed)
+		}
+	}
+	return strings.Join(kept, "\n\n"), tables
+}
+
+// lineStart returns the byte offset of the start of the line that holds at.
+func lineStart(source []byte, at int) int {
+	return bytes.LastIndexByte(source[:at], '\n') + 1
+}
+
+// lineEnd returns the byte offset of the end of the line that holds at.
+func lineEnd(source []byte, at int) int {
+	if end := bytes.IndexByte(source[at:], '\n'); end >= 0 {
+		return at + end
+	}
+	return len(source)
+}
+
 // tableBlock returns the rows of a table with every cell that they have.
 // goldmark drops the cells that a row has too many, and pear must report them.
 func tableBlock(table *east.Table, source []byte) Block {

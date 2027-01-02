@@ -190,7 +190,7 @@ func parseItemTable(block markdown.Block, c sectionRule) ([]Item, error) {
 	index := columnIndex(block.Columns, c.columns)
 	var items []Item
 	for _, row := range block.Rows {
-		if skipRow(row) {
+		if SkipRow(row) {
 			continue
 		}
 		item, err := parseItemRow(row, block.Columns, c, index)
@@ -211,8 +211,8 @@ func columnIndex(header, columns []string) map[string]int {
 	return index
 }
 
-// skipRow reports whether a table row is empty or a none marker.
-func skipRow(row []string) bool {
+// SkipRow reports whether a table row is empty or a none marker.
+func SkipRow(row []string) bool {
 	if strings.TrimSpace(strings.Join(row, "")) == "" {
 		return true
 	}
@@ -231,7 +231,7 @@ func parseItemRow(row, header []string, c sectionRule, index map[string]int) (It
 	}
 	item := Item{Fields: map[string]string{}}
 	firstRaw := row[index[c.columns[0]]]
-	item.ID, item.Remark = splitFirstCell(firstRaw)
+	item.ID, item.Remark = SplitFirstCell(firstRaw)
 	for _, column := range c.columns[1:] {
 		item.Fields[column] = strings.TrimSpace(row[index[column]])
 	}
@@ -261,8 +261,8 @@ func checkItemValues(item Item, firstRaw string, c sectionRule) error {
 	return nil
 }
 
-// splitFirstCell returns the ID and the remark of a first cell.
-func splitFirstCell(raw string) (id, remark string) {
+// SplitFirstCell returns the ID and the remark of a first cell.
+func SplitFirstCell(raw string) (id, remark string) {
 	plain := strings.TrimSpace(markdown.Plain(raw))
 	id, rest, _ := strings.Cut(plain, " (")
 	if remark, ok := strings.CutSuffix(rest, ")"); ok && id != "" {

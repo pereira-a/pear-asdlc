@@ -235,3 +235,28 @@ func TestDocumentCount(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentBody(t *testing.T) {
+	t.Run("document with frontmatter", func(t *testing.T) {
+		dir := t.TempDir()
+		content := "---\ntask_id: task\nphase: plan\n---\n\n# Plan\n\nText.\n"
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "plan.md"), []byte(content), 0o644))
+		docs, err := artifact.ReadDocuments(dir)
+		require.NoError(t, err)
+
+		doc := docs[artifact.PhasePlan]
+		require.NotNil(t, doc)
+		assert.Equal(t, artifact.PhasePlan, doc.Phase())
+		assert.Equal(t, "\n# Plan\n\nText.\n", doc.Body())
+	})
+
+	t.Run("file that does not exist", func(t *testing.T) {
+		docs, err := artifact.ReadDocuments(t.TempDir())
+		require.NoError(t, err)
+
+		doc := docs[artifact.PhaseVerify]
+		require.NotNil(t, doc)
+		assert.Equal(t, artifact.PhaseVerify, doc.Phase())
+		assert.Empty(t, doc.Body())
+	})
+}
