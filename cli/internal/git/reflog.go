@@ -30,9 +30,11 @@ const agentReflogAction = "pear-agent"
 // Git writes a reflog entry for many actions, not only commits: a checkout,
 // reset or branch creation also has an entry and a hash. An entry is a commit
 // when the text after the action is the first line of the message of that
-// commit, or starts with "Merge made by". The action is from the agent when it
-// is "pear-agent" or starts with "pear-agent ". The reflog has no direct flag
-// for commits, so this rule reads %gs and %B together.
+// commit, or starts with "Merge made by". Git joins each run of white space in
+// the reflog subject to one space, so both texts are compared with white space
+// joined. The action is from the agent when it is "pear-agent" or starts with
+// "pear-agent ". The reflog has no direct flag for commits, so this rule reads
+// %gs and %B together.
 func Reflog(ctx context.Context, dir, ref string, from, to time.Time) ([]ReflogCommit, bool, error) {
 	exists, err := reflogExists(ctx, dir, ref)
 	if err != nil || !exists {
@@ -135,6 +137,8 @@ func reflogCommitAction(subject, body string) (string, bool) {
 		return "", false
 	}
 	firstLine, _, _ := strings.Cut(body, "\n")
+	rest = strings.Join(strings.Fields(rest), " ")
+	firstLine = strings.Join(strings.Fields(firstLine), " ")
 	if rest == firstLine || strings.HasPrefix(rest, "Merge made by") {
 		return action, true
 	}

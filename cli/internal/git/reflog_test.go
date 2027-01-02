@@ -62,6 +62,9 @@ func TestReflogCommitsAndMark(t *testing.T) {
 	// A merge by the agent is a commit.
 	gitRun(t, dir, []string{"GIT_REFLOG_ACTION=pear-agent"}, "merge", "--no-ff", "-m", "Merge branch work", human)
 	merge := gitRun(t, dir, nil, "rev-parse", "HEAD")
+	doubleSpace := commitReflogFile(t, dir, "c.txt", "five", "feat: two  spaces", true)
+	humanDoubleSpace := commitReflogFile(t, dir, "d.txt", "six", "human  two  spaces", false)
+	tab := commitReflogFile(t, dir, "e.txt", "seven", "feat:\ttab", true)
 	end := time.Now().Add(time.Second).UTC()
 
 	got, exists, err := git.Reflog(context.Background(), dir, "HEAD", start, end)
@@ -74,12 +77,15 @@ func TestReflogCommitsAndMark(t *testing.T) {
 		byHash[c.Hash] = c
 		hashes = append(hashes, c.Hash)
 	}
-	assert.Equal(t, []string{first, human, multiline, amended, merge}, hashes)
+	assert.Equal(t, []string{first, human, multiline, amended, merge, doubleSpace, humanDoubleSpace, tab}, hashes)
 	assert.True(t, byHash[first].Agent)
 	assert.False(t, byHash[human].Agent)
 	assert.True(t, byHash[multiline].Agent)
 	assert.True(t, byHash[amended].Agent)
 	assert.True(t, byHash[merge].Agent)
+	assert.True(t, byHash[doubleSpace].Agent)
+	assert.False(t, byHash[humanDoubleSpace].Agent)
+	assert.True(t, byHash[tab].Agent)
 
 	t.Run("time range excludes entries outside it", func(t *testing.T) {
 		future := time.Now().Add(time.Minute).UTC()
