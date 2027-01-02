@@ -11,14 +11,18 @@ import (
 
 // The keys and row actions shared by more than one place.
 const (
-	keyDown      = "down"
-	keyEnter     = "enter"
-	keyPgUp      = "pgup"
-	keyPgDown    = "pgdown"
-	keyRight     = "right"
-	actionLink   = "link"
-	actionSpec   = "spec"
-	noticeNoTask = "No task needs you."
+	keyDown          = "down"
+	keyEnter         = "enter"
+	keyPgUp          = "pgup"
+	keyPgDown        = "pgdown"
+	keyRight         = "right"
+	keyLeft          = "left"
+	actionLink       = "link"
+	actionSpec       = "spec"
+	actionWorktree   = "worktree"
+	idWorktree       = "worktree"
+	idWorktreeFolder = "worktree-folder"
+	noticeNoTask     = "No task needs you."
 )
 
 // header holds the texts of the first lines of a screen.

@@ -16,6 +16,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 // Overview is the data of the overview screen of one task.
@@ -41,9 +42,10 @@ type Overview struct {
 	NeedTotal int
 	More      int
 
-	Phases  []PhaseResult
-	Changes Changes
-	Spec    Spec
+	Phases   []PhaseResult
+	Changes  Changes
+	Worktree Worktree
+	Spec     Spec
 }
 
 // NeedItem is one item of the What needs you list.
@@ -68,6 +70,12 @@ type Changes struct {
 	Size        git.DiffSize
 	PullRequest bool
 	Problem     string
+}
+
+// Worktree is the worktree folder of a task.
+type Worktree struct {
+	Path string // absolute path of the folder, or empty when there is none
+	Name string // path to show, with the home folder shortened to ~
 }
 
 // Spec is the spec file of a task.
@@ -298,6 +306,7 @@ func (r *OverviewReader) buildOverview(ctx context.Context, dir string, task art
 		Choices:     choiceLabels(action),
 		Phases:      phases,
 		Changes:     changes,
+		Worktree:    readWorktree(r.root, r.taskID, dir),
 		Spec:        readSpec(r.root, dir, task.Documents, r.runStatus.Spec),
 		Notice:      specNotice(task, status),
 		Link:        overviewLink(task),
@@ -335,6 +344,8 @@ func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task, status
 		ov.Detail = ""
 		ov.Symbol = pipeline.StateRunning
 		switch {
+		case run.Preparing:
+			ov.State = preparingLabel
 		case run.Starting:
 			ov.State = startingLabel
 		case run.HasPhase:
@@ -392,14 +403,40 @@ func setOverviewPhase(phases []PhaseResult, task artifact.Task, status pipeline.
 // taskBranches returns the task branch and the base branch, sorted and unique.
 func taskBranches(task artifact.Task) []string {
 	var branches []string
-	if task.Implement != nil && task.Implement.Branch != "" {
-		branches = append(branches, task.Implement.Branch)
+	if task.Implement != nil {
+		if task.Implement.Branch != "" {
+			branches = append(branches, task.Implement.Branch)
+		}
+		if task.Implement.BaseBranch != "" {
+			branches = append(branches, task.Implement.BaseBranch)
+		}
 	}
 	if task.PR != nil && task.PR.Base != "" {
 		branches = append(branches, task.PR.Base)
 	}
 	slices.Sort(branches)
 	return slices.Compact(branches)
+}
+
+// readWorktree returns the existing worktree folder of a task, or an empty
+// Worktree when there is no folder.
+func readWorktree(root, taskID, dir string) Worktree {
+	path := ""
+	if info, ok, err := worktree.Read(dir); err == nil && ok && info.Path != "" && isDir(info.Path) {
+		path = info.Path
+	} else if target, err := worktree.Dir(root, taskID); err == nil && isDir(target) {
+		path = target
+	}
+	if path == "" {
+		return Worktree{}
+	}
+	return Worktree{Path: path, Name: worktree.DisplayPath(path)}
+}
+
+// isDir reports whether path is a folder.
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // brokenOverview returns the overview of a task with an unreadable artifact.

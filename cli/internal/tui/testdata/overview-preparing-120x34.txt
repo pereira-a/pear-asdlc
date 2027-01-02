@@ -1,0 +1,34 @@
+ pear   pear-asdlc › M11                                                                       ◆ 5 need you  ✗ 1 failed
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                          │
+ M11                      │›● preparing the worktree                                                                    
+ Markdown with goldmark   │
+                          │ Phases
+ 0 Overview               │   ✓  ingest     v2  3 assumptions
+                          │   ✓  research   v2  done
+ 1 ✓ ingest           v2  │   ◆  plan       v1  7 open decisions · 5 phases · 26 steps
+ 2 ✓ research         v2  │   ○  implement      not started
+ 3 ◆ plan             v1  │   ○  verify         not started
+ 4 ○ implement            │   ○  pr             not started
+ 5 ○ verify               │
+ 6 ○ pr                   │ Changes  none yet
+                          │   This task has no commits yet.
+ c Commits          none  │
+ d Full diff        none  │ ▸ Worktree
+                          │
+                          │ Spec  specs/M11.md
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move   esc tasks   w next that needs you   ? keys

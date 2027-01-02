@@ -433,6 +433,8 @@ func applyRunStatus(s *TaskSummary, run RunStatus) {
 			s.Phase = run.Phase
 			s.Need = string(run.Phase)
 			setPhaseState(s.Phases, run.Phase, pipeline.StateRunning)
+		case run.Preparing:
+			s.Need = preparingLabel
 		case run.Starting:
 			s.Need = startingLabel
 		default:

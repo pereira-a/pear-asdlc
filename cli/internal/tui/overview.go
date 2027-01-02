@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 // overviewScreen shows the overview of one task.
@@ -21,16 +22,23 @@ type overviewScreen struct {
 	reader *app.OverviewReader
 	read   func(context.Context) (app.Overview, error)
 
-	tasks     []app.TaskSummary
-	now       time.Time
-	width     int
-	height    int
-	ov        app.Overview
-	hasOv     bool
-	lastErr   error
-	reading   bool
-	cursorID  string
-	cursorPos int
+	tasks        []app.TaskSummary
+	now          time.Time
+	width        int
+	height       int
+	ov           app.Overview
+	hasOv        bool
+	lastErr      error
+	reading      bool
+	cursorID     string
+	cursorPos    int
+	worktreeOpen bool
+
+	worktreeCounting  bool
+	worktreeSize      int64
+	worktreeHasSize   bool
+	worktreeCountPath string
+	worktreeCountedAt time.Time
 }
 
 // newOverviewScreen returns the overview screen of one task.
@@ -53,7 +61,7 @@ func (m *overviewScreen) update(msg tea.Msg) tea.Cmd {
 	case tasksMsg:
 		m.tasks = msg.tasks
 		m.now = msg.now
-		return m.startRead()
+		return batchCmds(m.startRead(), m.startWorktreeCount())
 	case overviewMsg:
 		if msg.owner != m {
 			return nil
@@ -64,9 +72,31 @@ func (m *overviewScreen) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		m.lastErr = nil
+		oldPath := m.ov.Worktree.Path
 		m.ov = msg.ov
 		m.hasOv = true
+		if msg.ov.Worktree.Path == "" {
+			m.worktreeOpen = false
+		}
+		if msg.ov.Worktree.Path != oldPath && msg.ov.Worktree.Path != m.worktreeCountPath {
+			m.worktreeHasSize = false
+			m.worktreeCountedAt = time.Time{}
+		}
 		m.keepCursor()
+		return m.startWorktreeCount()
+	case worktreeSizeMsg:
+		if msg.owner != m {
+			return nil
+		}
+		m.worktreeCounting = false
+		m.worktreeCountedAt = time.Now()
+		if msg.err != nil {
+			return nil
+		}
+		if msg.path == m.ov.Worktree.Path {
+			m.worktreeSize = msg.size
+			m.worktreeHasSize = true
+		}
 		return nil
 	case editorMsg:
 		if msg.err != nil {
@@ -112,8 +142,26 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return openLink(m.ctx, m.ov.Link)
 		case actionSpec:
 			return m.openSpec()
+		case actionWorktree:
+			if msg.String() == keyEnter {
+				m.worktreeOpen = !m.worktreeOpen
+			} else {
+				m.worktreeOpen = true
+			}
+			m.keepCursor()
+			return nil
 		default:
 			return noticeCmd("There is nothing to open here yet.")
+		}
+	case keyLeft:
+		row := m.currentRow()
+		if row.id == idWorktree || row.id == idWorktreeFolder {
+			if m.worktreeOpen {
+				m.worktreeOpen = false
+				m.cursorID = idWorktree
+				m.keepCursor()
+			}
+			return nil
 		}
 	case "o":
 		row := m.currentRow()
@@ -123,6 +171,8 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 				return m.openSpec()
 			}
 			return openFile(m.ctx, m.ov.Spec.Path)
+		case actionWorktree:
+			return openFile(m.ctx, m.ov.Worktree.Path)
 		case "broken":
 			return openFile(m.ctx, m.brokenPath())
 		default:
@@ -138,6 +188,32 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return noticeCmd("This key works only in the task list.")
 	}
 	return nil
+}
+
+// worktreeSizeMsg carries the result of one count of the worktree size.
+type worktreeSizeMsg struct {
+	owner *overviewScreen
+	path  string
+	size  int64
+	err   error
+}
+
+// startWorktreeCount starts a count of the worktree size when there is a
+// folder, no count is running, and the last count is missing or a minute old.
+func (m *overviewScreen) startWorktreeCount() tea.Cmd {
+	path := m.ov.Worktree.Path
+	if path == "" || m.worktreeCounting {
+		return nil
+	}
+	if m.worktreeCountPath == path && !m.worktreeCountedAt.IsZero() && time.Since(m.worktreeCountedAt) < time.Minute {
+		return nil
+	}
+	m.worktreeCounting = true
+	m.worktreeCountPath = path
+	return func() tea.Msg {
+		size, err := worktree.Size(path)
+		return worktreeSizeMsg{owner: m, path: path, size: size, err: err}
+	}
 }
 
 // openSpec opens the spec screen, or says why there is no spec file.

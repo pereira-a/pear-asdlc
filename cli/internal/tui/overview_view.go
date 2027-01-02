@@ -10,6 +10,7 @@ import (
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 // ovRow is one cursorable row of the overview.
@@ -86,6 +87,9 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 		}
 	}
 	m.addChanges(b, limit)
+	if m.ov.Worktree.Path != "" {
+		m.addWorktree(b, contentWidth)
+	}
 	b.addNonRow()
 	b.addRow(ovRow{id: actionSpec, enter: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
 	if m.ov.NotCompared != "" {
@@ -291,6 +295,86 @@ func (m *overviewScreen) addChanges(b *ovBuilder, limit int) {
 	if changes.Problem != "" {
 		b.addRow(ovRow{id: "problem"}, wrapRowLines("  ", cleanText(changes.Problem), m.styles.errorStyle, limit))
 	}
+}
+
+// addWorktree adds the Worktree row and, when open, its Folder row.
+func (m *overviewScreen) addWorktree(b *ovBuilder, contentWidth int) {
+	b.addNonRow()
+	symbol := "▸"
+	if m.worktreeOpen {
+		symbol = "▾"
+	}
+	style := m.styles.id
+	if m.worktreeOpen {
+		style = m.styles.needYellow.Bold(true)
+	}
+	spans := []ovSpan{styled(symbol+" ", style), styled("Worktree", style)}
+	if m.worktreeHasSize {
+		spans = append(spans, styled("  up to "+worktree.FormatSize(m.worktreeSize), m.styles.needFaint))
+	}
+	b.addRow(ovRow{id: idWorktree, enter: actionWorktree, open: actionWorktree}, [][]ovSpan{spans})
+	if !m.worktreeOpen {
+		return
+	}
+	lines := m.worktreeFolderLines(contentWidth)
+	b.addRow(ovRow{id: idWorktreeFolder, open: actionWorktree}, lines)
+}
+
+// worktreeFolderLines returns the lines of the Folder row. A long path wraps
+// so that the whole path is readable, also at 80 columns.
+func (m *overviewScreen) worktreeFolderLines(contentWidth int) [][]ovSpan {
+	const prefix = "    Folder  "
+	const hint = "o opens it in your editor"
+	width := max(contentWidth-1, 1)
+	pathText := cleanText(m.ov.Worktree.Name)
+	if pathText == "" {
+		pathText = cleanText(m.ov.Worktree.Path)
+	}
+	parts := wrapPathText(pathText, max(width-len([]rune(prefix)), 1))
+	lines := make([][]ovSpan, 0, len(parts)+1)
+	for i, part := range parts {
+		lead := strings.Repeat(" ", len([]rune(prefix)))
+		if i == 0 {
+			lead = prefix
+		}
+		lines = append(lines, []ovSpan{styled(lead, m.styles.needFaint), plain(part)})
+	}
+	hintText := "   " + hint
+	last := len(lines) - 1
+	lastWidth := ansiWidth(prefix) + ansiWidth(parts[last])
+	if lastWidth+ansiWidth(hintText) <= width {
+		lines[last] = append(lines[last], plain("   "), styled(hint, m.styles.needFaint))
+		return lines
+	}
+	lines = append(lines, []ovSpan{
+		styled(strings.Repeat(" ", len([]rune(prefix))), m.styles.needFaint),
+		styled(hint, m.styles.needFaint),
+	})
+	return lines
+}
+
+// wrapPathText cuts a path into chunks that fit in width cells.
+func wrapPathText(text string, width int) []string {
+	if width <= 0 || text == "" {
+		return []string{text}
+	}
+	var lines []string
+	var current strings.Builder
+	currentWidth := 0
+	for _, r := range text {
+		runeWidth := ansiWidth(string(r))
+		if currentWidth+runeWidth > width && currentWidth > 0 {
+			lines = append(lines, current.String())
+			current.Reset()
+			currentWidth = 0
+		}
+		current.WriteRune(r)
+		currentWidth += runeWidth
+	}
+	if current.Len() > 0 || len(lines) == 0 {
+		lines = append(lines, current.String())
+	}
+	return lines
 }
 
 // wrapChoices joins choices with three spaces and breaks only between choices.
