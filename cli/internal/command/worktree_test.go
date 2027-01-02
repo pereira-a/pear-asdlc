@@ -279,6 +279,55 @@ func TestNoCommitRunsInCheckoutWithNotice(t *testing.T) {
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+func TestPearInsideItsWorktree(t *testing.T) {
+	root := setupRunRepo(t)
+	commitRunFile(t, root, "base.txt", "one")
+	specPath := writeSpec(t)
+	dir := filepath.Join(root, ".agents", "work", runTaskID)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	newFakePi(t, settledEvents+writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1)))
+
+	_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+	require.Error(t, err)
+	info, ok, err := worktree.Read(dir)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	statusIn := func(cwd string) string {
+		t.Helper()
+		p := startPearProcess(t, cwd, "", "status", runTaskID)
+		require.NoError(t, p.wait(t, 10*time.Second))
+		return p.out.String()
+	}
+	assert.Contains(t, statusIn(info.Path), "Task: task-one")
+	sub := filepath.Join(info.Path, "pkg", "deep")
+	require.NoError(t, os.MkdirAll(sub, 0o755))
+	assert.Contains(t, statusIn(sub), "Task: task-one")
+
+	manual := filepath.Join(t.TempDir(), "manual")
+	runGit(t, root, "worktree", "add", "--detach", manual, "HEAD")
+	manualID := "manual-task"
+	manualDir := filepath.Join(manual, ".agents", "work", manualID)
+	manualSpec := writeSpec(t)
+	writeArtifact(t, filepath.Join(manualDir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(manualDir, "ingest.md"), ingestFor(manualID, 1))
+	writeArtifact(t, filepath.Join(manualDir, "research.md"), researchFor(manualID, 1))
+	newFakePi(t, settledEvents+writeScript(filepath.Join(manualDir, "plan.md"),
+		strings.ReplaceAll(planPending(runTaskID, 1, 1), runTaskID, manualID)))
+
+	p := startPearProcess(t, manual, "q\n", "run", manualID, manualSpec)
+	_ = p.wait(t, 20*time.Second)
+	manualInfo, ok, err := worktree.Read(manualDir)
+	require.NoError(t, err)
+	require.True(t, ok)
+	status := startPearProcess(t, manualInfo.Path, "", "status", manualID)
+	require.NoError(t, status.wait(t, 10*time.Second))
+	assert.Contains(t, status.out.String(), "Task: manual-task")
+	assert.Contains(t, status.out.String(), "plan")
+}
+
 func concurrentPiScript(taskDirs map[string]string, base string) string {
 	skills := `{"id":"1","type":"response","command":"get_commands","success":true,"data":{"commands":[` +
 		`{"name":"skill:pear-ingest","source":"skill"},` +

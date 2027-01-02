@@ -95,6 +95,15 @@ func Dir(root, taskID string) (string, error) {
 	return filepath.Join(data, "pear", "worktrees", repo, taskID), nil
 }
 
+// RootDir returns the folder that holds the worktrees of every project.
+func RootDir() (string, error) {
+	data, err := dataHome()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(data, "pear", "worktrees"), nil
+}
+
 // dataHome returns XDG_DATA_HOME when it is absolute, otherwise the default
 // share folder of the home folder.
 func dataHome() (string, error) {

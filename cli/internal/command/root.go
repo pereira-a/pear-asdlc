@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
@@ -13,6 +15,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/tui"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 // NewRoot returns the pear command. Without arguments, it opens the task list
@@ -41,7 +44,42 @@ func findProject() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("get working directory: %w", err)
 	}
-	return artifact.FindRoot(wd)
+	root, err := artifact.FindRoot(wd)
+	if err != nil {
+		return "", err
+	}
+	if checkout, ok := checkoutOfWorktree(root); ok {
+		return checkout, nil
+	}
+	return root, nil
+}
+
+// checkoutOfWorktree returns the checkout of a worktree made by pear. The
+// worktree has an absolute link to the task folder in the checkout.
+func checkoutOfWorktree(root string) (string, bool) {
+	base, err := worktree.RootDir()
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(filepath.Clean(base), filepath.Clean(root))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	taskID := filepath.Base(root)
+	link := filepath.Join(root, ".agents", "work", taskID)
+	target, err := os.Readlink(link)
+	if err != nil {
+		return "", false
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(link), target)
+	}
+	checkout := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Clean(target))))
+	info, err := os.Stat(checkout)
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	return checkout, true
 }
 
 // openTasks opens the task list of the project in a terminal.
