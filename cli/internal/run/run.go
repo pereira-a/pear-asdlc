@@ -321,14 +321,22 @@ func (r *Runner) promptInput(ctx context.Context, task artifact.Task, action pip
 // startBranchForPrompt returns the branch that the task started from for the
 // first implement prompt. It does not change anything.
 func (r *Runner) startBranchForPrompt(ctx context.Context) string {
-	if info, ok, err := worktree.Read(r.Dir); err == nil && ok && !info.ReadyAt.IsZero() {
-		return info.StartBranch
+	if info, ok, err := worktree.Read(r.Dir); err == nil && ok {
+		if !info.ReadyAt.IsZero() || taskHasSessions(r.Dir) {
+			return info.StartBranch
+		}
 	}
 	branch, err := git.CurrentBranch(ctx, r.Root)
 	if err != nil {
 		return ""
 	}
 	return branch
+}
+
+// taskHasSessions reports whether the task has at least one session file.
+func taskHasSessions(dir string) bool {
+	paths, err := runstate.SessionFiles(dir)
+	return err == nil && len(paths) > 0
 }
 
 // sessionFolder returns the worktree folder of the task, making it when needed.

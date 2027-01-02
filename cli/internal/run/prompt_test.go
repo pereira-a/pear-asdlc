@@ -1,12 +1,19 @@
 package run
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 func TestPromptKeepsFeedback(t *testing.T) {
@@ -92,6 +99,52 @@ func TestPromptFirstImplement(t *testing.T) {
 			assert.Equal(t, tc.want, prompt(in))
 		})
 	}
+}
+
+func TestStartBranchForPromptAfterCheckoutChanges(t *testing.T) {
+	setup := func(t *testing.T) (string, string) {
+		root := setupSessionRepo(t)
+		runGitEnv(t, root, nil, "commit", "--allow-empty", "-m", "initial")
+		runGitEnv(t, root, nil, "checkout", "-b", "other")
+		taskDir := filepath.Join(root, ".agents", "work", "task-one")
+		require.NoError(t, os.MkdirAll(taskDir, 0o755))
+		return root, taskDir
+	}
+
+	t.Run("ready worktree keeps its start branch", func(t *testing.T) {
+		root, taskDir := setup(t)
+		require.NoError(t, worktree.Write(taskDir, worktree.Info{
+			Path: "/tmp/other-task-worktree", StartBranch: "main", StartCommit: "a1b2c3d",
+			ReadyAt: time.Now().UTC(),
+		}))
+		r := &Runner{Root: root, Dir: taskDir, TaskID: "task-one"}
+
+		assert.Equal(t, "main", r.startBranchForPrompt(context.Background()))
+	})
+
+	t.Run("failed preparation after a session keeps its start branch", func(t *testing.T) {
+		root, taskDir := setup(t)
+		require.NoError(t, worktree.Write(taskDir, worktree.Info{
+			Path: "/tmp/other-task-worktree", StartBranch: "main", StartCommit: "a1b2c3d",
+		}))
+		logPath := filepath.Join(taskDir, "logs", "plan-20270101T000000.000Z.jsonl")
+		require.NoError(t, runstate.WriteSession(runstate.SessionPath(logPath), runstate.Session{
+			Phase: "plan", StartedAt: time.Now().Add(-time.Hour).UTC(),
+		}))
+		r := &Runner{Root: root, Dir: taskDir, TaskID: "task-one"}
+
+		assert.Equal(t, "main", r.startBranchForPrompt(context.Background()))
+	})
+
+	t.Run("failed preparation before any session starts from checkout now", func(t *testing.T) {
+		root, taskDir := setup(t)
+		require.NoError(t, worktree.Write(taskDir, worktree.Info{
+			Path: "/tmp/other-task-worktree", StartBranch: "main", StartCommit: "a1b2c3d",
+		}))
+		r := &Runner{Root: root, Dir: taskDir, TaskID: "task-one"}
+
+		assert.Equal(t, "other", r.startBranchForPrompt(context.Background()))
+	})
 }
 
 func TestPromptLimitsVerifyFeedback(t *testing.T) {
