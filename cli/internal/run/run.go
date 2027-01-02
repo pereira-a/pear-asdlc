@@ -207,7 +207,11 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 		Activity:  r.Progress.Activity,
 		LockFile:  r.lockFile(),
 		Started:   r.agentStarted,
+		SaveError: active.recordSaveError,
 	})
+	if _, ok := errors.AsType[*pi.LogError](runErr); ok {
+		active.logOpenFailed = true
+	}
 	r.Progress.SessionEnded()
 	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
 	if rejectErr != nil {

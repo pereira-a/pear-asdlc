@@ -32,8 +32,17 @@ const (
 
 // activeSession is a session file that was started and not completed yet.
 type activeSession struct {
-	path   string
-	record runstate.Session
+	path          string
+	record        runstate.Session
+	saveError     error
+	logOpenFailed bool
+}
+
+// recordSaveError keeps the first error from saving a file of the session.
+func (a *activeSession) recordSaveError(err error) {
+	if err != nil && a.saveError == nil {
+		a.saveError = err
+	}
 }
 
 // resolveWhy picks the automatic reason for a normal run of phase.
@@ -93,10 +102,9 @@ func (r *Runner) startSession(phase artifact.Phase, logPath string, started time
 		Fingerprints: fingerprints,
 	}
 	path := runstate.SessionPath(logPath)
-	if err := runstate.WriteSession(path, record); err != nil {
-		return nil, err
-	}
-	return &activeSession{path: path, record: record}, nil
+	active := &activeSession{path: path, record: record}
+	active.recordSaveError(runstate.WriteSession(path, record))
+	return active, nil
 }
 
 // finishSession completes the session file on every way out.
@@ -122,10 +130,11 @@ func (r *Runner) finishSession(active *activeSession, phase artifact.Phase, ctx 
 	if commits, err := sessionCommits(ctx, r.Root, r.Dir, record.StartedAt, ended); err == nil {
 		record.Commits = commits
 	}
-	if err := runstate.WriteSession(active.path, record); err != nil {
-		return
-	}
+	active.recordSaveError(runstate.WriteSession(active.path, record))
 	active.record = record
+	if !active.logOpenFailed && active.saveError != nil {
+		r.Progress.Notice("pear could not save the session: " + failureReason(active.saveError))
+	}
 }
 
 // artifactFingerprints returns the fingerprint of every artifact file that exists.
