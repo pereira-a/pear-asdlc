@@ -268,7 +268,7 @@ func (r *Runner) addUserCommits(ctx context.Context, task artifact.Task, in *pro
 	if in.Phase != artifact.PhasePlan && in.Phase != artifact.PhaseImplement {
 		return nil
 	}
-	commits, err := taskCommits(ctx, r.Root, task)
+	commits, err := TaskCommits(ctx, r.Root, task)
 	if err != nil {
 		return err
 	}

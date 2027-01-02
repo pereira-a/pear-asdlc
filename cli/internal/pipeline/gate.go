@@ -38,6 +38,26 @@ type Choice struct {
 	Phase artifact.Phase
 }
 
+// Label returns the text of one choice.
+func (c Choice) Label() string {
+	switch c.Kind {
+	case ChoiceApprove:
+		return "approve"
+	case ChoiceFeedback:
+		return "give feedback with pear-" + string(c.Phase)
+	case ChoiceVerify:
+		return "verify again"
+	case ChoiceSkip:
+		return "skip verification"
+	case ChoicePR:
+		return "open the pull request"
+	case ChoiceOpen:
+		return "try again"
+	default:
+		return string(c.Kind)
+	}
+}
+
 // Choices returns the choices of a gate action, in the order shown to the user.
 // It returns nil when the action is not a gate.
 func (a Action) Choices() []Choice {

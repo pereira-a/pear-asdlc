@@ -96,6 +96,23 @@ func ReadDocuments(dir string) (Documents, error) {
 	return docs, errors.Join(errs...)
 }
 
+// Count returns the value of a whole-number frontmatter field. A missing field is 0.
+func (d *Document) Count(name string) (int, error) {
+	if d.fields == nil || d.fields.fm == nil {
+		return 0, nil
+	}
+	if _, ok := d.fields.fm.Values[name]; !ok {
+		return 0, nil
+	}
+	f := *d.fields
+	f.errs = nil
+	n, ok := f.integer(name, 0, true)
+	if !ok {
+		return 0, errors.Join(f.errs...)
+	}
+	return n, nil
+}
+
 // Text returns the text of a section and why pear cannot read the section.
 func (d *Document) Text(heading string) (text string, err error) {
 	if !d.exists {

@@ -92,6 +92,28 @@ func textProblemGroup(heading string, problem error) Group {
 	return Group{Title: heading, Agent: true, Problem: problemText(problem)}
 }
 
+// groupNoun returns the noun of one entry of a group, or "".
+func groupNoun(title string) string {
+	switch title {
+	case "Open decisions":
+		return "decision"
+	case "Blocking questions":
+		return "question"
+	case "Contradicted assumptions":
+		return "contradicted assumption"
+	case "Commands that did not pass":
+		return "failed command"
+	case "Deviations":
+		return "deviation"
+	case "Blockers":
+		return "blocker"
+	case "Commits that are not verified":
+		return "unverified commit"
+	default:
+		return ""
+	}
+}
+
 // sectionGroups reads one section and turns its items into a group.
 // It returns a problem group when pear cannot read the section, and nothing
 // when it has no entries.
@@ -110,7 +132,7 @@ func (b *builder) sectionGroups(phase artifact.Phase, heading, title string,
 	if len(entries) == 0 {
 		return nil
 	}
-	return []Group{{Title: title, Agent: true, Entries: entries}}
+	return []Group{{Title: title, Agent: true, Entries: entries, Noun: groupNoun(title)}}
 }
 
 // needsAttentionGroups returns the Needs attention group of pr.md.
@@ -202,7 +224,7 @@ func (b *builder) unverifiedCommitGroups() []Group {
 	if len(unverified) == 0 {
 		return nil
 	}
-	return []Group{{Title: "Commits that are not verified", Agent: false, Entries: unverified}}
+	return []Group{{Title: "Commits that are not verified", Agent: false, Entries: unverified, Noun: groupNoun("Commits that are not verified")}}
 }
 
 // finalReviewMore returns the More groups of the final review.
@@ -358,6 +380,7 @@ func (b *builder) failedCommandGroups() []Group {
 	if len(entries) > 0 {
 		groups = append(groups, Group{
 			Title: "Commands that did not pass", Agent: true, Entries: entries,
+			Noun: groupNoun("Commands that did not pass"),
 		})
 	}
 	return groups
@@ -508,7 +531,7 @@ func questionGroup(title string, items []artifact.Item) (Group, bool) {
 	if len(entries) == 0 {
 		return Group{}, false
 	}
-	return Group{Title: title, Agent: true, Entries: entries}, true
+	return Group{Title: title, Agent: true, Entries: entries, Noun: groupNoun(title)}, true
 }
 
 // contradictedAssumptions adds the contradicted assumptions group for research.
@@ -538,7 +561,7 @@ func (b *builder) contradictedAssumptions() {
 		})
 	}
 	if len(entries) > 0 {
-		b.view.Needs = append(b.view.Needs, Group{Title: "Contradicted assumptions", Agent: true, Entries: entries})
+		b.view.Needs = append(b.view.Needs, Group{Title: "Contradicted assumptions", Agent: true, Entries: entries, Noun: groupNoun("Contradicted assumptions")})
 	}
 }
 
@@ -587,6 +610,7 @@ func (b *builder) decisionsGroups() []Group {
 	if len(open) > 0 {
 		b.view.Needs = append(b.view.Needs, Group{
 			Title: "Open decisions", Agent: true, Entries: open, LongFields: true,
+			Noun: groupNoun("Open decisions"),
 		})
 	}
 	if len(made) == 0 {

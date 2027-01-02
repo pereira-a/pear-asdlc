@@ -28,7 +28,7 @@ func (r *Runner) addPRUnverified(ctx context.Context, task artifact.Task, in *pr
 	if task.Verify == nil || task.Verify.Verdict != artifact.VerdictGo {
 		return nil
 	}
-	commits, err := taskCommits(ctx, r.Root, task)
+	commits, err := TaskCommits(ctx, r.Root, task)
 	if err != nil {
 		return err
 	}

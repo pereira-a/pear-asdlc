@@ -217,7 +217,7 @@ func (c *conversation) checkFeedback(text string, err error) (string, bool, erro
 func gateLines(choices []pipeline.Choice, artifactPath string) []string {
 	lines := make([]string, 0, len(choices)+2)
 	for i, choice := range choices {
-		lines = append(lines, fmt.Sprintf("%d) %s", i+1, choiceLabel(choice)))
+		lines = append(lines, fmt.Sprintf("%d) %s", i+1, choice.Label()))
 	}
 	if artifactPath != "" {
 		lines = append(lines, "o) open "+filepath.Base(artifactPath)+" in your editor")
@@ -241,26 +241,6 @@ func parseChoice(text string, choices []pipeline.Choice) (pipeline.Choice, bool)
 		return pipeline.Choice{}, false
 	}
 	return choices[n-1], true
-}
-
-// choiceLabel returns the text of one choice.
-func choiceLabel(choice pipeline.Choice) string {
-	switch choice.Kind {
-	case pipeline.ChoiceApprove:
-		return "approve"
-	case pipeline.ChoiceFeedback:
-		return "give feedback with pear-" + string(choice.Phase)
-	case pipeline.ChoiceVerify:
-		return "verify again"
-	case pipeline.ChoiceSkip:
-		return "skip verification"
-	case pipeline.ChoicePR:
-		return "open the pull request"
-	case pipeline.ChoiceOpen:
-		return "try again"
-	default:
-		return string(choice.Kind)
-	}
 }
 
 // readLine reads one line from in. It returns io.EOF at the end of the input.

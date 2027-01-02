@@ -10,9 +10,9 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 )
 
-// taskCommits returns the task commits of the branch, oldest first.
+// TaskCommits returns the task commits of the branch, oldest first.
 // It returns nil when the branch or implement.md does not exist.
-func taskCommits(ctx context.Context, root string, task artifact.Task) ([]gateview.Commit, error) {
+func TaskCommits(ctx context.Context, root string, task artifact.Task) ([]gateview.Commit, error) {
 	impl := task.Implement
 	if impl == nil {
 		return nil, nil
