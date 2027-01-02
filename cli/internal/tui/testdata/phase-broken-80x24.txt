@@ -6,7 +6,7 @@
    pear cannot tell the state, because it cannot read plan.md.
    no frontmatter between two "---" lines
 
-   ---
+›  ---
    task_id: M11
 
 
@@ -21,4 +21,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────
- enter expand   z expand all   / search   o editor   1-6 phase   esc back   ? k…
+ / search   o editor   1-6 phase   esc back   ? keys

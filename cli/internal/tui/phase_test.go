@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
@@ -1627,4 +1629,41 @@ Approach text.
 	}
 	assert.Contains(t, headings, "Plan: summary variants")
 	assert.Contains(t, headings, "Second top heading")
+}
+
+func TestPhaseBrokenPageScrollsOriginalText(t *testing.T) {
+	var raw strings.Builder
+	raw.WriteString("  indented    spaced\n")
+	for i := 1; i <= 60; i++ {
+		fmt.Fprintf(&raw, "line-%02d\n", i)
+	}
+	page := app.PhasePage{
+		Phase: artifact.PhasePlan, Exists: true, Path: "/project/plan.md",
+		State: "plan", Warning: "pear cannot tell the state, because it cannot read plan.md.",
+		Problem: `no frontmatter between two "---" lines`, Raw: raw.String(),
+	}
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(80, 19, ov, artifact.PhasePlan, false)
+	keys := keysText(s.keys())
+	assert.NotContains(t, keys, "enter expand")
+	assert.NotContains(t, keys, "z expand all")
+	assert.Contains(t, keys, "o editor")
+	assert.Contains(t, keys, "1-6 phase")
+	assert.Contains(t, keys, "esc back")
+
+	seen := collectAllPhaseLines(s, 80)
+	assert.Contains(t, seen, "indented    spaced")
+	for i := 1; i <= 60; i++ {
+		assert.Contains(t, seen, fmt.Sprintf("line-%02d", i))
+	}
+}
+
+func keysText(bindings []key.Binding) string {
+	var parts []string
+	for _, binding := range bindings {
+		if h := binding.Help(); h.Key != "" || h.Desc != "" {
+			parts = append(parts, h.Key+" "+h.Desc)
+		}
+	}
+	return strings.Join(parts, "   ")
 }

@@ -5,7 +5,7 @@
  Markdown with goldmark   │   pear cannot tell the state, because it cannot read plan.md.
                           │   no frontmatter between two "---" lines
  0 Overview               │
-                          │   ---
+                          │›  ---
  1   ingest           v1  │   task_id: M11
  2   research             │
  3 ✗ plan                 │
@@ -31,4 +31,4 @@
                           │
                           │
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- enter expand   z expand all   / search   o editor   1-6 phase   esc back   ? keys
+ / search   o editor   1-6 phase   esc back   ? keys

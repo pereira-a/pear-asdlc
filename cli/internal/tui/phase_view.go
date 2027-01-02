@@ -134,7 +134,9 @@ func stateRightText(page app.PhasePage) string {
 	return strings.Join(parts, " · ")
 }
 
-// addProblemPage adds the reason and original text of an unreadable file.
+// addProblemPage adds the reason and the original text of an unreadable file.
+// The original text is one cursorable row with many lines, so that the normal
+// scrolling reaches every line.
 func (b *layoutBuilder) addProblemPage(problem, raw string) {
 	for _, line := range wrapPlain(problem, max(b.limit-3, 1)) {
 		b.addLine(-1, false, plain(threeSpaces), styled(line, b.styles.errorStyle))
@@ -143,8 +145,12 @@ func (b *layoutBuilder) addProblemPage(problem, raw string) {
 		return
 	}
 	b.addBlank()
-	for _, line := range literalLines(raw, max(b.limit-3, 1)) {
-		b.addLine(-1, false, plain(threeSpaces+line))
+	row := len(b.layout.rows)
+	b.layout.rows = append(b.layout.rows, phaseRow{
+		key: "raw", node: &phaseNode{key: "raw", title: strings.TrimSpace(problem)},
+	})
+	for i, line := range literalLines(raw, max(b.limit-3, 1)) {
+		b.addLine(row, i == 0, plain(spaces(2)+line))
 	}
 }
 
@@ -467,7 +473,7 @@ func wrapPlain(text string, width int) []string {
 	return ui.WrapWords(text, width)
 }
 
-// literalLines wraps plain text and keeps its line breaks.
+// literalLines wraps plain text and keeps its line breaks and spaces.
 func literalLines(text string, width int) []string {
 	text = cleanText(text)
 	if text == "" {
@@ -475,11 +481,11 @@ func literalLines(text string, width int) []string {
 	}
 	var out []string
 	for line := range strings.SplitSeq(text, "\n") {
-		if strings.TrimSpace(line) == "" {
+		if line == "" {
 			out = append(out, "")
 			continue
 		}
-		out = append(out, ui.WrapWords(line, width)...)
+		out = append(out, strings.Split(ui.WrapLines(line, width), "\n")...)
 	}
 	return out
 }

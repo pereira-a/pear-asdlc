@@ -663,6 +663,15 @@ func (m *phaseScreen) keys() []key.Binding {
 	if m.searching || m.searchActive {
 		return m.searchKeys()
 	}
+	if m.page.Problem != "" && len(m.tree.sections) == 0 {
+		return []key.Binding{
+			key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
+			key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "editor")),
+			key.NewBinding(key.WithKeys("1", "2", "3", "4", "5", "6"), key.WithHelp("1-6", "phase")),
+			key.NewBinding(key.WithKeys(keyEsc), key.WithHelp(keyEsc, "back")),
+			key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keys")),
+		}
+	}
 	enterHelp := "expand"
 	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && m.isOpen(row.node) {
 		enterHelp = "collapse"
