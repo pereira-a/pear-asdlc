@@ -55,7 +55,11 @@ func ReadTrust(folder string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", path, err)
 	}
-	option, err := TrustOption(data, folder)
+	resolved, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", folder, err)
+	}
+	option, err := TrustOption(data, resolved)
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", path, err)
 	}
