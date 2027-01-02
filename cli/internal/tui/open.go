@@ -18,12 +18,18 @@ type openTaskMsg struct{ id string }
 type openPhaseMsg struct {
 	phase    artifact.Phase
 	item     string
+	key      string
 	allNeeds bool
 }
 
 // openPhaseCmd returns a command that opens one phase of the current task.
 func openPhaseCmd(phase artifact.Phase, item string) tea.Cmd {
 	return func() tea.Msg { return openPhaseMsg{phase: phase, item: item} }
+}
+
+// openPhaseNodeCmd returns a command that opens a phase at one node key.
+func openPhaseNodeCmd(phase artifact.Phase, key string) tea.Cmd {
+	return func() tea.Msg { return openPhaseMsg{phase: phase, key: key} }
 }
 
 // openPhaseNeedsCmd returns a command that opens a phase with its sections

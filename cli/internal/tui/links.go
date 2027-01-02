@@ -19,7 +19,7 @@ type phaseTrailEntry struct {
 // linkTarget is one place where an ID is defined.
 type linkTarget struct {
 	phase artifact.Phase
-	id    string
+	key   string
 }
 
 // pushTrail remembers the cursor row and offset of the current phase.
@@ -50,7 +50,7 @@ func (m *phaseScreen) openLinks() tea.Cmd {
 					key:  padCell(ref, 7) + " " + cleanText(string(page.Phase)),
 					desc: m.firstWords(node.title),
 				})
-				targets = append(targets, linkTarget{phase: page.Phase, id: ref})
+				targets = append(targets, linkTarget{phase: page.Phase, key: node.key})
 			}
 		}
 	}
@@ -65,7 +65,7 @@ func (m *phaseScreen) openLinks() tea.Cmd {
 			}
 			target := targets[index]
 			m.pushTrail()
-			return openPhaseCmd(target.phase, target.id)
+			return openPhaseNodeCmd(target.phase, target.key)
 		},
 	}
 	return dialogCmd(dlg)

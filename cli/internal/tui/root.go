@@ -158,7 +158,9 @@ func (m *rootModel) openPhase(msg openPhaseMsg) tea.Cmd {
 	if msg.allNeeds {
 		phase.openNeeds()
 	}
-	if msg.item != "" {
+	if msg.key != "" {
+		phase.focusNodeKey(msg.key)
+	} else if msg.item != "" {
 		phase.focusItem(msg.item)
 	}
 	list := m.screens[0]

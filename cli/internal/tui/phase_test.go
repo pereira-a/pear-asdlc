@@ -1874,3 +1874,49 @@ func TestPhaseFailedCheckAndFirstCell(t *testing.T) {
 		assert.Contains(t, body, "one test failed")
 	})
 }
+
+func TestPhaseLinkToSecondDuplicateIDInOnePhase(t *testing.T) {
+	content := `---
+task_id: M11
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+decisions_for_review: 3
+phases: 0
+steps: 0
+---
+
+## Summary
+
+Summary.
+
+## Decisions for review
+
+| ID | Decision | Proposal | Reason |
+|----|----------|----------|--------|
+| DR-1 | First duplicate | Proposal one. | Reason one. |
+| DR-1 | Second duplicate | Proposal two. | Reason two. |
+| DR-2 | Pointer | Proposal three. | See DR-1. |
+`
+	page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+	root := newTestPhaseRoot(t, ov, newStyles(false))
+	phase := root.topScreen().(*phaseScreen)
+	selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-2" })
+	_, cmd := root.Update(keyText('g'))
+	require.NotNil(t, cmd)
+	root.Update(cmd())
+	require.NotNil(t, root.dlg)
+	require.Len(t, root.dlg.rows, 2)
+	root.Update(keyCode(tea.KeyDown))
+	_, cmd = root.Update(keyCode(tea.KeyEnter))
+	require.NotNil(t, cmd)
+	_, cmd = root.Update(cmd())
+	executeCmd(cmd)
+	target := root.topScreen().(*phaseScreen)
+	require.NotNil(t, target.currentRowNode())
+	assert.Equal(t, "Second duplicate", markdown.Plain(target.currentRowNode().title))
+}

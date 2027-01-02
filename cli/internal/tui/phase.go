@@ -220,6 +220,19 @@ func (m *phaseScreen) focusItem(lookup string) {
 	}
 }
 
+// focusNodeKey opens the node with key, and its parents, and puts the cursor
+// on it.
+func (m *phaseScreen) focusNodeKey(key string) {
+	node := m.nodeByKey(key)
+	if node == nil {
+		return
+	}
+	m.openPath(node)
+	m.cursorKey = node.key
+	m.cursorPos = 0
+	m.revealCursor()
+}
+
 // findPhaseNode returns the node with lookup in a subtree.
 func findPhaseNode(node *phaseNode, lookup string) *phaseNode {
 	if phaseNodeMatches(node, lookup) {
