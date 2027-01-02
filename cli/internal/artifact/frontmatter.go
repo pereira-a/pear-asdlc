@@ -13,9 +13,12 @@ import (
 // The frontmatter delimiter and the field names that pear writes.
 const (
 	frontmatterDelimiter = "---"
+	fieldStatus          = "status"
 	fieldReview          = "review"
 	fieldApproval        = "approval"
 	fieldFailure         = "failure"
+	fieldPRURL           = "pr_url"
+	fieldPRNumber        = "pr_number"
 )
 
 // Frontmatter is the decoded frontmatter block of an artifact file.

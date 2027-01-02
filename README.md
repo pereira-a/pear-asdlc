@@ -103,7 +103,11 @@ Good to know:
 - `pear` opens files in `nvim`, or in `$VISUAL` or `$EDITOR` when `nvim` is not installed.
 - After feedback, `pear` removes an approval that the agent wrote. It does not check who
   approved a new plan.
-- The event log of each session is in `.agents/work/<task-id>/logs/`.
+- The event log of each session is in `.agents/work/<task-id>/logs/`. Each session also has a small
+  JSON file next to its log with why it started, how it ended, its commits and fingerprints of
+  the artifacts. While a tool runs, its latest output is in `<phase>-<time>.live.json`, which is
+  removed when the tool ends. The event log keeps the final output of a tool once, not the
+  repeated output of a running tool.
 - While an agent works on a task, a second `pear run` or `pear feedback` for that
   task is refused with `M9 already runs: implement, since 09:12.` and exit code 1.
 - While an agent works on a task, `pear status` shows `Runs:   implement, since 09:12`

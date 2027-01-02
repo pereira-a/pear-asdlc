@@ -26,10 +26,9 @@ type Lock struct {
 // Acquire takes the exclusive lock of dir. It tries for up to one second, then
 // returns ErrHeld. It stops early when ctx ends.
 func Acquire(ctx context.Context, dir string) (*Lock, error) {
-	path := LockPath(dir)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	file, path, err := openLockFile(dir)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		_ = file.Close()
@@ -58,6 +57,35 @@ func Acquire(ctx context.Context, dir string) (*Lock, error) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// TryAcquire takes the exclusive lock of dir without waiting. It returns
+// ErrHeld when another process holds it.
+func TryAcquire(dir string) (*Lock, error) {
+	file, path, err := openLockFile(dir)
+	if err != nil {
+		return nil, err
+	}
+	taken, err := tryLock(file)
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("lock %s: %w", path, err)
+	}
+	if !taken {
+		_ = file.Close()
+		return nil, ErrHeld
+	}
+	return &Lock{file: file}, nil
+}
+
+// openLockFile opens the lock file of dir and returns its path.
+func openLockFile(dir string) (*os.File, string, error) {
+	path := LockPath(dir)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, path, fmt.Errorf("open %s: %w", path, err)
+	}
+	return file, path, nil
 }
 
 // tryLock tries the exclusive lock without waiting, retrying on EINTR.

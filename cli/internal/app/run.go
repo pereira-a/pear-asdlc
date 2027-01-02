@@ -56,42 +56,69 @@ func (a *App) RunLine() (string, bool, error) {
 // joinRun joins the lock, the record in run.json and the file stamps of a task
 // into the run state that the screens show.
 func joinRun(dir string, held bool, state runstate.State, exists bool, files map[string]fileStamp) RunStatus {
+	if !held && exists && state.EndedAt.IsZero() {
+		held, state, exists = rereadRun(dir, state, exists)
+	}
 	info := RunStatus{}
 	if exists {
 		info.Spec = state.Spec
 	}
 	if held && (!exists || state.EndedAt.IsZero()) {
-		info.Running = true
-		info.Since = state.StartedAt
-		if !exists {
-			return info
-		}
-		if state.Phase == "" {
-			info.Starting = true
-			return info
-		}
-		if phase, ok := parseRunPhase(state.Phase); ok {
-			info.Phase = phase
-			info.HasPhase = true
-		}
-		return info
+		return joinRunningRun(info, state, exists)
 	}
 	if !held && exists && state.EndedAt.IsZero() {
 		info.Interrupted = true
 		return info
 	}
 	if exists && !state.EndedAt.IsZero() {
-		if phase, ok := parseRunPhase(state.Phase); ok {
-			info.Phase = phase
-			info.HasPhase = true
-		}
-		if state.Result == runstate.ResultFailed && !changedAfter(dir, state.EndedAt, files) {
-			info.Failed = true
-			info.Reason = state.Reason
-			info.Log = state.Log
-		}
+		joinEndedRun(&info, dir, state, files)
 	}
 	return info
+}
+
+// joinRunningRun fills the status of a run that holds the lock.
+func joinRunningRun(info RunStatus, state runstate.State, exists bool) RunStatus {
+	info.Running = true
+	info.Since = state.StartedAt
+	if !exists {
+		return info
+	}
+	if state.Phase == "" {
+		info.Starting = true
+		return info
+	}
+	if phase, ok := parseRunPhase(state.Phase); ok {
+		info.Phase = phase
+		info.HasPhase = true
+	}
+	return info
+}
+
+// joinEndedRun fills the status of a run that ended and released the lock.
+func joinEndedRun(info *RunStatus, dir string, state runstate.State, files map[string]fileStamp) {
+	if phase, ok := parseRunPhase(state.Phase); ok {
+		info.Phase = phase
+		info.HasPhase = true
+	}
+	if state.Result == runstate.ResultFailed && !changedAfter(dir, state.EndedAt, files) {
+		info.Failed = true
+		info.Reason = state.Reason
+		info.Log = state.Log
+	}
+}
+
+// rereadRun tests the lock and reads run.json again when the first reads
+// looked like an interrupted run. A run can start or end between them.
+func rereadRun(dir string, state runstate.State, exists bool) (bool, runstate.State, bool) {
+	held, err := runstate.Held(dir)
+	if err != nil {
+		held = false
+	}
+	fresh, freshExists, err := runstate.Read(dir)
+	if err == nil {
+		state, exists = fresh, freshExists
+	}
+	return held, state, exists
 }
 
 // parseRunPhase returns the phase of a run record, or false when it is empty
