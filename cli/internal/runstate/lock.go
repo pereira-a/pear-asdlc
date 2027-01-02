@@ -60,6 +60,26 @@ func Acquire(ctx context.Context, dir string) (*Lock, error) {
 	}
 }
 
+// TryAcquire takes the exclusive lock of dir without waiting. It returns
+// ErrHeld when another process holds it.
+func TryAcquire(dir string) (*Lock, error) {
+	path := LockPath(dir)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	taken, err := tryLock(file)
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("lock %s: %w", path, err)
+	}
+	if !taken {
+		_ = file.Close()
+		return nil, ErrHeld
+	}
+	return &Lock{file: file}, nil
+}
+
 // tryLock tries the exclusive lock without waiting, retrying on EINTR.
 func tryLock(file *os.File) (bool, error) {
 	for {

@@ -103,6 +103,7 @@ func (r *Runner) currentAction(ctx context.Context, action pipeline.Action) (art
 // that stops on SIGINT, SIGTERM or SIGHUP.
 func (r *Runner) work(ctx context.Context, fn func(context.Context) error) error {
 	return r.WithLock(ctx, func() error {
+		_ = CompleteInterrupted(ctx, r.Root, r.Dir)
 		previous, hadPrevious, err := runstate.Read(r.Dir)
 		if err != nil {
 			previous, hadPrevious = runstate.State{}, false

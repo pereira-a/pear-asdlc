@@ -53,17 +53,19 @@ type fileStamp struct {
 
 // listEntry is what the list remembers about one task folder.
 type listEntry struct {
-	files     map[string]fileStamp
-	source    string
-	branch    string
-	loaded    bool
-	task      artifact.Task
-	title     string
-	failFile  string
-	failPhase artifact.Phase
-	record    recordCache
-	runStatus RunStatus
-	stale     bool
+	files           map[string]fileStamp
+	source          string
+	branch          string
+	loaded          bool
+	task            artifact.Task
+	title           string
+	failFile        string
+	failPhase       artifact.Phase
+	record          recordCache
+	runStatus       RunStatus
+	stale           bool
+	completionTried bool
+	completionStart time.Time
 }
 
 // TaskList reads the tasks of a project and remembers what it read.
@@ -91,7 +93,7 @@ func (l *TaskList) Read(ctx context.Context) ([]TaskSummary, error) {
 	}
 	l.forgetMissing(dirs)
 	for _, dir := range dirs {
-		if err := l.refresh(dir); err != nil {
+		if err := l.refresh(ctx, dir); err != nil {
 			return nil, err
 		}
 	}
@@ -115,7 +117,7 @@ func (l *TaskList) forgetMissing(dirs []string) {
 }
 
 // refresh reads one task folder when its files, run.json or lock changed.
-func (l *TaskList) refresh(dir string) error {
+func (l *TaskList) refresh(ctx context.Context, dir string) error {
 	entry, ok := l.tasks[dir]
 	source := ""
 	if ok {
@@ -130,7 +132,7 @@ func (l *TaskList) refresh(dir string) error {
 		entry = &listEntry{}
 		l.tasks[dir] = entry
 	}
-	l.refreshRun(dir, entry, stamps)
+	l.refreshRun(ctx, dir, entry, stamps)
 	changed := !maps.Equal(stamps, entry.files)
 	retryStale := entry.stale && !entry.runStatus.Running
 	if !changed && !retryStale {
@@ -145,13 +147,29 @@ func (l *TaskList) refresh(dir string) error {
 }
 
 // refreshRun tests the lock and reads run.json when its size or time changed.
-func (l *TaskList) refreshRun(dir string, entry *listEntry, stamps map[string]fileStamp) {
+func (l *TaskList) refreshRun(ctx context.Context, dir string, entry *listEntry, stamps map[string]fileStamp) {
 	held, err := runstate.Held(dir)
 	if err != nil {
 		held = false
 	}
 	state, exists := entry.record.read(dir, stamps)
 	entry.runStatus = joinRun(dir, held, state, exists, stamps)
+	if entry.runStatus.Interrupted && (!entry.completionTried || !entry.completionStart.Equal(state.StartedAt)) {
+		entry.completionTried = true
+		entry.completionStart = state.StartedAt
+		l.completeInterrupted(ctx, dir)
+	}
+}
+
+// completeInterrupted completes crashed sessions when it can take the lock
+// without waiting. It runs only in Read, never in an update.
+func (l *TaskList) completeInterrupted(ctx context.Context, dir string) {
+	lock, err := runstate.TryAcquire(dir)
+	if err != nil {
+		return
+	}
+	defer func() { _ = lock.Release() }()
+	_ = run.CompleteInterrupted(ctx, l.root, dir)
 }
 
 // loadForRun reads the artifacts of one task and handles an unreadable file

@@ -3,7 +3,11 @@ package run
 import (
 	"cmp"
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
@@ -189,4 +193,42 @@ func sessionCommits(ctx context.Context, folder, dir string, started, ended time
 		commits = append(commits, runstate.SessionCommit{Hash: entry.Hash, Agent: entry.Agent})
 	}
 	return commits, nil
+}
+
+// CompleteInterrupted writes the commits of each session of the task in dir
+// that has no end and no commits list. It changes nothing else, so the session
+// stays interrupted. The caller must hold the task lock. folder is the git
+// folder where the agent worked.
+func CompleteInterrupted(ctx context.Context, folder, dir string) error {
+	logDir := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return fmt.Errorf("create log folder %s: %w", logDir, err)
+	}
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		return fmt.Errorf("read log folder %s: %w", logDir, err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".live.json") {
+			continue
+		}
+		path := filepath.Join(logDir, name)
+		session, ok, err := runstate.ReadSession(path)
+		if err != nil || !ok {
+			continue
+		}
+		if !session.EndedAt.IsZero() || session.Commits != nil {
+			continue
+		}
+		commits, err := sessionCommits(ctx, folder, dir, session.StartedAt, time.Now().UTC())
+		if err != nil || commits == nil {
+			continue
+		}
+		session.Commits = commits
+		if err := runstate.WriteSession(path, session); err != nil {
+			return fmt.Errorf("complete session %s: %w", path, err)
+		}
+	}
+	return nil
 }
