@@ -56,10 +56,13 @@ func cleanText(text string) string {
 	}, text)
 }
 
-// scrollBarRows returns how many top rows of a body show the scroll bar.
-func scrollBarRows(rows, height int) int {
+// scrollBarBounds returns the first and last row of a body that show the scroll bar.
+func scrollBarBounds(rows, height, offset int) (int, int) {
 	if height <= 0 || rows <= height {
-		return 0
+		return 0, 0
 	}
-	return max(height*height/rows, 1)
+	length := min(max(height*height/rows, 1), height)
+	maxOffset := max(rows-height, 1)
+	start := min(max(offset*(height-length)/maxOffset, 0), height-length)
+	return start, start + length
 }

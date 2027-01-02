@@ -243,6 +243,103 @@ func TestOverviewRows(t *testing.T) {
 	})
 }
 
+func TestOverviewLongText(t *testing.T) {
+	t.Run("notice breaks at spaces", func(t *testing.T) {
+		ov := overviewPR()
+		ov.Notice = "The spec changed. These phases run again: ingest, research, plan, implement, verify, pr."
+		body := overviewContent(t, 80, 24, ov)
+		assert.Contains(t, body, "implement,")
+		assert.Contains(t, body, "verify, pr.")
+		for line := range strings.SplitSeq(body, "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), 80)
+		}
+	})
+
+	t.Run("detail link problem and not compared break at spaces", func(t *testing.T) {
+		ov := overviewFull()
+		ov.Detail = "7 open decisions · " + strings.Repeat("more detail ", 12) + "end-detail"
+		ov.Link = "https://example.com/" + strings.Repeat("part-", 16) + "end-link"
+		ov.Changes.Problem = "git diff failed: " + strings.Repeat("reason ", 14) + "end-problem"
+		ov.NotCompared = "the source is not a file: " + strings.Repeat("reason ", 14) + "end-notcompared"
+		body := overviewContent(t, 80, 60, ov)
+		for _, want := range []string{"end-detail", "end-link", "end-problem", "end-notcompared"} {
+			assert.Contains(t, body, want)
+		}
+		for line := range strings.SplitSeq(body, "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), 80)
+		}
+	})
+
+	t.Run("unreadable state breaks at the edge", func(t *testing.T) {
+		one := `cannot read implement.md: field "base_commit": invalid value "HEAD~1", want 7`
+		two := one + `, and cannot read verify.md: field "verdict": invalid value "MAYBE", want GO`
+		for _, tc := range []struct {
+			name   string
+			width  int
+			height int
+			state  string
+			last   string
+		}{
+			{name: "80 columns", width: 80, height: 24, state: one, last: "want 7"},
+			{name: "120 columns with two problems", width: 120, height: 34, state: two, last: "want GO"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ov := app.Overview{
+					ID: "M9", Title: "Headless PR phase", State: tc.state,
+					Symbol: pipeline.StateFailed, Broken: "implement.md",
+					Spec: app.Spec{Path: "/project/pear-asdlc/specs/M9.md", Name: "specs/M9.md"},
+				}
+				body := overviewContent(t, tc.width, tc.height, ov)
+				assert.Contains(t, body, "cannot read implement.md:")
+				assert.Contains(t, body, tc.last)
+				for line := range strings.SplitSeq(body, "\n") {
+					assert.LessOrEqual(t, ansi.StringWidth(line), tc.width)
+				}
+			})
+		}
+	})
+
+	t.Run("item is one line cut at the edge", func(t *testing.T) {
+		ov := overviewPlan()
+		ov.Needs[0].Text = strings.Repeat("word ", 30) + "end-item"
+		body := overviewContent(t, 80, 60, ov)
+		assert.Equal(t, 1, strings.Count(body, "DR-1"))
+		assert.NotContains(t, body, "end-item")
+		for line := range strings.SplitSeq(body, "\n") {
+			if strings.Contains(line, "DR-1") {
+				assert.LessOrEqual(t, ansi.StringWidth(line), 80)
+				assert.Contains(t, line, "…")
+			}
+		}
+	})
+}
+
+func TestOverviewSidebarStays(t *testing.T) {
+	s := newTestOverviewScreen(120, 24, overviewFull(), false)
+	s.move(1000)
+	body := ansi.Strip(s.view(120, s.bodyHeight()))
+	assert.Contains(t, body, " M11")
+	assert.Contains(t, body, " Markdown with goldmark")
+	assert.Contains(t, body, " 0 Overview")
+	assert.Contains(t, body, " 1 ✓ ingest")
+	for _, line := range s.sidebarLines() {
+		if strings.Contains(line, "0 Overview") {
+			assert.Contains(t, line, "\x1b[7m")
+		}
+	}
+}
+
+func TestOverviewScrollBarMoves(t *testing.T) {
+	s := newTestOverviewScreen(80, 24, overviewFull(), false)
+	first := strings.Split(s.view(80, s.bodyHeight()), "\n")
+	assert.True(t, strings.HasSuffix(first[0], "┃"), "bar starts at the top")
+
+	s.move(1000)
+	last := strings.Split(s.view(80, s.bodyHeight()), "\n")
+	assert.False(t, strings.Contains(last[0], "┃"), "bar leaves the top")
+	assert.True(t, strings.HasSuffix(last[len(last)-1], "┃"), "bar reaches the bottom")
+}
+
 func TestOverviewUnreadableTask(t *testing.T) {
 	ov := app.Overview{
 		ID:      "M9",

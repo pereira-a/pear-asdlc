@@ -137,7 +137,7 @@ func (m *specScreen) view(width, height int) string {
 	m.refresh()
 	maxOffset := max(len(m.lines)-height, 0)
 	offset := clampOffset(m.offset, maxOffset)
-	barRows := scrollBarRows(len(m.lines), height)
+	barStart, barEnd := scrollBarBounds(len(m.lines), height, offset)
 	out := make([]string, 0, height)
 	for i := range height {
 		index := offset + i
@@ -145,7 +145,7 @@ func (m *specScreen) view(width, height int) string {
 		if index >= 0 && index < len(m.lines) {
 			line = m.lines[index]
 		}
-		if i < barRows {
+		if i >= barStart && i < barEnd {
 			target := max(width-1, 0)
 			if ansi.StringWidth(line) > target {
 				line = ansi.Truncate(line, target, "")

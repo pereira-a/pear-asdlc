@@ -34,7 +34,7 @@ func (m *overviewScreen) sidebarLines() []string {
 		}
 		lines = append(lines, padVisible(" "+m.styles.sidebarFaint.Render(line)))
 	}
-	lines = append(lines, blankSidebar(), padVisible(" 0 Overview"))
+	lines = append(lines, blankSidebar(), m.styles.cursorRow.Render(padVisible(" 0 Overview")))
 	if ov.Broken != "" {
 		return lines
 	}

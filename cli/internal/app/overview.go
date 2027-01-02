@@ -116,16 +116,16 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 	if r.loaded && r.unchanged(dir) {
 		return r.last, nil
 	}
+	if err := r.recordFiles(ctx, dir); err != nil {
+		r.forget()
+		return Overview{}, err
+	}
 	task, status, notCompared, err := run.ReadSourceState(ctx, r.root, dir)
 	if err != nil {
 		if fileErr, ok := errors.AsType[*artifact.FileError](err); ok {
 			r.forget()
 			return r.brokenOverview(dir, fileErr), nil
 		}
-		r.forget()
-		return Overview{}, err
-	}
-	if err := r.recordFiles(ctx, dir, task); err != nil {
 		r.forget()
 		return Overview{}, err
 	}
@@ -179,28 +179,38 @@ func (r *OverviewReader) unchanged(dir string) bool {
 	return maps.Equal(stamps, r.files) && maps.Equal(branch, r.branchFiles)
 }
 
-// recordFiles records the source file and the branch files before git calls.
-func (r *OverviewReader) recordFiles(ctx context.Context, dir string, task artifact.Task) error {
-	r.source = ""
-	if src := ingestSource(task.Documents); src != "" {
-		if path, problem := run.SourceFile(r.root, &artifact.Ingest{Source: src}); problem == "" {
-			r.source = path
-		}
-	}
-	r.files = snapshot(dir, r.source)
-	r.branches = taskBranches(task)
-	if len(r.branches) == 0 {
+// recordFiles records the source file and the branch files before the task is loaded.
+func (r *OverviewReader) recordFiles(ctx context.Context, dir string) error {
+	task, err := artifact.Load(dir)
+	if err != nil {
+		r.source = ""
+		r.branches = nil
+		r.files = snapshot(dir, "")
 		r.branchFiles = nil
 		return nil
 	}
-	if r.commonDir == "" {
+	source := ""
+	if src := ingestSource(task.Documents); src != "" {
+		if path, problem := run.SourceFile(r.root, &artifact.Ingest{Source: src}); problem == "" {
+			source = path
+		}
+	}
+	branches := taskBranches(task)
+	if len(branches) > 0 && r.commonDir == "" {
 		common, err := git.CommonDir(ctx, r.root)
 		if err != nil {
 			return err
 		}
 		r.commonDir = common
 	}
-	r.branchFiles = branchStamps(r.commonDir, r.branches)
+	r.source = source
+	r.branches = branches
+	r.files = snapshot(dir, source)
+	if len(branches) == 0 {
+		r.branchFiles = nil
+		return nil
+	}
+	r.branchFiles = branchStamps(r.commonDir, branches)
 	return nil
 }
 
@@ -292,7 +302,7 @@ func gateState(task artifact.Task, next pipeline.Action) (string, pipeline.State
 	case pipeline.GateFailed:
 		return "implement failed", pipeline.StateFailed
 	case pipeline.GateNoGo:
-		return "verify gave NO_GO, back to " + string(next.Phase), pipeline.StateNeedsReview
+		return "verify gave NO_GO, back to " + string(next.Phase), pipeline.StateFailed
 	case pipeline.GateRepeatedNoGo:
 		return "verify gave NO_GO again", pipeline.StateFailed
 	case pipeline.GateBranchMissing:

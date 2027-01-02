@@ -97,6 +97,18 @@ func TestSpecScreen(t *testing.T) {
 		}
 	})
 
+	t.Run("scroll bar follows offset", func(t *testing.T) {
+		s := newTestSpecScreen(80, 24, specOverview(), false)
+		first := strings.Split(s.view(80, s.bodyHeight()), "\n")
+		assert.True(t, strings.HasSuffix(first[0], "┃"), "bar starts at the top")
+
+		s.scroll(1000)
+		require.Greater(t, s.offset, 0)
+		last := strings.Split(s.view(80, s.bodyHeight()), "\n")
+		assert.False(t, strings.Contains(last[0], "┃"), "bar leaves the top")
+		assert.True(t, strings.HasSuffix(last[len(last)-1], "┃"), "bar reaches the bottom")
+	})
+
 	t.Run("no escape code and no U+009B", func(t *testing.T) {
 		ov := specOverview()
 		ov.Spec.Text = "\x1b[31mred\x1b[0m \u009b[31mblue\nnext"

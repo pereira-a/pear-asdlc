@@ -69,7 +69,7 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 		b.addNonRow(styled(" ✗ "+cleanText(m.lastErr.Error()), m.styles.errorStyle))
 	}
 	if m.ov.Broken != "" {
-		b.addRow(ovRow{id: "state", open: "broken"}, [][]ovSpan{m.stateSpans()})
+		b.addRow(ovRow{id: "state", open: "broken"}, m.stateLines(limit))
 		b.addNonRow()
 		b.addRow(ovRow{id: actionSpec, enter: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
 		return b.lines, b.rows
@@ -85,34 +85,29 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 			b.addRow(ovRow{id: "phase:" + string(phase.Phase)}, m.phaseLines(phase, limit))
 		}
 	}
-	m.addChanges(b)
+	m.addChanges(b, limit)
 	b.addNonRow()
 	b.addRow(ovRow{id: actionSpec, enter: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
 	if m.ov.NotCompared != "" {
-		b.addRow(ovRow{id: "notcompared"}, [][]ovSpan{{
-			styled("  Not compared: "+cleanText(m.ov.NotCompared), m.styles.needYellow),
-		}})
+		lines := wrapRowLines("  Not compared: ", cleanText(m.ov.NotCompared), m.styles.needYellow, limit)
+		b.addRow(ovRow{id: "notcompared"}, lines)
 	}
 	return b.lines, b.rows
 }
 
 // addTopRows adds the rows from the state to the choices.
 func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
-	b.addRow(ovRow{id: "state"}, [][]ovSpan{m.stateSpans()})
+	b.addRow(ovRow{id: "state"}, m.stateLines(limit))
 	if m.ov.Detail != "" {
-		b.addRow(ovRow{id: "detail"}, [][]ovSpan{{plain("  " + cleanText(m.ov.Detail))}})
+		b.addRow(ovRow{id: "detail"}, wrapRowLines("  ", cleanText(m.ov.Detail), lipgloss.NewStyle(), limit))
 	}
 	if m.ov.Notice != "" {
 		b.addNonRow()
-		b.addRow(ovRow{id: "notice"}, [][]ovSpan{{
-			styled("  "+cleanText(m.ov.Notice), m.styles.needYellow),
-		}})
+		b.addRow(ovRow{id: "notice"}, wrapRowLines("  ", cleanText(m.ov.Notice), m.styles.needYellow, limit))
 	}
 	if m.ov.Link != "" {
 		b.addNonRow()
-		b.addRow(ovRow{id: actionLink, enter: actionLink}, [][]ovSpan{{
-			plain("  " + cleanText(m.ov.Link)),
-		}})
+		b.addRow(ovRow{id: actionLink, enter: actionLink}, wrapRowLines("  ", cleanText(m.ov.Link), lipgloss.NewStyle(), limit))
 	}
 	if len(m.ov.Choices) == 0 {
 		return
@@ -129,17 +124,44 @@ func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
 	}})
 }
 
-// stateSpans returns the spans of the state row.
-func (m *overviewScreen) stateSpans() []ovSpan {
+// stateLines returns the lines of the state row.
+func (m *overviewScreen) stateLines(limit int) [][]ovSpan {
 	symbol, symbolStyle := m.styles.symbolFor(m.ov.Symbol)
 	if symbol == "" {
 		symbol = " "
 	}
-	return []ovSpan{
+	parts := ui.WrapWords(cleanText(m.ov.State), max(limit-3, 1))
+	if len(parts) == 0 {
+		parts = []string{""}
+	}
+	lines := make([][]ovSpan, 0, len(parts))
+	lines = append(lines, []ovSpan{
 		styled(symbol, symbolStyle),
 		plain(" "),
-		styled(cleanText(m.ov.State), m.styles.id),
+		styled(parts[0], m.styles.id),
+	})
+	for _, part := range parts[1:] {
+		lines = append(lines, []ovSpan{plain("  "), styled(part, m.styles.id)})
 	}
+	return lines
+}
+
+// wrapRowLines wraps the text of a row after a prefix, keeping the prefix width.
+func wrapRowLines(prefix, text string, st lipgloss.Style, limit int) [][]ovSpan {
+	parts := ui.WrapWords(text, max(limit-1-ansiWidth(prefix), 1))
+	if len(parts) == 0 {
+		parts = []string{""}
+	}
+	pad := strings.Repeat(" ", ansiWidth(prefix))
+	lines := make([][]ovSpan, 0, len(parts))
+	for i, part := range parts {
+		lead := prefix
+		if i > 0 {
+			lead = pad
+		}
+		lines = append(lines, []ovSpan{styled(lead+part, st)})
+	}
+	return lines
 }
 
 // specSpans returns the spans of the spec row.
@@ -170,23 +192,14 @@ func (m *overviewScreen) addNeeds(b *ovBuilder, limit int) {
 	wrapWidth := max(limit-(1+2+idWidth), 1)
 	for _, item := range m.ov.Needs {
 		id := padCell(cleanText(item.ID), idWidth)
-		text := cleanText(item.Text)
-		lines := ui.WrapWords(text, wrapWidth)
-		if len(lines) == 0 {
-			lines = []string{""}
-		}
-		spans := make([][]ovSpan, 0, len(lines))
-		first := []ovSpan{plain("  " + id)}
+		text := truncateCell(cleanText(item.Text), wrapWidth)
+		spans := []ovSpan{plain("  " + id)}
 		if item.Problem {
-			first = append(first, styled(lines[0], m.styles.needRed))
+			spans = append(spans, styled(text, m.styles.needRed))
 		} else {
-			first = append(first, plain(lines[0]))
+			spans = append(spans, plain(text))
 		}
-		spans = append(spans, first)
-		for _, line := range lines[1:] {
-			spans = append(spans, []ovSpan{plain(strings.Repeat(" ", 2+idWidth) + line)})
-		}
-		b.addRow(ovRow{id: "item:" + item.ID}, spans)
+		b.addRow(ovRow{id: "item:" + item.ID}, [][]ovSpan{spans})
 	}
 	if m.ov.More > 0 {
 		b.addRow(ovRow{id: "more"}, [][]ovSpan{{
@@ -233,7 +246,7 @@ func (m *overviewScreen) phaseLines(phase app.PhaseResult, limit int) [][]ovSpan
 }
 
 // addChanges adds the rows of the Changes section.
-func (m *overviewScreen) addChanges(b *ovBuilder) {
+func (m *overviewScreen) addChanges(b *ovBuilder, limit int) {
 	changes := m.ov.Changes
 	b.addNonRow()
 	heading := "Changes  none yet"
@@ -270,9 +283,7 @@ func (m *overviewScreen) addChanges(b *ovBuilder) {
 		b.addRow(ovRow{id: "size"}, [][]ovSpan{spans})
 	}
 	if changes.Problem != "" {
-		b.addRow(ovRow{id: "problem"}, [][]ovSpan{{
-			styled("  "+cleanText(changes.Problem), m.styles.errorStyle),
-		}})
+		b.addRow(ovRow{id: "problem"}, wrapRowLines("  ", cleanText(changes.Problem), m.styles.errorStyle, limit))
 	}
 }
 
@@ -321,14 +332,15 @@ func (m *overviewScreen) view(width, height int) string {
 		m.cursorPos = min(max(m.cursorPos, 0), len(rows)-1)
 	}
 	offset := m.scrollOffset(lines, height)
-	barRows := scrollBarRows(len(lines), height)
+	barStart, barEnd := scrollBarBounds(len(lines), height, offset)
 	var sidebar []string
 	if width >= 110 {
 		sidebar = m.sidebarLines()
 	}
 	out := make([]string, 0, height)
 	for i := range height {
-		out = append(out, m.bodyRow(lines, sidebar, offset+i, i < barRows, contentWidth, width))
+		bar := i >= barStart && i < barEnd
+		out = append(out, m.bodyRow(lines, sidebar, offset+i, i, bar, contentWidth, width))
 	}
 	return strings.Join(out, "\n")
 }
@@ -357,7 +369,7 @@ func (m *overviewScreen) scrollOffset(lines []ovLine, height int) int {
 }
 
 // bodyRow renders one body row with its sidebar and scroll bar.
-func (m *overviewScreen) bodyRow(lines []ovLine, sidebar []string, index int, bar bool, contentWidth, width int) string {
+func (m *overviewScreen) bodyRow(lines []ovLine, sidebar []string, index, screenRow int, bar bool, contentWidth, width int) string {
 	line := ovLine{row: -1}
 	if index >= 0 && index < len(lines) {
 		line = lines[index]
@@ -368,8 +380,8 @@ func (m *overviewScreen) bodyRow(lines []ovLine, sidebar []string, index int, ba
 		return content
 	}
 	left := ""
-	if index >= 0 && index < len(sidebar) {
-		left = sidebar[index]
+	if screenRow >= 0 && screenRow < len(sidebar) {
+		left = sidebar[screenRow]
 	}
 	return padVisible(left) + "│" + content
 }

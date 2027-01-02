@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -464,7 +465,7 @@ func TestOverviewNextAction(t *testing.T) {
 				return root, dir
 			},
 			state:   "verify gave NO_GO, back to plan",
-			symbol:  pipeline.StateNeedsReview,
+			symbol:  pipeline.StateFailed,
 			detail:  "NO_GO",
 			current: artifact.PhasePlan,
 			gate:    pipeline.GateNoGo,
@@ -963,6 +964,79 @@ func TestOverviewFollowsTask(t *testing.T) {
 		require.NoError(t, os.RemoveAll(dir))
 		_, err = r.Read(context.Background())
 		require.Error(t, err)
+	})
+
+	t.Run("file change during a read is seen on the next read", func(t *testing.T) {
+		root, base, _ := ovRepoBranch(t)
+		dir := listWrite(t, root, id, map[string]string{
+			"ingest.md":    ovIngest(0, 0),
+			"research.md":  ovResearch(0, 0),
+			"plan.md":      ovPlan("approved", 0, 0, 0, ""),
+			"implement.md": ovImplement("complete", "pass", "feat/"+id, base, 1, 1, nil),
+		})
+		realGit, err := exec.LookPath("git")
+		require.NoError(t, err)
+		bin := t.TempDir()
+		script := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+  *"--verify"*"refs/heads/feat/%s"*)
+    %q "$@"
+    code=$?
+    sed -i 's/Task task-one/Changed title/' %q
+    exit $code
+    ;;
+esac
+exec %q "$@"
+`, id, realGit, filepath.Join(dir, "ingest.md"), realGit)
+		require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755))
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		r := app.NewOverviewReader(root, ovTaskID)
+		ov, err := r.Read(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, "Task task-one", ov.Title)
+
+		ov, err = r.Read(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, "Changed title", ov.Title)
+	})
+
+	t.Run("new commit during a read is seen on the next read", func(t *testing.T) {
+		root, base, tip := ovRepoBranch(t)
+		listWrite(t, root, id, map[string]string{
+			"ingest.md":    ovIngest(0, 0),
+			"research.md":  ovResearch(0, 0),
+			"plan.md":      ovPlan("approved", 0, 0, 0, ""),
+			"implement.md": ovImplement("complete", "pass", "feat/"+id, base, 1, 1, []string{tip}),
+			"verify.md":    ovVerify("GO", "", 0, 0, 0, tip, ""),
+		})
+		realGit, err := exec.LookPath("git")
+		require.NoError(t, err)
+		bin := t.TempDir()
+		script := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+  *"--verify"*"refs/heads/feat/%s"*)
+    %q "$@"
+    code=$?
+    printf 'later\n' > %q
+    %q -C %q add later.txt
+    %q -C %q -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -m later >/dev/null
+    exit $code
+    ;;
+esac
+exec %q "$@"
+`, id, realGit, filepath.Join(root, "later.txt"), realGit, root, realGit, root, realGit)
+		require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755))
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		r := app.NewOverviewReader(root, ovTaskID)
+		ov, err := r.Read(context.Background())
+		require.NoError(t, err)
+		assert.NotEqual(t, pipeline.StateOutOfDate, ovPhase(t, ov, artifact.PhaseVerify).State)
+
+		ov, err = r.Read(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, pipeline.StateOutOfDate, ovPhase(t, ov, artifact.PhaseVerify).State)
 	})
 
 	t.Run("problem is not remembered", func(t *testing.T) {
