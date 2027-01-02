@@ -72,8 +72,8 @@ func (a *App) PrepareFeedback(ctx context.Context, phase artifact.Phase) (artifa
 }
 
 // SendFeedback sends the feedback text of the user to one phase.
-func (a *App) SendFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) error {
-	return a.runner.SendFeedback(ctx, task, phase, text)
+func (a *App) SendFeedback(ctx context.Context, phase artifact.Phase, text string) error {
+	return a.runner.SendFeedback(ctx, phase, text)
 }
 
 // ArtifactPath returns the path of the artifact of one phase.

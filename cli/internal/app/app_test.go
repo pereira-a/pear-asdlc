@@ -120,9 +120,9 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		runner := newRunner(t, root, dir, specPath, rec)
 		a := app.New(runner)
 
-		task, _, err := run.ReadState(context.Background(), root, dir, specPath)
+		_, _, err := run.ReadState(context.Background(), root, dir, specPath)
 		require.NoError(t, err)
-		err = a.SendFeedback(context.Background(), task, artifact.PhasePlan, "feedback text")
+		err = a.SendFeedback(context.Background(), artifact.PhasePlan, "feedback text")
 
 		require.NoError(t, err)
 		require.Equal(t, 2, fake.sessionCount())
@@ -142,9 +142,9 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		runner := newRunner(t, root, dir, specPath, rec)
 		a := app.New(runner)
 
-		task, _, err := run.ReadState(context.Background(), root, dir, specPath)
+		_, _, err := run.ReadState(context.Background(), root, dir, specPath)
 		require.NoError(t, err)
-		err = a.SendFeedback(context.Background(), task, artifact.PhasePlan, "feedback text")
+		err = a.SendFeedback(context.Background(), artifact.PhasePlan, "feedback text")
 
 		require.Error(t, err)
 		require.Equal(t, 1, fake.sessionCount())

@@ -56,13 +56,9 @@ type activeRun struct {
 	session bool
 }
 
-// WithLock runs fn while holding the task lock, without touching run.json.
+// WithLock takes the lock of the task, runs fn and frees the lock. It does not
+// touch run.json.
 func (r *Runner) WithLock(ctx context.Context, fn func() error) error {
-	return r.withLock(ctx, fn)
-}
-
-// withLock takes the lock of the task, runs fn and frees the lock.
-func (r *Runner) withLock(ctx context.Context, fn func() error) error {
 	lock, err := runstate.Acquire(ctx, r.Dir)
 	if err != nil {
 		if errors.Is(err, runstate.ErrHeld) {
@@ -106,7 +102,7 @@ func (r *Runner) currentAction(ctx context.Context, action pipeline.Action) (art
 // work takes the lock, records the run in run.json and runs fn with a context
 // that stops on SIGINT, SIGTERM or SIGHUP.
 func (r *Runner) work(ctx context.Context, fn func(context.Context) error) error {
-	return r.withLock(ctx, func() error {
+	return r.WithLock(ctx, func() error {
 		previous, hadPrevious, err := runstate.Read(r.Dir)
 		if err != nil {
 			return err

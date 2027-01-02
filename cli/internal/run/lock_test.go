@@ -100,3 +100,5 @@ func TestHeldErrorIgnoresARecordWithAnEnd(t *testing.T) {
 
 	assert.Equal(t, "M9 already runs.", err.Error())
 }
+
+var _ func(context.Context, artifact.Phase, string) error = (&Runner{}).SendFeedback

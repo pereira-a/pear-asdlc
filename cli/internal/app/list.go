@@ -53,20 +53,17 @@ type fileStamp struct {
 
 // listEntry is what the list remembers about one task folder.
 type listEntry struct {
-	files       map[string]fileStamp
-	source      string
-	branch      string
-	loaded      bool
-	task        artifact.Task
-	title       string
-	failFile    string
-	failPhase   artifact.Phase
-	runState    runstate.State
-	runExists   bool
-	runStamp    fileStamp
-	hasRunStamp bool
-	runStatus   RunStatus
-	stale       bool
+	files     map[string]fileStamp
+	source    string
+	branch    string
+	loaded    bool
+	task      artifact.Task
+	title     string
+	failFile  string
+	failPhase artifact.Phase
+	record    recordCache
+	runStatus RunStatus
+	stale     bool
 }
 
 // TaskList reads the tasks of a project and remembers what it read.
@@ -133,10 +130,7 @@ func (l *TaskList) refresh(dir string) error {
 		entry = &listEntry{}
 		l.tasks[dir] = entry
 	}
-	if err := l.refreshRun(dir, entry, stamps); err != nil {
-		delete(l.tasks, dir)
-		return err
-	}
+	l.refreshRun(dir, entry, stamps)
 	changed := !maps.Equal(stamps, entry.files)
 	retryStale := entry.stale && !entry.runStatus.Running
 	if !changed && !retryStale {
@@ -151,29 +145,13 @@ func (l *TaskList) refresh(dir string) error {
 }
 
 // refreshRun tests the lock and reads run.json when its size or time changed.
-func (l *TaskList) refreshRun(dir string, entry *listEntry, stamps map[string]fileStamp) error {
+func (l *TaskList) refreshRun(dir string, entry *listEntry, stamps map[string]fileStamp) {
 	held, err := runstate.Held(dir)
 	if err != nil {
 		held = false
 	}
-	stamp, hasStamp := stamps[runstate.StatePath(dir)]
-	if hasStamp != entry.hasRunStamp || (hasStamp && stamp != entry.runStamp) {
-		if hasStamp {
-			state, exists, err := runstate.Read(dir)
-			if err != nil {
-				exists = false
-			}
-			entry.runState = state
-			entry.runExists = exists
-		} else {
-			entry.runState = runstate.State{}
-			entry.runExists = false
-		}
-		entry.runStamp = stamp
-		entry.hasRunStamp = hasStamp
-	}
-	entry.runStatus = joinRun(dir, held, entry.runState, entry.runExists, stamps)
-	return nil
+	state, exists := entry.record.read(dir, stamps)
+	entry.runStatus = joinRun(dir, held, state, exists, stamps)
 }
 
 // loadForRun reads the artifacts of one task and handles an unreadable file
@@ -402,7 +380,7 @@ func (l *TaskList) summary(dir string, entry *listEntry) TaskSummary {
 	s := TaskSummary{
 		ID:      filepath.Base(dir),
 		Title:   entry.title,
-		Changed: newestChange(dir, entry.files, entry.runState, entry.runExists),
+		Changed: newestChange(dir, entry.files, entry.record.state, entry.record.exists),
 	}
 	if !entry.loaded {
 		s.Group = GroupFailed

@@ -95,10 +95,7 @@ type OverviewReader struct {
 	branches      []string
 	branchFiles   map[string]fileStamp
 	commonDir     string
-	runState      runstate.State
-	runExists     bool
-	runStamp      fileStamp
-	hasRunStamp   bool
+	record        recordCache
 	runStatus     RunStatus
 	lastRunStatus RunStatus
 }
@@ -125,10 +122,7 @@ func (r *OverviewReader) forget() {
 
 // resetRun drops the remembered lock and run.json state.
 func (r *OverviewReader) resetRun() {
-	r.runState = runstate.State{}
-	r.runExists = false
-	r.runStamp = fileStamp{}
-	r.hasRunStamp = false
+	r.record.reset()
 	r.runStatus = RunStatus{}
 	r.lastRunStatus = RunStatus{}
 }
@@ -156,7 +150,7 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 		r.forget()
 		return Overview{}, err
 	}
-	r.runStatus = joinRun(dir, held, r.runState, r.runExists, r.files)
+	r.runStatus = joinRun(dir, held, r.record.state, r.record.exists, r.files)
 	task, status, notCompared, err := run.ReadSourceState(ctx, r.root, dir)
 	if err != nil {
 		if fileErr, ok := errors.AsType[*artifact.FileError](err); ok {
@@ -170,23 +164,8 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 
 // refreshRun tests the lock and reads run.json when its size or time changed.
 func (r *OverviewReader) refreshRun(dir string, held bool, stamps map[string]fileStamp) {
-	stamp, hasStamp := stamps[runstate.StatePath(dir)]
-	if hasStamp != r.hasRunStamp || (hasStamp && stamp != r.runStamp) {
-		if hasStamp {
-			state, exists, err := runstate.Read(dir)
-			if err != nil {
-				exists = false
-			}
-			r.runState = state
-			r.runExists = exists
-		} else {
-			r.runState = runstate.State{}
-			r.runExists = false
-		}
-		r.runStamp = stamp
-		r.hasRunStamp = hasStamp
-	}
-	r.runStatus = joinRun(dir, held, r.runState, r.runExists, stamps)
+	state, exists := r.record.read(dir, stamps)
+	r.runStatus = joinRun(dir, held, state, exists, stamps)
 }
 
 // sameInputs reports whether the task files and branch files did not change.
