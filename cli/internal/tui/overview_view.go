@@ -99,7 +99,7 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
 	b.addRow(ovRow{id: "state"}, m.stateLines(limit))
 	if m.ov.Log != "" {
-		b.addRow(ovRow{id: "log"}, wrapRowLines("Log  ", cleanText(m.ov.Log), lipgloss.NewStyle(), limit))
+		b.addRow(ovRow{id: "log"}, wrapRowLines("  Log  ", cleanText(m.ov.Log), lipgloss.NewStyle(), limit))
 	}
 	if m.ov.Interrupted {
 		b.addRow(ovRow{id: "interrupted"}, wrapRowLines("  ", "The last session was interrupted.", lipgloss.NewStyle(), limit))

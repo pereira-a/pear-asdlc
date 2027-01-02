@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
@@ -183,4 +184,22 @@ func TestTopLineCounts(t *testing.T) {
 	assert.Contains(t, line, "◆ 5 need you  ● 1 running  ✗ 1 failed")
 	assert.Regexp(t, "\x1b\\[[0-9;]*36[;m]● 1 running", raw)
 	assert.Regexp(t, "\x1b\\[[0-9;]*31[;m]✗ 1 failed", raw)
+}
+
+func TestOverviewFailedLogAlignsWithDetail(t *testing.T) {
+	for _, width := range []int{80, 120} {
+		body := ansi.Strip(overviewContent(t, width, 34, failedOverview()))
+		logCol, detailCol := -1, -1
+		for line := range strings.SplitSeq(body, "\n") {
+			if idx := strings.Index(line, "Log  "); idx >= 0 {
+				logCol = idx
+			}
+			if idx := strings.Index(line, "7 open decisions"); idx >= 0 && detailCol < 0 {
+				detailCol = idx
+			}
+		}
+		require.NotEqual(t, -1, logCol)
+		require.NotEqual(t, -1, detailCol)
+		assert.Equal(t, detailCol, logCol, "width %d", width)
+	}
 }

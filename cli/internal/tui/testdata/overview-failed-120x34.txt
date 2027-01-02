@@ -2,7 +2,7 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                           │
  M11                      │›✗ plan failed: pi did not change plan.md
- Markdown with goldmark   │ Log  .agents/work/M11/logs/plan-20270102T091203.120Z.jsonl
+ Markdown with goldmark   │   Log  .agents/work/M11/logs/plan-20270102T091203.120Z.jsonl
                           │   7 open decisions · 5 phases · 26 steps
  0 Overview               │
                           │   approve   give feedback with pear-plan

@@ -3,7 +3,7 @@
 ────────────────────────────────────────────────────────────────────────────────
 
 ›✗ plan failed: pi did not change plan.md                                      ┃
- Log  .agents/work/M11/logs/plan-20270102T091203.120Z.jsonl                    ┃
+   Log  .agents/work/M11/logs/plan-20270102T091203.120Z.jsonl                  ┃
    7 open decisions · 5 phases · 26 steps                                      ┃
                                                                                ┃
    approve   give feedback with pear-plan                                      ┃
