@@ -7,22 +7,35 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 )
 
-// event is one record of the pi JSON event stream.
-type event struct {
-	Type    string        `json:"type"`
-	ID      string        `json:"id"`
-	Aborted bool          `json:"aborted"`
-	Message *eventMessage `json:"message"`
+// streamEvent is one record of the pi JSON event stream. It holds the fields
+// of the log state and of the activity reader, so that each line is decoded
+// once for both.
+type streamEvent struct {
+	Type                  string          `json:"type"`
+	ID                    string          `json:"id"`
+	Aborted               bool            `json:"aborted"`
+	Message               *streamMessage  `json:"message"`
+	AssistantMessageEvent *activityUpdate `json:"assistantMessageEvent"`
+	ToolCallID            string          `json:"toolCallId"`
+	ToolName              string          `json:"toolName"`
+	Args                  json.RawMessage `json:"args"`
+	IsError               bool            `json:"isError"`
+	Attempt               int             `json:"attempt"`
+	MaxAttempts           int             `json:"maxAttempts"`
+	DelayMs               float64         `json:"delayMs"`
+	ErrorMessage          string          `json:"errorMessage"`
+	Reason                string          `json:"reason"`
 }
 
-// eventMessage is the message of a message_end record.
-type eventMessage struct {
-	Role         string         `json:"role"`
-	Content      []contentBlock `json:"content"`
-	StopReason   string         `json:"stopReason"`
-	ErrorMessage string         `json:"errorMessage"`
+// streamMessage is the message of a message record.
+type streamMessage struct {
+	Role         string          `json:"role"`
+	Content      json.RawMessage `json:"content"`
+	StopReason   string          `json:"stopReason"`
+	ErrorMessage string          `json:"errorMessage"`
 }
 
 // contentBlock is one block of the content of a message.
@@ -31,12 +44,27 @@ type contentBlock struct {
 	Text string `json:"text"`
 }
 
-// streamWriter writes the event stream to a log and reads the events and the activity.
-// It splits records only on LF and ignores a line that is not a JSON event.
+// decodeBlocks decodes the content of a message into its blocks.
+func decodeBlocks(raw json.RawMessage) []contentBlock {
+	if len(raw) == 0 {
+		return nil
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(raw, &blocks) != nil {
+		return nil
+	}
+	return blocks
+}
+
+// streamWriter writes the event stream to a log, keeps the live tool output
+// and reads the events and the activity. It writes complete lines and holds a
+// partial line until its LF arrives.
 type streamWriter struct {
 	log          io.Writer
 	reader       *activityReader
+	live         *liveWriter
 	buf          []byte
+	logErr       error
 	sessionID    string
 	settled      bool
 	aborted      bool
@@ -46,45 +74,118 @@ type streamWriter struct {
 	text         string
 }
 
-// newStreamWriter returns a writer that copies the stream to log, when log is not nil,
-// and reports activity to reader, when reader is not nil.
-func newStreamWriter(log io.Writer, reader *activityReader) *streamWriter {
-	return &streamWriter{log: log, reader: reader}
+// newStreamWriter returns a writer that copies the stream to log, when log is
+// not nil, reports activity to reader, when reader is not nil, and keeps the
+// latest running tool output in live, when live is not nil.
+func newStreamWriter(log io.Writer, reader *activityReader, live *liveWriter) *streamWriter {
+	return &streamWriter{log: log, reader: reader, live: live}
 }
 
-// Write writes p to the log and reads the complete records in p. A pipe can
-// deliver half a record, so it keeps the rest in a buffer.
+// Write buffers p and handles each complete line. A write error to the log is
+// remembered and does not stop the process that writes the stream.
 func (w *streamWriter) Write(p []byte) (int, error) {
-	if w.log != nil {
-		if _, err := w.log.Write(p); err != nil {
-			return 0, err
-		}
-	}
 	w.buf = append(w.buf, p...)
 	for {
-		line, rest, ok := bytes.Cut(w.buf, []byte("\n"))
-		if !ok {
+		at := bytes.IndexByte(w.buf, '\n')
+		if at < 0 {
 			break
 		}
-		w.buf = rest
-		line = bytes.TrimSuffix(line, []byte("\r"))
-		w.readRecord(line)
-		if w.reader != nil {
-			w.reader.read(line)
+		raw := bytes.Clone(w.buf[:at+1])
+		line := w.buf[:at]
+		w.buf = w.buf[at+1:]
+		if len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
 		}
+		w.handleLine(raw, line)
 	}
 	return len(p), nil
 }
 
-// readRecord reads one record of the stream.
-func (w *streamWriter) readRecord(line []byte) {
+// handleLine handles one complete line, with its line end in raw.
+func (w *streamWriter) handleLine(raw, line []byte) {
 	if len(bytes.TrimSpace(line)) == 0 {
+		w.writeLog(raw)
 		return
 	}
-	var ev event
+	var ev streamEvent
 	if err := json.Unmarshal(line, &ev); err != nil {
+		w.writeLog(raw)
 		return
 	}
+	if ev.Type == "tool_execution_update" {
+		if w.live != nil {
+			w.live.update(ev.ToolCallID, raw)
+		}
+		return
+	}
+	if ev.Type == "tool_execution_end" && w.live != nil {
+		w.live.toolEnd(ev.ToolCallID)
+	}
+	if needsPearTime(ev.Type) {
+		w.writeLog(pearTimeLine())
+	}
+	w.writeLog(raw)
+	w.readEvent(&ev)
+	if w.reader != nil {
+		w.reader.readEvent(&ev)
+	}
+}
+
+// needsPearTime reports whether pear puts its time line before the event.
+func needsPearTime(kind string) bool {
+	switch kind {
+	case "tool_execution_start", "tool_execution_end",
+		"auto_retry_start", "auto_retry_end",
+		"compaction_start", "compaction_end":
+		return true
+	default:
+		return false
+	}
+}
+
+// pearTimeLine returns the time line that pear writes before an event that
+// has no time of its own.
+func pearTimeLine() []byte {
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	return fmt.Appendf(nil, "{\"type\":\"pear_time\",\"at\":%q}\n", at)
+}
+
+// writeLog writes data to the log and remembers the first write error.
+func (w *streamWriter) writeLog(data []byte) {
+	if w.log == nil {
+		return
+	}
+	if _, err := w.log.Write(data); err != nil && w.logErr == nil {
+		w.logErr = err
+	}
+}
+
+// Close writes the last partial line as it came, stops the live writer and
+// removes the live file before any other write can happen.
+func (w *streamWriter) Close() {
+	if len(w.buf) > 0 {
+		rest := bytes.Clone(w.buf)
+		w.buf = nil
+		w.writeLog(rest)
+	}
+	if w.live != nil {
+		w.live.close()
+	}
+}
+
+// logError returns the first error from writing the log.
+func (w *streamWriter) logError() error { return w.logErr }
+
+// saveError returns the first error from writing a file other than the log.
+func (w *streamWriter) saveError() error {
+	if w.live == nil {
+		return nil
+	}
+	return w.live.errValue()
+}
+
+// readEvent reads one record for the session state.
+func (w *streamWriter) readEvent(ev *streamEvent) {
 	switch ev.Type {
 	case "session":
 		w.sessionID = ev.ID
@@ -101,7 +202,7 @@ func (w *streamWriter) readRecord(line []byte) {
 		w.hasAssistant = true
 		w.stopReason = ev.Message.StopReason
 		w.errorMessage = ev.Message.ErrorMessage
-		w.text = messageText(ev.Message.Content)
+		w.text = messageText(decodeBlocks(ev.Message.Content))
 	}
 }
 
