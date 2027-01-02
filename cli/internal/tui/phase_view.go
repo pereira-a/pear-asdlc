@@ -30,6 +30,7 @@ type layoutBuilder struct {
 	styles    styles
 	page      app.PhasePage
 	open      map[string]bool
+	changed   map[string]int
 	forceOpen bool
 	width     int
 	limit     int
@@ -45,7 +46,7 @@ func (m *phaseScreen) buildLines(contentWidth int) phaseLayout {
 func (m *phaseScreen) buildLinesForce(contentWidth int, forceOpen bool) phaseLayout {
 	b := &layoutBuilder{
 		prose: m.prose, styles: m.styles, page: m.page,
-		open: m.open, width: m.width, contentW: contentWidth,
+		open: m.open, changed: m.changed, width: m.width, contentW: contentWidth,
 		limit:     min(maxProseWidth, max(contentWidth-1, 1)),
 		forceOpen: forceOpen,
 	}
@@ -70,6 +71,18 @@ func (m *phaseScreen) buildLinesForce(contentWidth int, forceOpen bool) phaseLay
 // addStateLines adds the state line and the lines under it.
 func (m *phaseScreen) addStateLines(b *layoutBuilder) {
 	b.addLine(-1, false, b.stateSpans()...)
+	if m.hasChange {
+		if m.hasBar {
+			width := max(b.limit-5, 1)
+			for _, line := range b.prose.block(m.change, width) {
+				b.addLine(-1, false, plain(threeSpaces), styled("┃ ", b.styles.agent), plain(line))
+			}
+		} else {
+			for _, line := range wrapPlain(m.change, max(b.limit-3, 1)) {
+				b.addLine(-1, false, plain(threeSpaces), styled(line, b.styles.needFaint))
+			}
+		}
+	}
 	if m.page.Warning != "" {
 		for _, line := range wrapPlain(m.page.Warning, max(b.limit-3, 1)) {
 			b.addLine(-1, false, plain(threeSpaces), styled(line, m.styles.needYellow))
@@ -255,11 +268,14 @@ func (b *layoutBuilder) addSectionHeader(node *phaseNode, row, indent int, op bo
 	if node.count != "" {
 		spans = append(spans, plain("  "), styled(node.count, b.styles.count))
 	}
-	if node.side != "" && (node.problem == "" || node.side != "cannot read") {
-		spans = append(spans, plain("  "), styled(node.side, b.styles.needFaint))
+	if side := b.nodeSide(node); side != "" {
+		spans = append(spans, plain("  "), styled(side, b.styles.needFaint))
 	}
 	if node.problem != "" {
 		spans = append(spans, plain("  "), styled("cannot read", b.styles.errorStyle))
+		if remark := b.changedRemark(node.key); remark != "" {
+			spans = append(spans, plain("  "), styled(remark, b.styles.needFaint))
+		}
 	}
 	b.addLine(row, true, spans...)
 }
@@ -307,7 +323,7 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 		b.addClosedItem(node, row, prefix, titleCol)
 		return
 	}
-	right := joinSide(node.count, node.side)
+	right := joinSide(node.count, b.nodeSide(node))
 	rightText := b.cellLine(right, b.limit)
 	rightWidth := ansiWidth(rightText)
 	titleWidth := max(b.limit-titleCol, 1)
@@ -334,7 +350,7 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 
 // addClosedItem adds the one line of a closed item with its right remark.
 func (b *layoutBuilder) addClosedItem(node *phaseNode, row int, prefix []ovSpan, titleCol int) {
-	right := joinSide(node.count, node.side)
+	right := joinSide(node.count, b.nodeSide(node))
 	rightText := b.cellLine(right, b.limit)
 	rightWidth := ansiWidth(rightText)
 	available := b.contentW - 2 - titleCol

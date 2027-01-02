@@ -36,6 +36,7 @@ type styles struct {
 	filterPrompt    lipgloss.Style
 	filterCursor    lipgloss.Style
 	match           lipgloss.Style
+	agent           lipgloss.Style
 }
 
 // newStyles returns the TUI styles with or without color.
@@ -56,6 +57,7 @@ func newStyles(color bool) styles {
 	}
 	if color {
 		s.match = lipgloss.NewStyle().Foreground(lipgloss.Yellow).Bold(true)
+		s.agent = lipgloss.NewStyle().Foreground(lipgloss.Magenta)
 		s.pear = s.pear.Foreground(lipgloss.Black).Background(lipgloss.Yellow)
 		s.badge = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 		s.headingNeedsYou = s.headingNeedsYou.Foreground(lipgloss.Yellow)

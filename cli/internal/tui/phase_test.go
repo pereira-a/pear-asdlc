@@ -934,3 +934,167 @@ func TestPhaseLinks(t *testing.T) {
 		assert.NotContains(t, ansi.Strip(strings.Join(last, "\n")), "ID-1")
 	})
 }
+
+func planWithDecisions(version int, proposalOne, proposalTwo string, decidedThree, extraFour bool, changelog string) string {
+	openCount := 3
+	if decidedThree {
+		openCount = 2
+	}
+	if extraFour {
+		openCount++
+	}
+	rows := "| DR-1 | Decision one | " + proposalOne + " | Reason one. |\n" +
+		"| DR-2 | Decision two | " + proposalTwo + " | Reason two. |\n"
+	if decidedThree {
+		rows += "| DR-3 (decided) | Decision three | Proposal three. | Reason three. |\n"
+	} else {
+		rows += "| DR-3 | Decision three | Proposal three. | Reason three. |\n"
+	}
+	if extraFour {
+		rows += "| DR-4 | Decision four | Proposal four. | Reason four. |\n"
+	}
+	return "---\ntask_id: M11\nphase: plan\nversion: " + strconv.Itoa(version) +
+		"\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: pending\ndecisions_for_review: " +
+		strconv.Itoa(openCount) + "\nphases: 0\nsteps: 0\n---\n\n## Summary\n\nSummary v" + strconv.Itoa(version) +
+		".\n\n## Decisions for review\n\n| ID | Decision | Proposal | Reason |\n|----|----------|----------|--------|\n" +
+		rows + "\n## Changelog\n\n| Version | Change |\n|---------|--------|\n" + changelog
+}
+
+func TestPhaseNewVersionWhileReading(t *testing.T) {
+	changelog1 := "| 1 | Initial plan |\n"
+	changelog2 := changelog1 + "| 2 | I changed DR-1 and moved DR-3. |\n"
+	changelog3 := changelog2 + "| 3 | I changed DR-2. |\n"
+	v1 := pageFromContent(t, artifact.PhasePlan,
+		planWithDecisions(1, "Proposal one.", "Proposal two.", false, false, changelog1),
+		"plan needs your review", pipeline.StateNeedsReview)
+	v2 := pageFromContent(t, artifact.PhasePlan,
+		planWithDecisions(2, "Proposal one in version two.", "Proposal two.", true, true, changelog2),
+		"plan needs your review", pipeline.StateNeedsReview)
+	v3 := pageFromContent(t, artifact.PhasePlan,
+		planWithDecisions(3, "Proposal one in version two.", "Proposal two in version three.", true, true, changelog3),
+		"plan needs your review", pipeline.StateNeedsReview)
+
+	ov := overviewForPages("Markdown with goldmark", v1)
+	s := newTestPhaseScreen(120, 80, ov, artifact.PhasePlan, false)
+	assert.NotContains(t, phaseBody(s, 120, s.bodyHeight()), "changed in v1")
+	assert.NotContains(t, phaseBody(s, 120, s.bodyHeight()), "Version 1 is here.")
+
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+	s.handleKey(keyCode(tea.KeyEnter))
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
+	s.handleKey(keyCode(tea.KeyEnter))
+	require.NotNil(t, s.findNodeByID("DR-3"))
+	assert.True(t, s.isOpen(s.findNodeByID("DR-3")))
+	assert.True(t, s.isOpen(s.findNodeByID("DR-1")))
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+
+	next2 := overviewForPages("Markdown with goldmark", v2)
+	s.overview.ov = next2
+	s.update(overviewMsg{owner: s.overview, ov: next2})
+	body := phaseBody(s, 120, s.bodyHeight())
+	assert.Contains(t, body, "┃")
+	assert.Contains(t, body, "I changed DR-1 and moved DR-3.")
+	require.NotNil(t, s.currentRowNode())
+	assert.Equal(t, "DR-3", s.currentRowNode().id)
+	assert.True(t, s.isOpen(s.findNodeByID("DR-3")))
+	var decided *phaseNode
+	for _, node := range s.tree.sections {
+		if node.title == "Decisions already made" {
+			decided = node
+		}
+	}
+	require.NotNil(t, decided)
+	assert.True(t, s.isOpen(decided), "the moved open item's section opens")
+	assert.Equal(t, 2, s.changed[s.findNodeByID("DR-1").key])
+	assert.Equal(t, 2, s.changed[s.findNodeByID("DR-4").key])
+	assert.Zero(t, s.changed[s.findNodeByID("DR-2").key])
+	assert.Zero(t, s.changed[s.findNodeByID("DR-3").key])
+	assert.True(t, s.isOpen(s.findNodeByID("DR-1")))
+	body = phaseBody(s, 120, s.bodyHeight())
+	assert.Contains(t, body, "changed in v2")
+
+	next3 := overviewForPages("Markdown with goldmark", v3)
+	s.overview.ov = next3
+	s.update(overviewMsg{owner: s.overview, ov: next3})
+	assert.Equal(t, 2, s.changed[s.findNodeByID("DR-1").key])
+	assert.Equal(t, 3, s.changed[s.findNodeByID("DR-2").key])
+	assert.Equal(t, 2, s.changed[s.findNodeByID("DR-4").key])
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-2" })
+	s.handleKey(keyCode(tea.KeyEnter))
+	body = phaseBody(s, 120, s.bodyHeight())
+	assert.Contains(t, body, "I changed DR-2.")
+	assert.Contains(t, body, "Proposal two in version three.")
+
+	t.Run("no changelog entry uses the fallback line", func(t *testing.T) {
+		plainV1 := pageFromContent(t, artifact.PhasePlan,
+			planWithDecisions(1, "Proposal one.", "Proposal two.", false, false, changelog1),
+			"plan needs your review", pipeline.StateNeedsReview)
+		plainV2 := pageFromContent(t, artifact.PhasePlan,
+			planWithDecisions(2, "Proposal one v2.", "Proposal two.", false, false, changelog1),
+			"plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", plainV1)
+		s := newTestPhaseScreen(120, 80, ov, artifact.PhasePlan, false)
+		next := overviewForPages("Markdown with goldmark", plainV2)
+		s.overview.ov = next
+		s.update(overviewMsg{owner: s.overview, ov: next})
+		body := phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, "Version 2 is here.")
+		assert.NotContains(t, body, "┃")
+	})
+
+	t.Run("same version with an edit only updates", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan,
+			planWithDecisions(1, "Proposal one.", "Proposal two.", false, false, changelog1),
+			"plan needs your review", pipeline.StateNeedsReview)
+		edited := pageFromContent(t, artifact.PhasePlan,
+			planWithDecisions(1, "Edited by hand.", "Proposal two.", false, false, changelog1),
+			"plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 80, ov, artifact.PhasePlan, false)
+		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
+		s.handleKey(keyCode(tea.KeyEnter))
+		next := overviewForPages("Markdown with goldmark", edited)
+		s.overview.ov = next
+		s.update(overviewMsg{owner: s.overview, ov: next})
+		body := phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, "Edited by hand.")
+		assert.NotContains(t, body, "changed in v")
+		assert.NotContains(t, body, "Version 1 is here.")
+	})
+
+	t.Run("missing or broken file keeps the last page", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan,
+			planWithDecisions(1, "Proposal one.", "Proposal two.", false, false, changelog1),
+			"plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 80, ov, artifact.PhasePlan, false)
+		broken := app.PhasePage{
+			Phase: artifact.PhasePlan, Exists: true, Path: page.Path,
+			State: "plan", Problem: `no frontmatter between two "---" lines`,
+		}
+		mid := overviewForPages("Markdown with goldmark", broken)
+		s.overview.ov = mid
+		s.update(overviewMsg{owner: s.overview, ov: mid})
+		assert.Contains(t, phaseBody(s, 120, s.bodyHeight()), "Summary v1")
+
+		nextPage := pageFromContent(t, artifact.PhasePlan,
+			planWithDecisions(2, "Proposal one v2.", "Proposal two.", false, false, changelog2),
+			"plan needs your review", pipeline.StateNeedsReview)
+		final := overviewForPages("Markdown with goldmark", nextPage)
+		s.overview.ov = final
+		s.update(overviewMsg{owner: s.overview, ov: final})
+		body := phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, "Summary v2.")
+		assert.Contains(t, body, "changed in v2")
+		assert.Contains(t, body, "I changed DR-1 and moved DR-3.")
+	})
+}
+
+func (m *phaseScreen) findNodeByID(id string) *phaseNode {
+	for _, node := range allPhaseNodes(m.tree) {
+		if node.id == id {
+			return node
+		}
+	}
+	return nil
+}

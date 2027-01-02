@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -18,8 +19,13 @@ type phaseScreen struct {
 	phase    artifact.Phase
 	prose    *prose
 
-	page app.PhasePage
-	tree *phaseTree
+	page      app.PhasePage
+	tree      *phaseTree
+	hasPage   bool
+	changed   map[string]int
+	change    string
+	hasBar    bool
+	hasChange bool
 
 	width  int
 	height int
@@ -65,6 +71,7 @@ func newPhaseScreen(ov *overviewScreen, phase artifact.Phase) *phaseScreen {
 		styles: ov.styles, overview: ov, phase: phase,
 		prose: newProse(ov.styles.color), width: width, height: height,
 		open: map[string]bool{}, searchInput: newSearchInput(ov.styles),
+		changed: map[string]int{},
 	}
 	m.syncPage()
 	return m
@@ -72,20 +79,100 @@ func newPhaseScreen(ov *overviewScreen, phase artifact.Phase) *phaseScreen {
 
 // syncPage reads the page of this phase from the overview data.
 func (m *phaseScreen) syncPage() {
-	page := app.PhasePage{Phase: m.phase, State: string(m.phase)}
+	newPage := app.PhasePage{Phase: m.phase, State: string(m.phase)}
 	found := false
 	for _, p := range m.overview.ov.Pages {
 		if p.Phase == m.phase {
-			page = p
+			newPage = p
 			found = true
 			break
 		}
 	}
 	if !found {
-		page.State = string(m.phase)
+		newPage.State = string(m.phase)
 	}
-	m.page = page
-	m.tree = buildPhaseTree(page, m.overview.ov.Gate)
+	if !m.hasPage {
+		m.page = newPage
+		m.tree = buildPhaseTree(newPage, m.overview.ov.Gate)
+		m.hasPage = true
+		return
+	}
+	readableNew := newPage.Exists && newPage.Problem == ""
+	readableOld := m.page.Exists && m.page.Problem == ""
+	if !readableNew {
+		// Keep the last page while the file is missing or cannot be read.
+		return
+	}
+	oldTree := m.tree
+	newTree := buildPhaseTree(newPage, m.overview.ov.Gate)
+	if readableOld && newPage.Version > m.page.Version {
+		m.compareVersions(oldTree, newTree, newPage.Version)
+		m.setChangeLine(newPage, newPage.Version)
+	}
+	oldOpen := m.cursorKey
+	if oldOpen == "" {
+		layout := m.buildLines(bodyWidth(m.width))
+		m.keepCursorIn(layout.rows)
+		oldOpen = m.cursorKey
+	}
+	m.page = newPage
+	m.tree = newTree
+	m.openMovedSections(oldTree, oldOpen)
+}
+
+// compareVersions marks changed and new nodes with the new version.
+func (m *phaseScreen) compareVersions(oldTree, newTree *phaseTree, version int) {
+	oldByKey := map[string]*phaseNode{}
+	for _, node := range allPhaseNodes(oldTree) {
+		oldByKey[node.key] = node
+	}
+	for _, node := range allPhaseNodes(newTree) {
+		if node.section && len(node.children) > 0 {
+			continue
+		}
+		old, ok := oldByKey[node.key]
+		if !ok || nodeSignature(old) != nodeSignature(node) {
+			m.changed[node.key] = version
+		}
+	}
+}
+
+// setChangeLine stores the changelog entry of a new version.
+func (m *phaseScreen) setChangeLine(page app.PhasePage, version int) {
+	if entry := changelogEntry(page.Outline, version); entry != "" {
+		m.change = entry
+		m.hasBar = true
+		m.hasChange = true
+		return
+	}
+	m.change = fmt.Sprintf("Version %d is here.", version)
+	m.hasBar = false
+	m.hasChange = true
+}
+
+// openMovedSections opens the section of an open item or the cursor row when
+// it moved to a closed section.
+func (m *phaseScreen) openMovedSections(oldTree *phaseTree, cursorKey string) {
+	keys := map[string]bool{cursorKey: true}
+	for _, node := range allPhaseNodes(oldTree) {
+		if !node.section && node.key != "" && m.isOpen(node) {
+			keys[node.key] = true
+		}
+	}
+	for key := range keys {
+		if key == "" {
+			continue
+		}
+		node := m.nodeByKey(key)
+		if node == nil {
+			continue
+		}
+		for current := node; current != nil; current = current.parent {
+			if current.section && !m.isOpen(current) {
+				m.open[current.key] = true
+			}
+		}
+	}
 }
 
 // openNeeds opens the sections of the phase that need the user.
