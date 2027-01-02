@@ -62,18 +62,135 @@ func Read(doc *artifact.Document) Outline {
 		return out
 	}
 	out.Fields, out.Else.Fields = splitFields(doc.Fields())
+	var candidates []*candidate
 	for _, fileSection := range fileSections(doc) {
-		section := readSection(doc, fileSection)
+		section, countProblem := readSection(doc, fileSection)
 		switch {
 		case fileSection.Level < 2 || fileSection.Heading == "Summary":
 			out.Top = append(out.Top, section)
 		case fileSection.Heading == "Changelog":
 			out.Else.Sections = append(out.Else.Sections, section)
 		default:
-			out.Sections = append(out.Sections, section)
+			candidates = append(candidates, &candidate{section: section, countProblem: countProblem})
+		}
+	}
+	out.Sections = knownOutline(doc.Phase(), candidates)
+	return out
+}
+
+// candidate is one level 2 file section before it is split into known sections.
+type candidate struct {
+	section        Section
+	countProblem   bool
+	assigned       map[int][]Item
+	total          int
+	firstEmitted   bool
+	problemEmitted bool
+}
+
+// readProblem reports whether the candidate has a read problem.
+func (c *candidate) readProblem() bool {
+	return c.section.Problem != nil && !c.countProblem
+}
+
+// knownOutline splits and orders the level 2 sections with knownSections.
+func knownOutline(phase artifact.Phase, candidates []*candidate) []Section {
+	byHeading := prepareCandidates(phase, candidates)
+	var out []Section
+	for i, row := range knownSections {
+		if row.phase != phase {
+			continue
+		}
+		if c := byHeading[row.heading]; c != nil {
+			out = append(out, c.rowSections(i, row, phase)...)
+		}
+	}
+	for _, c := range candidates {
+		if !isKnownHeading(phase, c.section.Heading) {
+			out = append(out, c.section)
 		}
 	}
 	return out
+}
+
+// prepareCandidates collects the known candidates and assigns their items.
+func prepareCandidates(phase artifact.Phase, candidates []*candidate) map[string]*candidate {
+	byHeading := map[string]*candidate{}
+	for _, c := range candidates {
+		if !isKnownHeading(phase, c.section.Heading) {
+			continue
+		}
+		if _, ok := byHeading[c.section.Heading]; ok {
+			continue
+		}
+		byHeading[c.section.Heading] = c
+		c.prepare(phase)
+	}
+	return byHeading
+}
+
+// prepare assigns the items of one candidate to its known rows.
+func (c *candidate) prepare(phase artifact.Phase) {
+	if c.readProblem() {
+		return
+	}
+	c.assigned = assignItems(c.section, phase, c.section.Heading)
+	for _, items := range c.assigned {
+		c.total += len(items)
+	}
+}
+
+// rowSections returns the sections of one known row for a candidate.
+func (c *candidate) rowSections(index int, row knownSection, phase artifact.Phase) []Section {
+	if c.readProblem() {
+		if c.problemEmitted {
+			return nil
+		}
+		c.problemEmitted = true
+		return []Section{c.problemSection(phase)}
+	}
+	items := c.assigned[index]
+	if len(items) == 0 && (c.total > 0 || row.condition != nil) {
+		return nil
+	}
+	return []Section{c.rowSection(row, items)}
+}
+
+// problemSection returns the single section of a heading with a read problem.
+func (c *candidate) problemSection(phase artifact.Phase) Section {
+	section := c.section
+	section.Title = section.Heading
+	section.NeedsMe, section.StartsOpen = headingFlags(phase, section.Heading)
+	section.Empty = isEmptySection(section)
+	if section.Empty {
+		section.NeedsMe, section.StartsOpen = false, false
+	}
+	return section
+}
+
+// rowSection returns the section of one known row.
+func (c *candidate) rowSection(row knownSection, items []Item) Section {
+	section := Section{
+		Heading:    c.section.Heading,
+		Level:      c.section.Level,
+		Title:      row.title,
+		NeedsMe:    row.needsMe,
+		StartsOpen: row.startsOpen || row.needsMe,
+		Items:      items,
+	}
+	if !c.firstEmitted {
+		section.Text = c.section.Text
+		if c.countProblem {
+			section.Problem = c.section.Problem
+			section.Raw = c.section.Raw
+		}
+		c.firstEmitted = true
+	}
+	section.Empty = isEmptySection(section)
+	if section.Empty {
+		section.NeedsMe, section.StartsOpen = false, false
+	}
+	return section
 }
 
 // splitFields separates the fields of "Everything else" from the other fields.
@@ -101,7 +218,7 @@ func fileSections(doc *artifact.Document) []markdown.Section {
 		return sections
 	}
 	i := slices.IndexFunc(sections, func(s markdown.Section) bool {
-		return s.Level == 2 && s.Heading == "Description"
+		return s.Level == 2 && s.Heading == headingDescription
 	})
 	if i < 0 {
 		return sections
@@ -114,16 +231,16 @@ func fileSections(doc *artifact.Document) []markdown.Section {
 }
 
 // readSection builds one outline section from one file section.
-func readSection(doc *artifact.Document, fileSection markdown.Section) Section {
+func readSection(doc *artifact.Document, fileSection markdown.Section) (Section, bool) {
 	section := Section{
 		Heading: fileSection.Heading,
 		Level:   fileSection.Level,
 		Title:   fileSection.Heading,
 	}
-	if doc.Phase() == artifact.PhasePR && fileSection.Level == 2 && fileSection.Heading == "Description" {
+	if doc.Phase() == artifact.PhasePR && fileSection.Level == 2 && fileSection.Heading == headingDescription {
 		section.Text = fileSection.Text
 		section.Empty = isEmptySection(section)
-		return section
+		return section, false
 	}
 	var itemSection artifact.ItemSection
 	if fileSection.Level == 2 {
@@ -131,25 +248,27 @@ func readSection(doc *artifact.Document, fileSection markdown.Section) Section {
 		if itemSection.Problem != nil {
 			section.Problem = itemSection.Problem
 			section.Raw = fileSection.Source
-			return section
+			return section, false
 		}
 	}
 	text, items, err := parseSectionBody(fileSection.Text)
 	if err != nil {
 		section.Problem = fmt.Errorf("%s: section %q: %w", doc.Phase().File(), fileSection.Heading, err)
 		section.Raw = fileSection.Source
-		return section
+		return section, false
 	}
 	section.Text = text
 	section.Items = items
+	countProblem := false
 	if fileSection.Level == 2 {
 		if errs := doc.CheckCounts(itemSection); len(errs) > 0 {
 			section.Problem = errors.Join(errs...)
 			section.Raw = fileSection.Source
+			countProblem = true
 		}
 	}
 	section.Empty = isEmptySection(section)
-	return section
+	return section, countProblem
 }
 
 // isEmptySection reports whether a section has no text and only none items.

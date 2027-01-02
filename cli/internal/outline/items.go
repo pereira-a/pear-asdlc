@@ -133,6 +133,16 @@ func tableItemTitle(item Item, titleColumn string) string {
 	return ""
 }
 
+// retitleItem sets the title of every table item for a title column.
+func retitleItem(item *Item, titleColumn string) {
+	if item.Key.Name != "" {
+		item.Title = tableItemTitle(*item, titleColumn)
+	}
+	for i := range item.Items {
+		retitleItem(&item.Items[i], titleColumn)
+	}
+}
+
 // itemRefs returns the distinct IDs that the cells, title and text of an item
 // name, without its own ID.
 func itemRefs(item Item) []string {
