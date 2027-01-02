@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -180,7 +181,13 @@ func TestProseLosesNoTableText(t *testing.T) {
 }
 
 func TestPhaseClosingATallItemKeepsTheCursorOnTheScreen(t *testing.T) {
-	content := strings.Replace(sevenDecisionsPlan(), "Reason 3 is here.", strings.Repeat("long ", 500), 1)
+	// A long reason, and enough rows below it to scroll after it is closed.
+	var more strings.Builder
+	for i := 8; i <= 40; i++ {
+		fmt.Fprintf(&more, "| DR-%d | Decision %d | Proposal | Reason |\n", i, i)
+	}
+	content := strings.Replace(sevenDecisionsPlan(), "Reason 3 is here.", strings.Repeat("long ", 500), 1) + more.String()
+	content = strings.Replace(content, "decisions_for_review: 7", "decisions_for_review: 40", 1)
 	keys := map[string]tea.KeyPressMsg{"enter": keyCode(tea.KeyEnter), "h": keyText('h'), "z": keyText('z')}
 	for name, closeKey := range keys {
 		t.Run(name, func(t *testing.T) {
@@ -192,10 +199,11 @@ func TestPhaseClosingATallItemKeepsTheCursorOnTheScreen(t *testing.T) {
 			} else {
 				s.handleKey(keyCode(tea.KeyEnter))
 			}
-			for range 15 {
+			for range 25 {
 				s.handleKey(keyText('j'))
 			}
 			require.Equal(t, "DR-3", s.currentRowNode().id)
+			require.NotContains(t, phaseBody(s, 80, s.bodyHeight()), "DR-3", "the title is above the screen")
 			s.handleKey(closeKey)
 			assert.Contains(t, phaseBody(s, 80, s.bodyHeight()), "›")
 		})
