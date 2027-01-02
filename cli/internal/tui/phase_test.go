@@ -124,12 +124,12 @@ func newTestPhaseScreen(width, height int, ov app.Overview, phase artifact.Phase
 	return ps
 }
 
-func newTestPhaseRoot(t *testing.T, width, height int, ov app.Overview, phase artifact.Phase, st styles) *rootModel {
+func newTestPhaseRoot(t *testing.T, ov app.Overview, st styles) *rootModel {
 	t.Helper()
-	m := newTestOverviewRoot(t, width, height, ov, st)
+	m := newTestOverviewRoot(t, 120, 34, ov, st)
 	ovs := m.topScreen().(*overviewScreen)
-	ps := ovs.phaseScreen(phase)
-	ps.update(tea.WindowSizeMsg{Width: width, Height: height})
+	ps := ovs.phaseScreen(artifact.PhasePlan)
+	ps.update(tea.WindowSizeMsg{Width: 120, Height: 34})
 	m.screens = append(m.screens, ps)
 	return m
 }
@@ -470,7 +470,7 @@ Ingest summary.
 		assert.False(t, s.isOpen(node), node.key)
 	}
 
-	root := newTestPhaseRoot(t, 120, 34, ov, artifact.PhasePlan, newStyles(false))
+	root := newTestPhaseRoot(t, ov, newStyles(false))
 	phase := root.topScreen().(*phaseScreen)
 	selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-3" })
 	phase.handleKey(keyCode(tea.KeyEnter))
@@ -774,7 +774,7 @@ func TestPhaseSearch(t *testing.T) {
 	t.Run("esc ends search before it goes back", func(t *testing.T) {
 		page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
 		ov := overviewForPages("Markdown with goldmark", page)
-		root := newTestPhaseRoot(t, 120, 34, ov, artifact.PhasePlan, newStyles(false))
+		root := newTestPhaseRoot(t, ov, newStyles(false))
 		phase := root.topScreen().(*phaseScreen)
 		typeSearch(t, phase, "goldmark")
 		assert.True(t, phase.searchActive)
@@ -792,5 +792,145 @@ func TestPhaseSearch(t *testing.T) {
 		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
 		assert.Equal(t, "Search first, with /.", noticeText(t, s.handleKey(keyText('n'))))
 		assert.Equal(t, "Search first, with /.", noticeText(t, s.handleKey(keyText('p'))))
+	})
+}
+
+func ingestWithAC2() string {
+	return `---
+task_id: M11
+phase: ingest
+version: 1
+status: complete
+gate: pass
+open_questions: 0
+blocking_questions: 0
+assumptions: 0
+---
+
+## Summary
+
+Ingest summary.
+
+## Acceptance criteria
+
+| ID | Criterion (verbatim) | Status | Testable | Note |
+|----|----------------------|--------|----------|------|
+| AC-2 | Retry works for AC-2. | active | yes | |
+`
+}
+
+func verifyWithAC2() string {
+	return `---
+task_id: M11
+phase: verify
+version: 1
+based_on_plan_version: 1
+based_on_implement_version: 1
+status: complete
+verdict: GO
+blockers: 0
+notes: 0
+verified_commit: abc1234
+---
+
+## Summary
+
+Verify summary.
+
+## Acceptance criteria
+
+| AC | Verdict | Notes |
+|----|---------|-------|
+| AC-2 | met | The test passes. |
+`
+}
+
+func TestPhaseLinks(t *testing.T) {
+	t.Run("no IDs and an ID defined nowhere", func(t *testing.T) {
+		content := strings.Replace(planFiveDecisions(), "## Decisions for review", "## Approach\n\nSee V-9 for details.\n\n## Decisions for review", 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-2" })
+		assert.Equal(t, "This item names no other ID.", noticeText(t, s.handleKey(keyText('g'))))
+		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.section && n.title == "Approach" })
+		assert.Equal(t, "No item has the ID V-9.", noticeText(t, s.handleKey(keyText('g'))))
+	})
+
+	t.Run("list goes to an item in another phase and esc comes back", func(t *testing.T) {
+		planContent := strings.Replace(planFiveDecisions(), "Reason one.", "Reason one refers to AC-2.", 1)
+		plan := pageFromContent(t, artifact.PhasePlan, planContent, "plan needs your review", pipeline.StateNeedsReview)
+		ingest := pageFromContent(t, artifact.PhaseIngest, ingestWithAC2(), "ingest done", pipeline.StateDone)
+		verify := pageFromContent(t, artifact.PhaseVerify, verifyWithAC2(), "verify GO, needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", plan, ingest, verify)
+		root := newTestPhaseRoot(t, ov, newStyles(false))
+		phase := root.topScreen().(*phaseScreen)
+		selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-1" })
+
+		_, cmd := root.Update(keyText('g'))
+		require.NotNil(t, cmd)
+		root.Update(cmd())
+		require.NotNil(t, root.dlg)
+		require.Len(t, root.dlg.rows, 2)
+		assert.Contains(t, ansi.Strip(strings.Join(root.dlg.view(120, 34), "\n")), "AC-2")
+		assert.Contains(t, root.dlg.rows[0].key, "ingest")
+		assert.Contains(t, root.dlg.rows[1].key, "verify")
+
+		root.Update(keyCode(tea.KeyDown))
+		_, cmd = root.Update(keyCode(tea.KeyEnter))
+		require.NotNil(t, cmd)
+		assert.Nil(t, root.dlg)
+		msg := cmd()
+		_, cmd = root.Update(msg)
+		executeCmd(cmd)
+		target, ok := root.topScreen().(*phaseScreen)
+		require.True(t, ok)
+		assert.Equal(t, artifact.PhaseVerify, target.phase)
+		require.NotNil(t, target.currentRowNode())
+		assert.Equal(t, "AC-2", target.currentRowNode().id)
+		assert.True(t, target.isOpen(target.currentRowNode()))
+
+		_, _ = root.Update(keyCode(tea.KeyEsc))
+		back, ok := root.topScreen().(*phaseScreen)
+		require.True(t, ok)
+		assert.Equal(t, artifact.PhasePlan, back.phase)
+		require.NotNil(t, back.currentRowNode())
+		assert.Equal(t, "DR-1", back.currentRowNode().id)
+		assert.Len(t, root.screens, 3)
+
+		root.Update(keyCode(tea.KeyEsc))
+		assert.Len(t, root.screens, 2)
+		assert.IsType(t, &overviewScreen{}, root.topScreen())
+	})
+
+	t.Run("digits forget the trail", func(t *testing.T) {
+		plan := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+		ingest := pageFromContent(t, artifact.PhaseIngest, ingestWithAC2(), "ingest done", pipeline.StateDone)
+		ov := overviewForPages("Markdown with goldmark", plan, ingest)
+		root := newTestPhaseRoot(t, ov, newStyles(false))
+		phase := root.topScreen().(*phaseScreen)
+		phase.pushTrail()
+		require.Len(t, phase.overview.trail, 1)
+		_, cmd := root.Update(keyText('1'))
+		require.NotNil(t, cmd)
+		assert.Empty(t, phase.overview.trail)
+	})
+
+	t.Run("a long ID list scrolls", func(t *testing.T) {
+		rows := make([]dialogRow, 40)
+		for i := range rows {
+			rows[i] = dialogRow{key: "ID-" + strconv.Itoa(i+1), desc: "row"}
+		}
+		dlg := &dialog{
+			title: "IDs", rows: rows, footer: "enter go   esc close",
+			onEnter: func(int) tea.Cmd { return nil },
+		}
+		first := dlg.view(80, 24)
+		assert.Contains(t, ansi.Strip(strings.Join(first, "\n")), "ID-1")
+		assert.NotContains(t, ansi.Strip(strings.Join(first, "\n")), "ID-40")
+		dlg.move(39, 24)
+		last := dlg.view(80, 24)
+		assert.Contains(t, ansi.Strip(strings.Join(last, "\n")), "ID-40")
+		assert.NotContains(t, ansi.Strip(strings.Join(last, "\n")), "ID-1")
 	})
 }

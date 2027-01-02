@@ -390,13 +390,23 @@ func (m *phaseScreen) currentHighlights(layout phaseLayout) map[int][]lipgloss.R
 	return highlights
 }
 
-// handleBack handles esc before the root closes the screen.
-func (m *phaseScreen) handleBack() bool {
+// handleBack handles esc before the root closes the screen: first the search,
+// then the link trail, then the stack.
+func (m *phaseScreen) handleBack() (bool, screen) {
 	if m.searchActive || m.searching {
 		m.endSearch()
-		return true
+		return true, nil
 	}
-	return false
+	if len(m.overview.trail) > 0 {
+		entry := m.overview.trail[len(m.overview.trail)-1]
+		m.overview.trail = m.overview.trail[:len(m.overview.trail)-1]
+		target := m.overview.phaseScreen(entry.phase)
+		target.width, target.height = m.overview.width, m.overview.height
+		target.cursorKey = entry.row
+		target.offset = entry.offset
+		return true, target
+	}
+	return false, nil
 }
 
 // redoSearch runs the active search again after new data and keeps the place.

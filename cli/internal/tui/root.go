@@ -100,6 +100,9 @@ func (m *rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.openTask(msg.id)
 	case openPhaseMsg:
 		return m, m.openPhase(msg)
+	case dialogMsg:
+		m.dlg = msg.dialog
+		return m, nil
 	case openSpecMsg:
 		return m, m.openSpec(msg)
 	case overviewMsg:
@@ -226,10 +229,7 @@ func (m *rootModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	m.notice = ""
 	if m.dlg != nil {
-		if text == keyEsc {
-			m.dlg = nil
-		}
-		return m, nil
+		return m, m.handleDialogKey(text)
 	}
 	top := m.topScreen()
 	if text == "?" && !top.typing() {
@@ -246,10 +246,42 @@ func (m *rootModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, top.update(msg)
 }
 
+// handleDialogKey handles one key while a dialog is open.
+func (m *rootModel) handleDialogKey(text string) tea.Cmd {
+	if text == keyEsc {
+		m.dlg = nil
+		return nil
+	}
+	if m.dlg.onEnter == nil {
+		return nil
+	}
+	switch text {
+	case "up", "k":
+		m.dlg.move(-1, m.height)
+	case keyDown, "j":
+		m.dlg.move(1, m.height)
+	case keyPgUp:
+		m.dlg.move(-max(m.height-4, 1), m.height)
+	case keyPgDown:
+		m.dlg.move(max(m.height-4, 1), m.height)
+	case keyEnter:
+		index := m.dlg.cursor
+		enter := m.dlg.onEnter
+		m.dlg = nil
+		return enter(index)
+	}
+	return nil
+}
+
 // handleBack gives the top screen a chance to handle esc first, or removes it.
 func (m *rootModel) handleBack(top screen) {
-	if back, ok := top.(interface{ handleBack() bool }); ok && back.handleBack() {
-		return
+	if back, ok := top.(interface{ handleBack() (bool, screen) }); ok {
+		if handled, next := back.handleBack(); handled {
+			if next != nil {
+				m.screens[len(m.screens)-1] = next
+			}
+			return
+		}
 	}
 	m.screens = m.screens[:len(m.screens)-1]
 }
@@ -259,15 +291,17 @@ func (m *rootModel) navKey(text string, top screen) (tea.Cmd, bool) {
 	if top.typing() || len(text) != 1 || text[0] < '0' || text[0] > '6' {
 		return nil, false
 	}
-	switch top.(type) {
+	switch s := top.(type) {
 	case *listScreen:
 		return noticeCmd("Open a task first."), true
 	case *overviewScreen:
+		s.trail = nil
 		if text == "0" {
 			return nil, true
 		}
 		return openPhaseCmd(phaseForDigit(text), ""), true
 	case *phaseScreen:
+		s.overview.trail = nil
 		if text == "0" {
 			m.screens = m.screens[:len(m.screens)-1]
 			return nil, true
@@ -463,7 +497,7 @@ func (m *rootModel) shortHelp(bindings []key.Binding) string {
 
 // composeDialog draws the dialog over the frame in the center from row 3.
 func (m *rootModel) composeDialog(lines []string) string {
-	dialogLines := m.dlg.view(m.width)
+	dialogLines := m.dlg.view(m.width, m.height)
 	dialogWidth := m.dlg.width(m.width)
 	padded := make([]string, len(lines))
 	for i, line := range lines {

@@ -32,6 +32,7 @@ type overviewScreen struct {
 	cursorID  string
 	cursorPos int
 	phases    map[artifact.Phase]*phaseScreen
+	trail     []phaseTrailEntry
 }
 
 // newOverviewScreen returns the overview screen of one task.

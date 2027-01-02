@@ -264,7 +264,7 @@ func (m *phaseScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return noticeCmd("Search first, with /.")
 	case "g":
-		return nil
+		return m.openLinks()
 	}
 	return nil
 }
