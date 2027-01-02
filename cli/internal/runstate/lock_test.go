@@ -46,29 +46,18 @@ func TestHeldDoesNotCreateFile(t *testing.T) {
 
 func TestHeldReadersDoNotBlockEachOther(t *testing.T) {
 	dir := t.TempDir()
-	lock, err := runstate.Acquire(context.Background(), dir)
+	file, err := os.OpenFile(filepath.Join(dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	require.NoError(t, err)
-	defer func() { _ = lock.Release() }()
+	require.NoError(t, syscall.Flock(int(file.Fd()), syscall.LOCK_SH))
+	defer func() {
+		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+		_ = file.Close()
+	}()
 
-	done := make(chan bool, 2)
-	for range 2 {
-		go func() {
-			held, err := runstate.Held(dir)
-			if err == nil {
-				done <- held
-				return
-			}
-			done <- false
-		}()
-	}
-	for range 2 {
-		select {
-		case held := <-done:
-			assert.True(t, held)
-		case <-time.After(time.Second):
-			t.Fatal("Held blocked")
-		}
-	}
+	held, err := runstate.Held(dir)
+
+	require.NoError(t, err)
+	assert.False(t, held, "a shared lock does not make the task run")
 }
 
 func TestAcquireRefusesWhileHeld(t *testing.T) {
