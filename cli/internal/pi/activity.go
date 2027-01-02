@@ -66,7 +66,7 @@ func (r *activityReader) readEvent(ev *streamEvent) {
 		r.readMessageEnd(ev.Message)
 	case "tool_execution_start":
 		r.readToolStart(ev)
-	case "tool_execution_end":
+	case eventToolEnd:
 		r.readToolEnd(ev)
 	case "auto_retry_start", "summarization_retry_scheduled":
 		r.report(activity.Activity{

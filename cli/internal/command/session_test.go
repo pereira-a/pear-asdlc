@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -208,8 +209,9 @@ func TestSessionWhyValues(t *testing.T) {
 	t.Run("verify again", func(t *testing.T) {
 		root, _, _, user := setupCommitTask(t, true)
 		specPath := writeSpec(t)
+		verifyContent := fmt.Sprintf("---\ntask_id: %s\nphase: verify\nversion: 2\nbased_on_plan_version: 1\nbased_on_implement_version: 1\nstatus: complete\nverdict: GO\nverified_commit: %s\n---\n", runTaskID, user[:7])
 		verify := settledEvents +
-			writeScript(filepath.Join(runTaskDir(root), "verify.md"), verifyGoWithCommit(runTaskID, 2, user[:7]))
+			writeScript(filepath.Join(runTaskDir(root), "verify.md"), verifyContent)
 		newFakePi(t, verify)
 
 		_, _, err := runPear(t, "2\n", "run", runTaskID, specPath)
@@ -352,12 +354,12 @@ sleep 10
 `
 }
 
-func startCrashSession(t *testing.T) (root, dir, specPath, hashFile, ready string) {
+func startCrashSession(t *testing.T) (root, dir, specPath, hashFile string) {
 	t.Helper()
 	root, dir, specPath = setupPlanRunTask(t)
 	stateDir := t.TempDir()
 	hashFile = filepath.Join(stateDir, "hash")
-	ready = filepath.Join(stateDir, "ready")
+	ready := filepath.Join(stateDir, "ready")
 	plan := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
 	newFakePi(t, crashScript(hashFile, ready), plan)
 	p := startPearProcess(t, root, "", "run", runTaskID, specPath)
@@ -368,7 +370,7 @@ func startCrashSession(t *testing.T) (root, dir, specPath, hashFile, ready strin
 		held, err := runstate.Held(dir)
 		return err == nil && !held
 	}, 3*time.Second, 10*time.Millisecond)
-	return root, dir, specPath, hashFile, ready
+	return root, dir, specPath, hashFile
 }
 
 func TestKilledPearCompletesSessionCommits(t *testing.T) {
@@ -394,7 +396,7 @@ func TestKilledPearCompletesSessionCommits(t *testing.T) {
 	}
 
 	t.Run("with pear run", func(t *testing.T) {
-		root, dir, specPath, hashFile, _ := startCrashSession(t)
+		root, dir, specPath, hashFile := startCrashSession(t)
 		_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
 		require.Error(t, err)
 		checkCrashedSession(t, dir, hashFile)
@@ -406,7 +408,7 @@ func TestKilledPearCompletesSessionCommits(t *testing.T) {
 	})
 
 	t.Run("with the list reader", func(t *testing.T) {
-		root, dir, _, hashFile, _ := startCrashSession(t)
+		root, dir, _, hashFile := startCrashSession(t)
 		_, err := app.NewTaskList(root).Read(context.Background())
 		require.NoError(t, err)
 		checkCrashedSession(t, dir, hashFile)

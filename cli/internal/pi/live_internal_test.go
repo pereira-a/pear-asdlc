@@ -36,7 +36,7 @@ func TestLiveWriterThrottlesWrites(t *testing.T) {
 	assert.Equal(t, 1, count(), "first update writes at once")
 	assert.Equal(t, "first\n", string(latest()))
 
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		lw.update("t1", []byte("later\n"))
 	}
 	assert.Equal(t, 1, count(), "updates inside the interval do not write")

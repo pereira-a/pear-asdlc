@@ -19,9 +19,7 @@ type noticeRecorder struct {
 }
 
 func (n *noticeRecorder) Notice(lines ...string) {
-	for _, line := range lines {
-		n.notices = append(n.notices, line)
-	}
+	n.notices = append(n.notices, lines...)
 	n.recorder.Notice(lines...)
 }
 

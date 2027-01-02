@@ -118,7 +118,7 @@ func (w *streamWriter) handleLine(raw, line []byte) {
 		}
 		return
 	}
-	if ev.Type == "tool_execution_end" && w.live != nil {
+	if ev.Type == eventToolEnd && w.live != nil {
 		w.live.toolEnd(ev.ToolCallID)
 	}
 	if needsPearTime(ev.Type) {
@@ -131,10 +131,13 @@ func (w *streamWriter) handleLine(raw, line []byte) {
 	}
 }
 
+// eventToolEnd is the pi event that ends a tool call.
+const eventToolEnd = "tool_execution_end"
+
 // needsPearTime reports whether pear puts its time line before the event.
 func needsPearTime(kind string) bool {
 	switch kind {
-	case "tool_execution_start", "tool_execution_end",
+	case "tool_execution_start", eventToolEnd,
 		"auto_retry_start", "auto_retry_end",
 		"compaction_start", "compaction_end":
 		return true
@@ -169,7 +172,7 @@ func (w *streamWriter) Close() {
 		w.writeLog(rest)
 	}
 	if w.live != nil {
-		w.live.close()
+		_ = w.live.close()
 	}
 }
 
