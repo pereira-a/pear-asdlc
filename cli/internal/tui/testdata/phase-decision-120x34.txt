@@ -16,9 +16,9 @@
  c Commits          none  │   ▸ DR-1  What does pear show for a table without rows? (Q-2)
  d Full diff        none  │   ▸ DR-2  Do you accept the differences of the task?
                           │›  ▾ DR-3  Do you accept the differences that the task does not list?
-                          │            Proposal
-                          │            Proposal three is long enough to show on its own line below the label.
-                          │            Reason  Reason three explains why.
+                          │           Proposal
+                          │           Proposal three is long enough to show on its own line below the label.
+                          │           Reason  Reason three explains why.
                           │
                           │   ▸ DR-4  What occurs if the title in pr.md is not exactly one code span?
                           │   ▸ DR-5  How does the baseline check run? (Q-1, RQ-2)

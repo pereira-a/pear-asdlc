@@ -8,21 +8,21 @@
                           │   You decide with pear run for now.
  1 ◆ ingest           v1  │
  2 ✓ research             │›▾ Title
- 3 ◆ plan             v1  │    feat(cli): run the PR phase headless with an approval gate
+ 3 ◆ plan             v1  │   feat(cli): run the PR phase headless with an approval gate
  4 ✓ implement            │
  5 ✓ verify           v3  │ ▾ Description  as the reviewer sees it
- 6 ◆ pr               v1  │    Summary
+ 6 ◆ pr               v1  │   Summary
                           │
- c Commits          none  │    The PR phase now runs headless and prepares the pull request in pr.md. pear shows the
- d Full diff        none  │    prepared pull request at a new gate and writes the approval itself.
+ c Commits          none  │   The PR phase now runs headless and prepares the pull request in pr.md. pear shows the
+ d Full diff        none  │   prepared pull request at a new gate and writes the approval itself.
                           │
-                          │    Changes
+                          │   Changes
                           │
-                          │    1. Run it.
-                          │    2. Stop it.
+                          │   1. Run it.
+                          │   2. Stop it.
                           │
-                          │    [x] done
-                          │    [ ] open
+                          │   [x] done
+                          │   [ ] open
                           │
                           │ ▸ Everything else in pr.md  1 section
                           │

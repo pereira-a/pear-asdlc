@@ -16,8 +16,8 @@
  ▾ Open decisions  5                                                           ┃
    ▸ DR-1  What does pear show for a table without rows? (Q-2)                 ┃
 ›  ▾ DR-2  Do you accept the differences of the task?
-            Proposal  Proposal two.
-            Reason  Reason two.
+           Proposal  Proposal two.
+           Reason  Reason two.
 
    ▸ DR-3  Do you accept the differences that the task does not list?
 ────────────────────────────────────────────────────────────────────────────────

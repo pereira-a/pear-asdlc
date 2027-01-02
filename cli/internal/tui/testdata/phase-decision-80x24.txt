@@ -17,8 +17,8 @@
    ▸ DR-1  What does pear show for a table without rows? (Q-2)
    ▸ DR-2  Do you accept the differences of the task?
 ›  ▾ DR-3  Do you accept the differences that the task does not list?
-            Proposal
-            Proposal three is long enough to show on its own line below the
-            label.
+           Proposal
+           Proposal three is long enough to show on its own line below the
+           label.
 ────────────────────────────────────────────────────────────────────────────────
  enter collapse   z expand all   / search   o editor   1-6 phase   esc back   ?…

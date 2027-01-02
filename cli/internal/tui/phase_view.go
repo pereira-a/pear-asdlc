@@ -282,22 +282,26 @@ func (b *layoutBuilder) addSectionHeader(node *phaseNode, row, indent int, op bo
 
 // addSectionBody adds the text, problem and items of an open section.
 func (b *layoutBuilder) addSectionBody(node *phaseNode, row, indent int) {
-	textIndent := indent + 3
-	width := max(b.limit-textIndent, 1)
+	contentIndent := indent + 2
+	width := max(b.limit-(indent+3), 1)
 	if node.problem != "" {
-		b.addLine(row, false, plain(spaces(textIndent)), styled("pear cannot read this section", b.styles.errorStyle))
+		b.addLine(row, false, plain(spaces(contentIndent)), styled("pear cannot read this section", b.styles.errorStyle))
 		for _, line := range wrapPlain(node.problem, width) {
-			b.addLine(row, false, plain(spaces(textIndent)+line))
+			b.addLine(row, false, plain(spaces(contentIndent)+line))
 		}
 		for _, line := range literalLines(node.raw, width) {
-			b.addLine(row, false, plain(spaces(textIndent)+line))
+			b.addLine(row, false, plain(spaces(contentIndent)+line))
 		}
 	} else {
-		b.addParts(node, row, textIndent, width)
+		b.addParts(node, row, contentIndent, width)
 	}
 	childWidth := idColumnWidth(node.children)
 	for _, child := range node.children {
-		b.addNode(child, indent+3, b.isOpen(child), childWidth)
+		childIndent := indent + 3
+		if child.section {
+			childIndent = indent + 2
+		}
+		b.addNode(child, childIndent, b.isOpen(child), childWidth)
 	}
 }
 
@@ -345,7 +349,7 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 		b.addLine(row, false, plain(spaces(titleCol-1)), plain(line))
 	}
 	width := max(b.limit-titleCol, 1)
-	b.addParts(node, row, titleCol, width)
+	b.addParts(node, row, titleCol-1, width)
 }
 
 // addClosedItem adds the one line of a closed item with its right remark.
@@ -415,7 +419,7 @@ func (b *layoutBuilder) addParts(node *phaseNode, row, indent, width int) {
 			continue
 		}
 		valueWidth := ansiWidth(ansi.Strip(values[0]))
-		if len(values) == 1 && valueWidth <= 40 && indent+ansiWidth(part.Label)+2+valueWidth <= b.limit {
+		if len(values) == 1 && valueWidth <= 40 && 1+indent+ansiWidth(part.Label)+2+valueWidth <= b.limit {
 			b.addLine(row, false, plain(spaces(indent)),
 				styled(cleanText(part.Label), b.styles.needFaint), plain("  "+values[0]))
 			continue
