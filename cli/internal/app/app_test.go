@@ -86,7 +86,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 
 		require.NoError(t, err)
 		require.NotNil(t, gate)
-		assert.Equal(t, []string{"started plan", "activity", "ended", "finished plan"}, rec.events)
+		assert.Equal(t, []string{"notice", "started plan", "activity", "ended", "finished plan"}, rec.events)
 	})
 
 	t.Run("plan fails", func(t *testing.T) {
@@ -99,7 +99,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Nil(t, gate)
-		assert.Equal(t, []string{"started plan", "activity", "ended", "failed plan"}, rec.events)
+		assert.Equal(t, []string{"notice", "started plan", "activity", "ended", "failed plan"}, rec.events)
 		var phaseErr *run.PhaseError
 		require.ErrorAs(t, err, &phaseErr)
 		assert.Equal(t, artifact.PhasePlan, phaseErr.Phase)
@@ -127,7 +127,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 2, fake.sessionCount())
 		assert.Equal(t, []string{
-			"started plan", "ended", "notice",
+			"notice", "started plan", "ended", "notice",
 			"started plan", "activity", "ended", "finished plan",
 		}, rec.events)
 	})
@@ -149,7 +149,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		require.Error(t, err)
 		require.Equal(t, 1, fake.sessionCount())
 		assert.Equal(t, []string{
-			"started plan", "activity", "ended", "failed plan", "notice",
+			"notice", "started plan", "activity", "ended", "failed plan", "notice",
 		}, rec.events)
 	})
 
@@ -167,7 +167,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		require.Error(t, err)
 		assert.Nil(t, gate)
 		assert.Equal(t, []string{
-			"retry", "started implement", "activity", "ended", "failed implement",
+			"retry", "notice", "started implement", "activity", "ended", "failed implement",
 		}, rec.events)
 	})
 
@@ -190,7 +190,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 		assert.Equal(t, pipeline.GateOpenFailed, gate.Action.Gate)
 		require.Equal(t, 1, fake.sessionCount())
 		assert.Equal(t, []string{
-			"started pr", "activity", "ended", "failed pr",
+			"notice", "started pr", "activity", "ended", "failed pr",
 		}, rec.events)
 	})
 }

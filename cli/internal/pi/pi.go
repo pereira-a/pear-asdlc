@@ -33,6 +33,8 @@ type Session struct {
 	Started      func(pid int)           // called with the process number after pi starts
 	LiveInterval time.Duration           // minimum time between live output writes; zero means one second
 	SaveError    func(error)             // called once after the stream when another file could not be written
+	TrustFolder  string                  // checkout folder for pi trust; empty disables the trust option
+	Notice       func(string)            // called when the trust file cannot be read
 }
 
 // LogError is returned when pear cannot open the event log of a session.
@@ -132,7 +134,11 @@ func Run(ctx context.Context, s Session) (string, error) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	cmd := exec.CommandContext(ctx, "pi", runArgs(s)...)
+	args := runArgs(s)
+	if option := trustArg(s); option != "" {
+		args = insertBeforePrompt(args, option)
+	}
+	cmd := exec.CommandContext(ctx, "pi", args...)
 	cmd.Dir = s.Dir
 	cmd.Env = reflogEnv()
 	cmd.Stdout = events
@@ -194,6 +200,34 @@ func runArgs(s Session) []string {
 		args = append(args, "--session", s.SessionID)
 	}
 	return append(args, s.Prompt)
+}
+
+// trustArg returns --approve or --no-approve when pi runs in a worktree and
+// the checkout has a trust decision. A trust file that cannot be read adds no
+// option and gives one notice.
+func trustArg(s Session) string {
+	if s.TrustFolder == "" || filepath.Clean(s.Dir) == filepath.Clean(s.TrustFolder) {
+		return ""
+	}
+	option, err := ReadTrust(s.TrustFolder)
+	if err != nil {
+		if s.Notice != nil {
+			s.Notice("pear could not read the pi trust file: " + err.Error())
+		}
+		return ""
+	}
+	return option
+}
+
+// insertBeforePrompt puts flags before the last argument, the prompt.
+func insertBeforePrompt(args []string, flags ...string) []string {
+	if len(args) == 0 {
+		return flags
+	}
+	out := make([]string, 0, len(args)+len(flags))
+	out = append(out, args[:len(args)-1]...)
+	out = append(out, flags...)
+	return append(out, args[len(args)-1])
 }
 
 // sessionMissing reports whether the stderr text says that pi cannot find the session.

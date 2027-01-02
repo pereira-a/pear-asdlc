@@ -114,6 +114,7 @@ func TestFeedbackToPlanContinuesOnSameBranch(t *testing.T) {
 	root := setupRunRepo(t)
 	base := commitRunFile(t, root, "base.txt", "one")
 	runGit(t, root, "checkout", "-b", "feat/task-one")
+	runGit(t, root, "checkout", "main")
 	specPath := writeSpec(t)
 	dir := runTaskDir(root)
 	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
@@ -147,7 +148,8 @@ func TestFeedbackToPlanContinuesOnSameBranch(t *testing.T) {
 		"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n",
 		fake.args(2)[4])
 	assert.Equal(t, []string{"--mode", "json", "--model", "anthropic/claude-opus-5-6"}, fake.args(3)[:4])
-	assert.Equal(t, "feat/task-one", runGit(t, root, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.Equal(t, "main", runGit(t, root, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.Equal(t, base, runGit(t, root, "rev-parse", "refs/heads/feat/task-one"))
 	data, readErr := os.ReadFile(filepath.Join(dir, "implement.md"))
 	require.NoError(t, readErr)
 	assert.Contains(t, string(data), "branch: feat/task-one")

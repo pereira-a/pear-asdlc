@@ -14,6 +14,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 // sessionWhy says why an agent session started.
@@ -34,6 +35,7 @@ const (
 // activeSession is a session file that was started and not completed yet.
 type activeSession struct {
 	path          string
+	folder        string
 	record        runstate.Session
 	saveError     error
 	logOpenFailed bool
@@ -126,7 +128,11 @@ func (r *Runner) finishSession(active *activeSession, phase artifact.Phase, ctx 
 	}
 	gitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if commits, err := sessionCommits(gitCtx, r.Root, r.Dir, record.StartedAt, ended); err == nil {
+	folder := active.folder
+	if folder == "" {
+		folder = worktree.Folder(r.Root, r.Dir)
+	}
+	if commits, err := sessionCommits(gitCtx, folder, r.Dir, record.StartedAt, ended); err == nil {
 		record.Commits = commits
 	}
 	active.recordSaveError(runstate.WriteSession(active.path, record))

@@ -18,6 +18,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
+	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
 // TaskGroup names the group of a task in the list.
@@ -169,7 +170,7 @@ func (l *TaskList) completeInterrupted(ctx context.Context, dir string) {
 		return
 	}
 	defer func() { _ = lock.Release() }()
-	_ = run.CompleteInterrupted(ctx, l.root, dir)
+	_ = run.CompleteInterrupted(ctx, worktree.Folder(l.root, dir), dir)
 }
 
 // loadForRun reads the artifacts of one task and handles an unreadable file

@@ -108,6 +108,34 @@ func dataHome() (string, error) {
 	return filepath.Join(home, ".local", "share"), nil
 }
 
+// DisplayPath returns path with the home folder shortened to ~.
+func DisplayPath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	home = filepath.Clean(home)
+	if path == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+		return "~" + string(filepath.Separator) + rest
+	}
+	return path
+}
+
+// Folder returns the worktree folder of a task when it exists, otherwise
+// root. It is used to read the reflog of the folder where the agent worked.
+func Folder(root, dir string) string {
+	if info, ok, err := Read(dir); err == nil && ok && info.Path != "" && isDir(info.Path) {
+		return info.Path
+	}
+	if target, err := Dir(root, filepath.Base(dir)); err == nil && isDir(target) {
+		return target
+	}
+	return root
+}
+
 // Options holds what Ensure needs to make a worktree.
 type Options struct {
 	Root     string
@@ -154,6 +182,7 @@ func Ensure(ctx context.Context, opts Options) (string, error) {
 	if err := checkStart(ctx, opts, startCommit); err != nil {
 		return "", err
 	}
+	opts.notice(fmt.Sprintf("pear makes a worktree for %s in %s", opts.TaskID, DisplayPath(target)))
 	info = Info{Path: target, StartBranch: startBranch, StartCommit: startCommit}
 	if err := Write(opts.Dir, info); err != nil {
 		return "", fmt.Errorf("make the worktree: %w", err)

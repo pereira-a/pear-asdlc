@@ -62,6 +62,38 @@ func TestPromptForPR(t *testing.T) {
 	}
 }
 
+func TestPromptFirstImplement(t *testing.T) {
+	cases := []struct {
+		name        string
+		startBranch string
+		want        string
+	}{
+		{
+			name:        "with start branch",
+			startBranch: "main-cli",
+			want: "/skill:pear-implement Task ID: task-one\n" +
+				"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n" +
+				"The task started from the branch main-cli. Write it as base_branch in implement.md.\n" +
+				"Create the branch of the task from the commit that is checked out.\n",
+		},
+		{
+			name: "without start branch",
+			want: "/skill:pear-implement Task ID: task-one\n" +
+				"No user is in this session. Do not wait for an answer. Write each question in the artifact.\n" +
+				"Create the branch of the task from the commit that is checked out.\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := promptInput{
+				TaskID: "task-one", Phase: artifact.PhaseImplement, Headless: true,
+				FirstImplement: true, StartBranch: tc.startBranch,
+			}
+			assert.Equal(t, tc.want, prompt(in))
+		})
+	}
+}
+
 func TestPromptLimitsVerifyFeedback(t *testing.T) {
 	const line = "This feedback is about the findings in verify.md. Record each decision of the user in verify.md. Do not check new code. Keep based_on_plan_version, based_on_implement_version and verified_commit."
 

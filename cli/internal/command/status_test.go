@@ -225,11 +225,13 @@ func TestStatusShowsPRState(t *testing.T) {
 
 func TestStatusReportsCommitsAfterVerification(t *testing.T) {
 	root, commit := setupTaskRepo(t)
+	runGit(t, root, "checkout", "feat/finished-task")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "change.txt"), []byte("two\n"), 0o644))
 	runGit(t, root, "add", "change.txt")
 	runGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.com",
 		"-c", "commit.gpgsign=false", "commit", "-m", "second")
 	newCommit := runGit(t, root, "rev-parse", "HEAD")
+	runGit(t, root, "checkout", "main")
 
 	stdout, stderr, err := run(t, "status", "finished-task")
 
@@ -455,6 +457,8 @@ func setupTaskRepo(t *testing.T) (root, commit string) {
 	runGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.com",
 		"-c", "commit.gpgsign=false", "commit", "-m", "initial")
 	commit = runGit(t, root, "rev-parse", "HEAD")
+	runGit(t, root, "branch", "main")
+	runGit(t, root, "checkout", "main")
 
 	workDir := filepath.Join(root, ".agents", "work")
 	require.NoError(t, os.MkdirAll(workDir, 0o755))

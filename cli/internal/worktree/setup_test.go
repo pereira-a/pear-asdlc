@@ -137,7 +137,8 @@ func TestSetupNoticesPythonEnvironmentOnlyWithoutSetup(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Empty(t, notices)
+	require.Len(t, notices, 1)
+	assert.True(t, strings.HasPrefix(notices[0], "pear makes a worktree for M9 in "))
 }
 
 func TestSetupStopsWithContext(t *testing.T) {

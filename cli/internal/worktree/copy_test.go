@@ -266,9 +266,9 @@ func TestEnsureNoticesPythonEnvironment(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{
-		"pear did not copy the Python environment .venv. Add worktree.setup to pear.yaml to make one.",
-	}, notices)
+	require.Len(t, notices, 2)
+	assert.True(t, strings.HasPrefix(notices[0], "pear makes a worktree for M9 in "))
+	assert.Equal(t, "pear did not copy the Python environment .venv. Add worktree.setup to pear.yaml to make one.", notices[1])
 	_, err = os.Stat(filepath.Join(folder, ".venv"))
 	require.Error(t, err)
 	_, err = os.Stat(filepath.Join(root, ".venv", "pyvenv.cfg"))
