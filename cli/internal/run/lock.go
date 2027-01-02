@@ -86,7 +86,7 @@ func (r *Runner) heldError() error {
 		ok = false
 	}
 	e := &HeldError{TaskID: r.TaskID}
-	if ok && state.Phase != "" {
+	if ok && state.EndedAt.IsZero() && state.Phase != "" {
 		e.Phase = state.Phase
 		e.Since = state.StartedAt
 	}

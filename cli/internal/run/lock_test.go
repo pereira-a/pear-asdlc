@@ -86,3 +86,17 @@ func TestWorkStopWithoutSessionRemovesNewRecord(t *testing.T) {
 	_, err = os.Stat(runstate.StatePath(dir))
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
+
+func TestHeldErrorIgnoresARecordWithAnEnd(t *testing.T) {
+	dir := t.TempDir()
+	ended := time.Now().UTC().Add(-time.Minute)
+	require.NoError(t, runstate.Write(dir, runstate.State{
+		Phase: "plan", StartedAt: ended.Add(-time.Minute), EndedAt: ended,
+		Result: runstate.ResultEnded,
+	}))
+	r := &Runner{Dir: dir, TaskID: "M9"}
+
+	err := r.heldError()
+
+	assert.Equal(t, "M9 already runs.", err.Error())
+}
