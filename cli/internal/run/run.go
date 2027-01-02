@@ -321,16 +321,43 @@ func (r *Runner) promptInput(ctx context.Context, task artifact.Task, action pip
 // startBranchForPrompt returns the branch that the task started from for the
 // first implement prompt. It does not change anything.
 func (r *Runner) startBranchForPrompt(ctx context.Context) string {
-	if info, ok, err := worktree.Read(r.Dir); err == nil && ok {
-		if !info.ReadyAt.IsZero() || taskHasSessions(r.Dir) {
-			return info.StartBranch
-		}
+	if branch, ok := r.recordedStartBranch(); ok {
+		return branch
+	}
+	if r.worktreeFolderWithoutRecord() {
+		return ""
 	}
 	branch, err := git.CurrentBranch(ctx, r.Root)
 	if err != nil {
 		return ""
 	}
 	return branch
+}
+
+// recordedStartBranch returns the recorded start branch when pear knows it.
+func (r *Runner) recordedStartBranch() (string, bool) {
+	info, ok, err := worktree.Read(r.Dir)
+	if err != nil || !ok {
+		return "", false
+	}
+	if !info.ReadyAt.IsZero() || taskHasSessions(r.Dir) {
+		return info.StartBranch, true
+	}
+	return "", false
+}
+
+// worktreeFolderWithoutRecord reports an existing worktree folder without a
+// worktree.json file, whose start branch pear does not know.
+func (r *Runner) worktreeFolderWithoutRecord() bool {
+	if _, ok, err := worktree.Read(r.Dir); err != nil || ok {
+		return false
+	}
+	target, err := worktree.Dir(r.Root, r.TaskID)
+	if err != nil {
+		return false
+	}
+	stat, err := os.Lstat(target)
+	return err == nil && stat.IsDir()
 }
 
 // taskHasSessions reports whether the task has at least one session file.

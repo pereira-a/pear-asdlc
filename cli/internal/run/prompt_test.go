@@ -145,6 +145,16 @@ func TestStartBranchForPromptAfterCheckoutChanges(t *testing.T) {
 
 		assert.Equal(t, "other", r.startBranchForPrompt(context.Background()))
 	})
+
+	t.Run("folder without record names no start", func(t *testing.T) {
+		root, taskDir := setup(t)
+		target, err := worktree.Dir(root, "task-one")
+		require.NoError(t, err)
+		require.NoError(t, os.MkdirAll(target, 0o755))
+		r := &Runner{Root: root, Dir: taskDir, TaskID: "task-one"}
+
+		assert.Empty(t, r.startBranchForPrompt(context.Background()))
+	})
 }
 
 func TestPromptLimitsVerifyFeedback(t *testing.T) {
