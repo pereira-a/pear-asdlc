@@ -150,6 +150,10 @@ func TestRunHoldsLockAndRecordsSession(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, held)
 
+	statusOut, _, statusErr := runPear(t, "", "status", runTaskID)
+	require.NoError(t, statusErr)
+	assert.Contains(t, statusOut, "Task: task-one\nRuns:   plan, since "+state.StartedAt.Local().Format("15:04")+"\n")
+
 	second := startPearProcess(t, root, "", "run", runTaskID, specPath)
 	start := time.Now()
 	err = second.wait(t, 5*time.Second)

@@ -33,14 +33,26 @@ func printStatus(cmd *cobra.Command, a *app.App) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprint(cmd.OutOrStdout(), formatStatus(task.ID, status, notCompared))
+	runText, running, err := a.RunLine()
+	if err != nil {
+		return err
+	}
+	if !running {
+		runText = ""
+	}
+	_, err = fmt.Fprint(cmd.OutOrStdout(), formatStatus(task.ID, status, notCompared, runText))
 	return err
 }
 
-// formatStatus gives the text that pear status prints.
-func formatStatus(taskID string, status pipeline.Status, notCompared string) string {
+// formatStatus gives the text that pear status prints. runText is empty when
+// no agent works on the task.
+func formatStatus(taskID string, status pipeline.Status, notCompared, runText string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Task: %s\n\n", taskID)
+	fmt.Fprintf(&b, "Task: %s\n", taskID)
+	if runText != "" {
+		fmt.Fprintf(&b, "Runs:   %s\n", runText)
+	}
+	b.WriteString("\n")
 	fmt.Fprintf(&b, "%-11s%-9s%s\n", "PHASE", "VERSION", "STATE")
 	for _, phase := range status.Phases {
 		version := "-"
