@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -74,20 +73,15 @@ func automaticWhy(phase artifact.Phase, hasArtifact, retry bool, sessions []runs
 	return whyInputChange
 }
 
-// lastPhaseSession returns the newest session of phase.
+// lastPhaseSession returns the newest session of phase. The list is sorted by
+// start, so the last matching session is the newest.
 func lastPhaseSession(phase artifact.Phase, sessions []runstate.Session) (runstate.Session, bool) {
-	var last runstate.Session
-	found := false
-	for _, session := range sessions {
-		if session.Phase != string(phase) {
-			continue
-		}
-		if !found || session.StartedAt.After(last.StartedAt) {
-			last = session
-			found = true
+	for _, session := range slices.Backward(sessions) {
+		if session.Phase == string(phase) {
+			return session, true
 		}
 	}
-	return last, found
+	return runstate.Session{}, false
 }
 
 // startSession writes the start of the session file before pi starts.
@@ -214,20 +208,14 @@ func sessionCommits(ctx context.Context, folder, dir string, started, ended time
 // stays interrupted. The caller must hold the task lock. folder is the git
 // folder where the agent worked.
 func CompleteInterrupted(ctx context.Context, folder, dir string) error {
-	logDir := filepath.Join(dir, "logs")
-	entries, err := os.ReadDir(logDir)
+	paths, err := runstate.SessionFiles(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read log folder %s: %w", logDir, err)
+		return err
 	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".live.json") {
-			continue
-		}
-		path := filepath.Join(logDir, name)
+	for _, path := range paths {
 		session, ok, err := runstate.ReadSession(path)
 		if err != nil || !ok {
 			continue

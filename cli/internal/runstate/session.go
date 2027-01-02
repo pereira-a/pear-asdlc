@@ -90,6 +90,25 @@ func WriteSession(path string, session Session) error {
 	return nil
 }
 
+// SessionFiles returns the paths of the session files in the logs folder of
+// dir, sorted by name. It ignores live output files.
+func SessionFiles(dir string) ([]string, error) {
+	logDir := filepath.Join(dir, "logs")
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		return nil, fmt.Errorf("read log folder %s: %w", logDir, err)
+	}
+	var paths []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".live.json") {
+			continue
+		}
+		paths = append(paths, filepath.Join(logDir, name))
+	}
+	return paths, nil
+}
+
 // Sessions returns all sessions of the task in dir, sorted by start. It reads
 // only the session files, not their live tool output, and skips a file that is
 // not valid JSON. It creates the logs folder when it is missing.
@@ -98,26 +117,22 @@ func Sessions(dir string) ([]Session, error) {
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create log folder %s: %w", logDir, err)
 	}
-	entries, err := os.ReadDir(logDir)
+	paths, err := SessionFiles(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read log folder %s: %w", logDir, err)
+		return nil, err
 	}
 	type namedSession struct {
 		name    string
 		session Session
 	}
 	var found []namedSession
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".live.json") {
-			continue
-		}
-		session, ok, err := ReadSession(filepath.Join(logDir, name))
+	for _, path := range paths {
+		session, ok, err := ReadSession(path)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			found = append(found, namedSession{name: name, session: session})
+			found = append(found, namedSession{name: filepath.Base(path), session: session})
 		}
 	}
 	slices.SortStableFunc(found, func(a, b namedSession) int {

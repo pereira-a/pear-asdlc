@@ -124,3 +124,26 @@ func TestSessionsList(t *testing.T) {
 func TestSessionPath(t *testing.T) {
 	assert.Equal(t, "logs/plan-1.json", runstate.SessionPath("logs/plan-1.jsonl"))
 }
+
+func TestSessionFiles(t *testing.T) {
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	require.NoError(t, os.MkdirAll(logs, 0o755))
+	for _, name := range []string{"plan-2.json", "plan-1.json", "plan-1.live.json", "notes.txt", "broken.json"} {
+		require.NoError(t, os.WriteFile(filepath.Join(logs, name), []byte("{}"), 0o644))
+	}
+
+	got, err := runstate.SessionFiles(dir)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		filepath.Join(logs, "broken.json"),
+		filepath.Join(logs, "plan-1.json"),
+		filepath.Join(logs, "plan-2.json"),
+	}, got)
+
+	t.Run("missing logs folder", func(t *testing.T) {
+		_, err := runstate.SessionFiles(t.TempDir())
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+}
