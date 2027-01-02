@@ -12,7 +12,7 @@
  4 ✓ implement            │
  5 ✓ verify           v3  │ ▸ Gate, run again  1 of 1 pass
  6 ✓ pr                   │
-                          │ ▸ Everything else in verify.md  1 section
+                          │ ▸ Everything else in verify.md
  c Commits          none  │
  d Full diff        none  │
                           │

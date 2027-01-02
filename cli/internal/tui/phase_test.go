@@ -432,14 +432,14 @@ func TestPhaseAllTextEscapes(t *testing.T) {
 }
 
 func TestPhaseEscapeInChildColumnName(t *testing.T) {
-	content := "---\ntask_id: M11\nphase: plan\nversion: 1\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: pending\ndecisions_for_review: 0\nphases: 0\nsteps: 0\n---\n\n## Custom\n\n### Group\n\n| Na\x1b[31mme | Value |\n|----|----|\n| speedrow | x |\n"
+	content := "---\ntask_id: M11\nphase: plan\nversion: 1\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: pending\ndecisions_for_review: 0\nphases: 0\nsteps: 0\n---\n\n## Custom\n\n### Group\n\n| Value | Na\x1b[31mme |\n|----|----|\n| speedrow | x |\n"
 	page := pageFromContent(t, artifact.PhasePlan, content, "plan done", pipeline.StateDone)
 	ov := overviewForPages("Markdown with goldmark", page)
 	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
 	s.handleKey(keyText('z'))
 	out := s.view(120, s.bodyHeight())
 	assert.NotContains(t, out, "\x1b[31m")
-	assert.Contains(t, ansi.Strip(out), "name")
+	assert.Contains(t, ansi.Strip(out), "Name")
 }
 
 func TestPhaseBrokenAndMissingArtifact(t *testing.T) {
@@ -2329,7 +2329,6 @@ func TestPhaseEveryLineFitsAndKeepsText(t *testing.T) {
 	title := long300('t')
 	id := long300('i')
 	sectionTitle := long300('S')
-	countName := long300('c')
 	label := long300('l')
 	value := long300('v')
 	side := long300('x')
@@ -2364,14 +2363,14 @@ func TestPhaseEveryLineFitsAndKeepsText(t *testing.T) {
 						ID: "P-1", Title: "Group",
 						Key: artifact.Field{Name: "Phase", Value: "P-1"},
 						Items: []outline.Item{{
-							Key: artifact.Field{Name: countName, Value: "child"}, Title: "child",
+							Key: artifact.Field{Name: "Step", Value: "child"}, Title: "child",
 						}},
 					},
 				},
 			}},
 		},
 	}
-	texts := []string{title, id, sectionTitle, countName, label, value, side,
+	texts := []string{title, id, sectionTitle, label, value, side,
 		fact, failure, warning, state, model, change, reason, choice, raw}
 	ov := overviewForPages("Markdown with goldmark", page)
 	for _, width := range []int{80, 120} {
@@ -2425,7 +2424,7 @@ func TestPhaseClosedSectionTitleCutKeepsRemarks(t *testing.T) {
 	}
 	require.NotEmpty(t, header)
 	assert.Contains(t, header, "…")
-	assert.Contains(t, header, "1 step")
+	assert.Regexp(t, `…  1$`, header)
 }
 
 func TestPhaseKeysOnlyForExpandableRows(t *testing.T) {

@@ -12,7 +12,7 @@
  4 ✓ implement            │   ▸ Q-1   What counts as a real terminal?
  5 ✓ verify               │   ▸ Q-2   Must the command also approve a pull request?
  6 ✓ pr                   │
-                          │ ▸ Everything else in ingest.md  1 section
+                          │ ▸ Everything else in ingest.md
  c Commits          none  │
  d Full diff        none  │
                           │

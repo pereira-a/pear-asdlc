@@ -21,7 +21,7 @@
                           │
                           │ ▸ Plan phases  2 steps
                           │
-                          │ ▸ Everything else in plan.md  1 section
+                          │ ▸ Everything else in plan.md
                           │
                           │
                           │

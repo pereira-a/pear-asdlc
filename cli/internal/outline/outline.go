@@ -37,8 +37,14 @@ type Section struct {
 	Empty      bool
 	Text       string
 	Items      []Item
-	Problem    error
-	Raw        string
+	// Column names the column that holds an item of a known section. It is
+	// empty for a section that the templates do not have.
+	Column string
+	// Prose marks a known section that is text. Its tables are part of the
+	// text, so their rows are not items of the section.
+	Prose   bool
+	Problem error
+	Raw     string
 }
 
 // Item is one row of a table or one level 3 heading with its content.
@@ -175,6 +181,8 @@ func (c *candidate) rowSection(row knownSection, items []Item) Section {
 		NeedsMe:    row.needsMe,
 		StartsOpen: row.startsOpen || row.needsMe,
 		Items:      items,
+		Column:     row.titleColumn,
+		Prose:      row.titleColumn == "",
 	}
 	if !c.firstEmitted {
 		section.Text = c.section.Text

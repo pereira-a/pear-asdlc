@@ -15,7 +15,7 @@
  ▾ Deviations  1
    ▸ DV-1  The parser function is missing.
 
- ▸ Everything else in implement.md  1 section
+ ▸ Everything else in implement.md
 
 
 

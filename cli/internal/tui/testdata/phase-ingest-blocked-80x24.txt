@@ -13,7 +13,7 @@
    ▸ Q-1   What counts as a real terminal?
    ▸ Q-2   Must the command also approve a pull request?
 
- ▸ Everything else in ingest.md  1 section
+ ▸ Everything else in ingest.md
 
 
 

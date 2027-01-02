@@ -24,7 +24,7 @@
                           │   [x] done
                           │   [ ] open
                           │
-                          │ ▸ Everything else in pr.md  1 section
+                          │ ▸ Everything else in pr.md
                           │
                           │
                           │

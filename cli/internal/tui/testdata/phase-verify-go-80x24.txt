@@ -13,7 +13,7 @@
 
  ▸ Gate, run again  1 of 1 pass
 
- ▸ Everything else in verify.md  1 section
+ ▸ Everything else in verify.md
 
 
 

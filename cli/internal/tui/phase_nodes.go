@@ -13,8 +13,9 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
-// itemNoun is the default name of one child item.
-const itemNoun = "item"
+// planPhasesTitle is the outline title of the section whose items are the
+// phases of a plan, each with its steps.
+const planPhasesTitle = "Plan phases"
 
 // cannotReadRemark is the side remark of a section with a problem.
 const cannotReadRemark = "cannot read"
@@ -43,7 +44,6 @@ type phaseNode struct {
 	firstCell  string
 	section    bool
 	noChange   bool
-	column     string
 	parent     *phaseNode
 }
 
@@ -205,6 +205,9 @@ func sectionNode(section *outline.Section, needsState bool, seen map[string]int)
 			if section.Title == "Checks that did not pass" && child.id == "" {
 				failedCheckNode(child, item)
 			}
+			if section.Title == planPhasesTitle {
+				child.count = stepCount(len(planSteps(item)))
+			}
 			child.parent = node
 			node.children = append(node.children, child)
 		}
@@ -238,7 +241,6 @@ func itemNode(item *outline.Item, heading, parentKey string, seen map[string]int
 		title:     item.Title,
 		side:      itemSide(item),
 		refs:      item.Refs,
-		column:    item.Key.Name,
 		firstCell: strings.TrimSpace(markdown.Plain(item.Key.Value)),
 	}
 	if len(item.Fields) > 0 || strings.TrimSpace(item.Text) != "" {
@@ -254,9 +256,6 @@ func itemNode(item *outline.Item, heading, parentKey string, seen map[string]int
 			childNode.parent = node
 			node.children = append(node.children, childNode)
 		}
-	}
-	if len(node.children) > 0 {
-		node.count = childrenCount(node.children)
 	}
 	return node
 }
@@ -348,9 +347,20 @@ func itemParts(item *outline.Item) []phasePart {
 	return parts
 }
 
-// sectionCount returns the count text of a section.
+// sectionCount returns the count text of a section. It counts only the real
+// items of the section; a section without such items has no count.
 func sectionCount(section *outline.Section) string {
-	items := visibleItems(section.Items)
+	if section.Title == planPhasesTitle {
+		steps := 0
+		for _, item := range visibleItems(section.Items) {
+			steps += len(planSteps(item))
+		}
+		return stepCount(steps)
+	}
+	items := realItems(section)
+	if len(items) == 0 {
+		return ""
+	}
 	switch section.Title {
 	case "Step log":
 		return stepLogCount(items)
@@ -359,30 +369,51 @@ func sectionCount(section *outline.Section) string {
 	case "Other criteria":
 		return otherCriteriaCount(items)
 	}
-	if len(items) == 0 {
-		return ""
-	}
-	for _, item := range items {
-		if len(visibleItems(item.Items)) > 0 {
-			return childItemsCount(items)
-		}
-	}
 	return strconv.Itoa(len(items))
 }
 
-// childItemsCount counts the children of the items with the name of the first
-// column of a child.
-func childItemsCount(items []*outline.Item) string {
-	total := 0
-	name := itemNoun
-	for _, item := range items {
-		children := visibleItems(item.Items)
-		total += len(children)
-		if name == itemNoun && len(children) > 0 && children[0].Key.Name != "" {
-			name = children[0].Key.Name
-		}
+// realItems returns the items that a section counts. In a known section these
+// are the rows with its column and the headings with an ID, not other blocks
+// below it. In a section that the templates do not have, all items must be rows
+// of one kind of table or headings with an ID, else there are none.
+func realItems(section *outline.Section) []*outline.Item {
+	if section.Prose {
+		return nil
 	}
-	return countColumn(total, name)
+	items := visibleItems(section.Items)
+	isHeading := func(item *outline.Item) bool { return item.Key.Name == "" && item.ID != "" }
+	if section.Column != "" {
+		return slices.DeleteFunc(items, func(item *outline.Item) bool {
+			return !isHeading(item) && !hasColumn(item, section.Column)
+		})
+	}
+	if len(items) == 0 || slices.ContainsFunc(items, func(item *outline.Item) bool {
+		return !isHeading(item) && (item.Key.Name == "" || item.Key.Name != items[0].Key.Name)
+	}) {
+		return nil
+	}
+	return items
+}
+
+// hasColumn reports whether a table item has the named column.
+func hasColumn(item *outline.Item, column string) bool {
+	return item.Key.Name == column ||
+		slices.ContainsFunc(item.Fields, func(f artifact.Field) bool { return f.Name == column })
+}
+
+// planSteps returns the step rows of a plan phase.
+func planSteps(phase *outline.Item) []*outline.Item {
+	return slices.DeleteFunc(visibleItems(phase.Items), func(item *outline.Item) bool {
+		return item.Key.Name != "Step"
+	})
+}
+
+// stepCount returns the count of steps, or nothing when there are none.
+func stepCount(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return countNoun(n, "step")
 }
 
 // visibleItems returns the items that are not None.
@@ -394,43 +425,6 @@ func visibleItems(items []outline.Item) []*outline.Item {
 		}
 	}
 	return out
-}
-
-// childrenCount returns the count text of the children of an item.
-func childrenCount(children []*phaseNode) string {
-	if len(children) == 0 {
-		return ""
-	}
-	name := children[0].column
-	if strings.TrimSpace(name) == "" {
-		name = itemNoun
-	}
-	return countColumn(len(children), name)
-}
-
-// countColumn returns a count with the singular or plural column name.
-func countColumn(n int, name string) string {
-	name = strings.ToLower(strings.TrimSpace(cleanText(name)))
-	if name == "" {
-		name = itemNoun
-	}
-	if n == 1 {
-		return "1 " + name
-	}
-	plural := pluralName(name)
-	return fmt.Sprintf("%d %s", n, plural)
-}
-
-// pluralName returns the plural of a lower column name.
-func pluralName(name string) string {
-	name = strings.ToLower(strings.TrimSpace(name))
-	if name == "" {
-		return "items"
-	}
-	if strings.HasSuffix(name, "s") {
-		return name
-	}
-	return name + "s"
 }
 
 // stepLogCount returns the done-of-total count of Step log.
@@ -537,9 +531,6 @@ func everythingElseNode(out outline.Outline, headings []string, seen map[string]
 		title:    "Everything else in " + out.Phase.File(),
 		children: children,
 		section:  true,
-	}
-	if n := len(out.Else.Sections); n > 0 {
-		node.count = countColumn(n, "section")
 	}
 	for _, child := range children {
 		child.parent = node

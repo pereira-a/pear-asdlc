@@ -14,7 +14,7 @@
  6 ✓ pr                   │ ▾ Deviations  1
                           │   ▸ DV-1  The parser function is missing.
  c Commits          none  │
- d Full diff        none  │ ▸ Everything else in implement.md  1 section
+ d Full diff        none  │ ▸ Everything else in implement.md
                           │
                           │
                           │
