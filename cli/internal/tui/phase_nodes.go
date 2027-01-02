@@ -39,6 +39,7 @@ type phaseNode struct {
 	heading    string
 	firstCell  string
 	section    bool
+	noChange   bool
 	column     string
 	parent     *phaseNode
 }
@@ -508,7 +509,7 @@ func everythingElseNode(out outline.Outline, headings []string, seen map[string]
 	if len(fields) > 0 {
 		children = append(children, &phaseNode{
 			key: "else|fields", title: "Fields", parts: fields,
-			refs: distinctStrings(refs),
+			refs: distinctStrings(refs), noChange: true,
 		})
 	}
 	for _, heading := range headings {
@@ -524,6 +525,7 @@ func everythingElseNode(out outline.Outline, headings []string, seen map[string]
 		}
 		node := sectionNode(section, false, seen)
 		if node != nil {
+			markNoChange(node)
 			children = append(children, node)
 		}
 	}
@@ -543,6 +545,14 @@ func everythingElseNode(out outline.Outline, headings []string, seen map[string]
 		child.parent = node
 	}
 	return node
+}
+
+// markNoChange marks a subtree as text that changes in every version.
+func markNoChange(node *phaseNode) {
+	node.noChange = true
+	for _, child := range node.children {
+		markNoChange(child)
+	}
 }
 
 // distinctStrings returns the unique texts in their order.

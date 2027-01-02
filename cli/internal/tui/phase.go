@@ -137,13 +137,39 @@ func (m *phaseScreen) compareVersions(oldTree, newTree *phaseTree, version int) 
 	for _, node := range allPhaseNodes(oldTree) {
 		oldByKey[node.key] = node
 	}
+	var changed []*phaseNode
 	for _, node := range allPhaseNodes(newTree) {
-		if node.section && len(node.children) > 0 {
+		if node.noChange || !versionNodeChanged(node, oldByKey) {
 			continue
 		}
-		old, ok := oldByKey[node.key]
-		if !ok || nodeSignature(old) != nodeSignature(node) {
-			m.changed[node.key] = version
+		m.changed[node.key] = version
+		changed = append(changed, node)
+	}
+	m.propagateChanges(changed, version)
+}
+
+// versionNodeChanged reports whether a node changed in a new version.
+func versionNodeChanged(node *phaseNode, oldByKey map[string]*phaseNode) bool {
+	old, ok := oldByKey[node.key]
+	if node.section && len(node.children) > 0 {
+		if ok {
+			return nodeSignature(old) != nodeSignature(node)
+		}
+		return len(node.parts) > 0 || node.problem != ""
+	}
+	return !ok || nodeSignature(old) != nodeSignature(node)
+}
+
+// propagateChanges marks closed parent sections of changed nodes.
+func (m *phaseScreen) propagateChanges(nodes []*phaseNode, version int) {
+	for _, node := range nodes {
+		for parent := node.parent; parent != nil; parent = parent.parent {
+			if !parent.section || len(parent.children) == 0 || parent.noChange {
+				continue
+			}
+			if !m.isOpen(parent) {
+				m.changed[parent.key] = version
+			}
 		}
 	}
 }
@@ -164,6 +190,10 @@ func (m *phaseScreen) setChangeLine(page app.PhasePage, version int) {
 // openMovedSections opens the section of an open item or the cursor row when
 // it moved to a closed section.
 func (m *phaseScreen) openMovedSections(oldTree *phaseTree, cursorKey string) {
+	oldByKey := map[string]*phaseNode{}
+	for _, node := range allPhaseNodes(oldTree) {
+		oldByKey[node.key] = node
+	}
 	keys := map[string]bool{cursorKey: true}
 	for _, node := range allPhaseNodes(oldTree) {
 		if !node.section && node.key != "" && m.isOpen(node) {
@@ -174,16 +204,29 @@ func (m *phaseScreen) openMovedSections(oldTree *phaseTree, cursorKey string) {
 		if key == "" {
 			continue
 		}
-		node := m.nodeByKey(key)
-		if node == nil {
+		oldNode, newNode := oldByKey[key], m.nodeByKey(key)
+		if oldNode == nil || newNode == nil {
 			continue
 		}
-		for current := node; current != nil; current = current.parent {
+		if sectionKeyOf(oldNode) == sectionKeyOf(newNode) {
+			continue
+		}
+		for current := newNode; current != nil; current = current.parent {
 			if current.section && !m.isOpen(current) {
 				m.open[current.key] = true
 			}
 		}
 	}
+}
+
+// sectionKeyOf returns the key of the section of a node.
+func sectionKeyOf(node *phaseNode) string {
+	for current := node; current != nil; current = current.parent {
+		if current.section {
+			return current.key
+		}
+	}
+	return ""
 }
 
 // openNeeds opens the sections of the phase that need the user.
@@ -640,17 +683,39 @@ func (m *phaseScreen) toggleAll() {
 		return
 	}
 	anchor := m.takeAnchor(m.cursorKey)
-	target := false
-	for _, node := range nodes {
-		if !m.isOpen(node) {
-			target = true
-			break
+	sectionKey := ""
+	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && !row.node.section {
+		for node := row.node; node != nil; node = node.parent {
+			if node.section {
+				sectionKey = node.key
+				break
+			}
 		}
+	}
+	target := !m.allOpen(nodes)
+	var sectionAnchor phaseAnchor
+	if !target && sectionKey != "" {
+		sectionAnchor = m.takeAnchor(sectionKey)
 	}
 	for _, node := range nodes {
 		m.open[node.key] = target
 	}
+	if !target && sectionKey != "" {
+		m.cursorKey = sectionKey
+		m.restoreAnchor(sectionAnchor)
+		return
+	}
 	m.restoreAnchor(anchor)
+}
+
+// allOpen reports whether every node is open.
+func (m *phaseScreen) allOpen(nodes []*phaseNode) bool {
+	for _, node := range nodes {
+		if !m.isOpen(node) {
+			return false
+		}
+	}
+	return true
 }
 
 // allPhaseNodes returns every node of a tree.
@@ -709,9 +774,13 @@ func (m *phaseScreen) keys() []key.Binding {
 	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && m.isOpen(row.node) {
 		enterHelp = "collapse"
 	}
+	zHelp := "expand all"
+	if m.allOpen(allPhaseNodes(m.tree)) {
+		zHelp = "collapse all"
+	}
 	bindings := []key.Binding{
 		key.NewBinding(key.WithKeys(keyEnter, keyRight, "l"), key.WithHelp(keyEnter, enterHelp)),
-		key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "expand all")),
+		key.NewBinding(key.WithKeys("z"), key.WithHelp("z", zHelp)),
 		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
 	}
 	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && len(row.node.refs) > 0 {

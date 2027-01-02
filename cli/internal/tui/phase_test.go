@@ -601,6 +601,10 @@ func TestOverviewOpensPhaseWithItemAndMore(t *testing.T) {
 	t.Run("enter on 2 more opens the phase with needs sections open", func(t *testing.T) {
 		root := newTestOverviewRoot(t, 120, 34, ov, newStyles(false))
 		overview := root.topScreen().(*overviewScreen)
+		opened := overview.phaseScreen(artifact.PhasePlan)
+		selectPhaseNode(t, opened, func(n *phaseNode) bool { return n.section && n.title == "Open decisions" })
+		opened.handleKey(keyCode(tea.KeyEnter))
+		assert.False(t, opened.isOpen(opened.findSectionByTitle("Open decisions")))
 		selectOverviewRow(t, overview, "more")
 		assert.Contains(t, lastLineOf(ansi.Strip(root.View().Content)), "enter open")
 		assert.Contains(t, lastLineOf(ansi.Strip(root.View().Content)), "1-6 phase")
@@ -1097,6 +1101,10 @@ func TestPhaseNewVersionWhileReading(t *testing.T) {
 	assert.Zero(t, s.changed[s.findNodeByID("DR-2").key])
 	assert.Zero(t, s.changed[s.findNodeByID("DR-3").key])
 	assert.True(t, s.isOpen(s.findNodeByID("DR-1")))
+	assert.Zero(t, s.changed["else|fields"])
+	for key := range s.changed {
+		assert.NotContains(t, key, "Changelog", key)
+	}
 	body = phaseBody(s, 120, s.bodyHeight())
 	assert.Contains(t, body, "changed in v2")
 
@@ -1934,4 +1942,56 @@ func TestPhaseTypesDoNotKeepUnusedFields(t *testing.T) {
 		_, ok := tc.typ.FieldByName(tc.field)
 		assert.False(t, ok, "%s.%s is not read", tc.typ.Name(), tc.field)
 	}
+}
+
+func (m *phaseScreen) findSectionByTitle(title string) *phaseNode {
+	for _, node := range m.tree.sections {
+		if node.section && node.title == title {
+			return node
+		}
+	}
+	return nil
+}
+
+func TestPhaseSectionWithTextAndItemsChanges(t *testing.T) {
+	version := func(v int, text, value string) string {
+		return "---\ntask_id: M11\nphase: plan\nversion: " + strconv.Itoa(v) +
+			"\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: pending\ndecisions_for_review: 0\nphases: 0\nsteps: 0\n---\n\n## Summary\n\nSummary.\n\n## Custom\n\n" +
+			text + "\n\n| Item | Value |\n|------|-------|\n| row | " + value + " |\n"
+	}
+	v1 := pageFromContent(t, artifact.PhasePlan, version(1, "Old section text.", "one"), "plan done", pipeline.StateDone)
+	v2 := pageFromContent(t, artifact.PhasePlan, version(2, "New section text.", "two"), "plan done", pipeline.StateDone)
+	ov := overviewForPages("Markdown with goldmark", v1)
+	s := newTestPhaseScreen(120, 50, ov, artifact.PhasePlan, false)
+	next := overviewForPages("Markdown with goldmark", v2)
+	s.overview.ov = next
+	s.update(overviewMsg{owner: s.overview, ov: next})
+	section := s.findSectionByTitle("Custom")
+	require.NotNil(t, section)
+	assert.Equal(t, 2, s.changed[section.key])
+	assert.False(t, s.isOpen(section))
+	assert.Contains(t, phaseBody(s, 120, s.bodyHeight()), "changed in v2")
+}
+
+func TestPhaseZClosesToTheSectionOfTheRow(t *testing.T) {
+	page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(120, 50, ov, artifact.PhasePlan, false)
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+	s.handleKey(keyText('z'))
+	assert.Contains(t, keysText(s.keys()), "collapse all")
+	s.handleKey(keyText('z'))
+	row := s.currentRowNode()
+	require.NotNil(t, row)
+	assert.True(t, row.section)
+	assert.Equal(t, "Open decisions", row.title)
+	assert.Contains(t, keysText(s.keys()), "expand all")
+}
+
+func TestPhaseStatePartColor(t *testing.T) {
+	page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, true)
+	out := s.view(120, s.bodyHeight())
+	assert.Contains(t, out, s.styles.needYellow.Render("needs your review"))
 }

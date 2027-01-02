@@ -112,11 +112,16 @@ func (b *layoutBuilder) stateSpans() []ovSpan {
 	if symbol == "" {
 		symbol = " "
 	}
+	prefix, rest := splitStateText(string(b.page.Phase), b.page.State)
+	_, restStyle := b.styles.symbolFor(b.page.Symbol)
 	left := []ovSpan{
 		plain(" "),
 		styled(symbol, symbolStyle),
 		plain(" "),
-		styled(b.page.State, b.styles.id),
+		styled(prefix, b.styles.id),
+	}
+	if rest != "" {
+		left = append(left, plain(" "), styled(rest, restStyle))
 	}
 	right := stateRightText(b.page)
 	if right == "" {
@@ -128,6 +133,15 @@ func (b *layoutBuilder) stateSpans() []ovSpan {
 	gap := max(rightStartSpan-leftWidth, 1)
 	spans := append(left, plain(strings.Repeat(" ", gap)))
 	return append(spans, styled(right, b.styles.needFaint))
+}
+
+// splitStateText splits a state text into the phase name and the part after it.
+func splitStateText(phase, state string) (string, string) {
+	prefix, rest, found := strings.Cut(state, " ")
+	if !found || prefix != phase {
+		return state, ""
+	}
+	return prefix, rest
 }
 
 // stateRightText returns the version and model at the right of the state line.
