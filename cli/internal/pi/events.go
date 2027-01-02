@@ -81,8 +81,8 @@ func newStreamWriter(log io.Writer, reader *activityReader, live *liveWriter) *s
 	return &streamWriter{log: log, reader: reader, live: live}
 }
 
-// Write buffers p and handles each complete line. A write error to the log is
-// remembered and does not stop the process that writes the stream.
+// Write buffers p and handles each complete line. A write error to the log
+// stops the process that writes the stream, as before the log was buffered.
 func (w *streamWriter) Write(p []byte) (int, error) {
 	w.buf = append(w.buf, p...)
 	for {
@@ -96,39 +96,44 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 		if len(line) > 0 && line[len(line)-1] == '\r' {
 			line = line[:len(line)-1]
 		}
-		w.handleLine(raw, line)
+		if err := w.handleLine(raw, line); err != nil {
+			return 0, err
+		}
 	}
 	return len(p), nil
 }
 
 // handleLine handles one complete line, with its line end in raw.
-func (w *streamWriter) handleLine(raw, line []byte) {
+func (w *streamWriter) handleLine(raw, line []byte) error {
 	if len(bytes.TrimSpace(line)) == 0 {
-		w.writeLog(raw)
-		return
+		return w.writeLog(raw)
 	}
 	var ev streamEvent
 	if err := json.Unmarshal(line, &ev); err != nil {
-		w.writeLog(raw)
-		return
+		return w.writeLog(raw)
 	}
 	if ev.Type == "tool_execution_update" {
 		if w.live != nil {
 			w.live.update(ev.ToolCallID, raw)
 		}
-		return
+		return nil
 	}
 	if ev.Type == eventToolEnd && w.live != nil {
 		w.live.toolEnd(ev.ToolCallID)
 	}
 	if needsPearTime(ev.Type) {
-		w.writeLog(pearTimeLine())
+		if err := w.writeLog(pearTimeLine()); err != nil {
+			return err
+		}
 	}
-	w.writeLog(raw)
+	if err := w.writeLog(raw); err != nil {
+		return err
+	}
 	w.readEvent(&ev)
 	if w.reader != nil {
 		w.reader.readEvent(&ev)
 	}
+	return nil
 }
 
 // eventToolEnd is the pi event that ends a tool call.
@@ -153,14 +158,16 @@ func pearTimeLine() []byte {
 	return fmt.Appendf(nil, "{\"type\":\"pear_time\",\"at\":%q}\n", at)
 }
 
-// writeLog writes data to the log and remembers the first write error.
-func (w *streamWriter) writeLog(data []byte) {
+// writeLog writes data to the log and returns its error.
+func (w *streamWriter) writeLog(data []byte) error {
 	if w.log == nil {
-		return
+		return nil
 	}
-	if _, err := w.log.Write(data); err != nil && w.logErr == nil {
+	_, err := w.log.Write(data)
+	if err != nil && w.logErr == nil {
 		w.logErr = err
 	}
+	return err
 }
 
 // Close writes the last partial line as it came, stops the live writer and
@@ -169,7 +176,7 @@ func (w *streamWriter) Close() {
 	if len(w.buf) > 0 {
 		rest := bytes.Clone(w.buf)
 		w.buf = nil
-		w.writeLog(rest)
+		_ = w.writeLog(rest)
 	}
 	if w.live != nil {
 		_ = w.live.close()

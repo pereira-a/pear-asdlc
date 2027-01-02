@@ -95,12 +95,12 @@ func TestStreamWriterFlushesPartialLineAtEnd(t *testing.T) {
 	assert.Equal(t, "{\"type\":\"session\",\"id\":\"s1\"}\npartial", log.String())
 }
 
-func TestStreamWriterRemembersLogErrorAndKeepsGoing(t *testing.T) {
+func TestStreamWriterReturnsLogError(t *testing.T) {
 	w := newStreamWriter(brokenWriter{}, nil, nil)
 	_, err := w.Write([]byte("one\ntwo\n"))
-	require.NoError(t, err)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, os.ErrClosed)
 	w.Close()
-	require.Error(t, w.logError())
 }
 
 type brokenWriter struct{}
