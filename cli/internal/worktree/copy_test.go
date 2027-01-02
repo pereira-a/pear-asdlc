@@ -2,12 +2,14 @@ package worktree
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -124,7 +126,8 @@ func TestPlanCopy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			source := treeOf(tc.source...)
 			dest := treeOf(tc.dest...)
-			plan := planCopy(tc.entries, source, dest, tc.excluded)
+			plan, err := planCopy(context.Background(), normaliseEntries(tc.entries), source, dest, tc.excluded)
+			require.NoError(t, err)
 			assert.Equal(t, tc.items, plan.items)
 			assert.Equal(t, tc.pyvenv, plan.pyvenv)
 		})
@@ -353,4 +356,36 @@ func TestEnsureDoesNotOpenExcludedFolder(t *testing.T) {
 	require.NoError(t, err)
 	_, err = os.Stat(filepath.Join(folder, "data"))
 	require.Error(t, err)
+}
+
+func TestNormaliseEntriesIsFast(t *testing.T) {
+	raw := make([]string, 100000)
+	for i := range raw {
+		raw[i] = fmt.Sprintf("folder-%03d/file-%06d", i%100, i)
+	}
+	start := time.Now()
+	entries := normaliseEntries(raw)
+	elapsed := time.Since(start)
+
+	assert.Len(t, entries, len(raw))
+	assert.Less(t, elapsed, time.Second, "normaliseEntries took %s", elapsed)
+
+	entries = normaliseEntries([]string{"only/", "only/build/", "a-b", "a/b", "we ird/a b.log", "we ird/"})
+	assert.Equal(t, []ignoreEntry{
+		{path: "a-b"},
+		{path: "a/b"},
+		{path: "only", dir: true},
+		{path: "we ird", dir: true},
+	}, entries)
+}
+
+func TestPlanCopyStopsWithContext(t *testing.T) {
+	source := treeOf("dir/file")
+	entries := normaliseEntries([]string{"dir/file"})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := planCopy(ctx, entries, source, newTree(), nil)
+
+	assert.ErrorIs(t, err, context.Canceled)
 }

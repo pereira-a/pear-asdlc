@@ -100,7 +100,7 @@ type ignoreEntry struct {
 // normaliseEntries cleans the paths from git and drops an entry that is at or
 // below another entry. The result is sorted.
 func normaliseEntries(raw []string) []ignoreEntry {
-	var all []ignoreEntry
+	all := make([]ignoreEntry, 0, len(raw))
 	for _, item := range raw {
 		dir := strings.HasSuffix(item, "/")
 		clean := path.Clean(strings.TrimSuffix(item, "/"))
@@ -121,16 +121,26 @@ func normaliseEntries(raw []string) []ignoreEntry {
 		}
 		return 1
 	})
-	var kept []ignoreEntry
+	kept := make([]ignoreEntry, 0, len(all))
+	keptPaths := make(map[string]bool, len(all))
 	for _, entry := range all {
-		if slices.ContainsFunc(kept, func(k ignoreEntry) bool {
-			return entry.path == k.path || strings.HasPrefix(entry.path, k.path+"/")
-		}) {
+		if keptPaths[entry.path] || hasKeptParent(entry.path, keptPaths) {
 			continue
 		}
 		kept = append(kept, entry)
+		keptPaths[entry.path] = true
 	}
 	return kept
+}
+
+// hasKeptParent reports whether an entry above rel is in kept.
+func hasKeptParent(rel string, kept map[string]bool) bool {
+	for parent := path.Dir(rel); parent != "." && parent != "/"; parent = path.Dir(parent) {
+		if kept[parent] {
+			return true
+		}
+	}
+	return false
 }
 
 // excludedPaths returns the excluded paths plus .agents/work, cleaned and sorted.
@@ -155,55 +165,75 @@ type copyPlan struct {
 
 // planCopy returns the paths to copy and the Python environments left out. It
 // is a pure function of the ignored entries, the source and destination trees
-// and the excluded paths.
-func planCopy(entries []string, source, dest *treeNode, excluded []string) copyPlan {
+// and the excluded paths. It stops when ctx ends.
+func planCopy(ctx context.Context, entries []ignoreEntry, source, dest *treeNode, excluded []string) (copyPlan, error) {
 	ex := excludedPaths(excluded)
 	var result copyPlan
-	for _, entry := range normaliseEntries(entries) {
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return copyPlan{}, err
+		}
 		node, ok := source.lookup(entry.path)
 		if !ok {
 			continue
 		}
-		result.walkPlan(entry.path, node, dest, source, ex)
+		if err := result.walkPlan(ctx, entry.path, node, dest, source, ex); err != nil {
+			return copyPlan{}, err
+		}
 	}
-	return result
+	return result, nil
 }
 
 // walkPlan adds one path and its children to the plan.
-func (p *copyPlan) walkPlan(rel string, node, dest, source *treeNode, excluded []string) {
+func (p *copyPlan) walkPlan(ctx context.Context, rel string, node, dest, source *treeNode, excluded []string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if isExcludedPath(rel, excluded) {
-		return
+		return nil
 	}
 	if env, ok := pythonEnvAncestor(rel, source); ok {
 		p.addPyvenv(env)
-		return
+		return nil
 	}
 	if node.kind == kindDir && node.children["pyvenv.cfg"] != nil {
 		p.addPyvenv(rel)
-		return
+		return nil
 	}
 	destNode, destExists := dest.lookup(rel)
 	if node.kind != kindDir {
 		if !destExists {
 			p.items = append(p.items, rel)
 		}
-		return
+		return nil
 	}
 	if destExists && destNode.kind != kindDir {
-		return
+		return nil
 	}
-	if destExists || containsLeftOut(rel, node, excluded) {
-		names := make([]string, 0, len(node.children))
-		for name := range node.children {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
-			p.walkPlan(rel+"/"+name, node.children[name], dest, source, excluded)
-		}
-		return
+	leftOut, err := containsLeftOut(ctx, rel, node, excluded)
+	if err != nil {
+		return err
+	}
+	if destExists || leftOut {
+		return p.walkChildren(ctx, rel, node, dest, source, excluded)
 	}
 	p.items = append(p.items, rel)
+	return nil
+}
+
+// walkChildren adds the children of one folder to the plan.
+func (p *copyPlan) walkChildren(ctx context.Context, rel string, node, dest, source *treeNode, excluded []string) error {
+	names := make([]string, 0, len(node.children))
+	for name := range node.children {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if err := p.walkPlan(ctx, rel+"/"+name, node.children[name], dest, source, excluded); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addPyvenv records a Python environment once.
@@ -238,22 +268,26 @@ func isExcludedPath(rel string, excluded []string) bool {
 }
 
 // containsLeftOut reports whether a path at or below node is left out.
-func containsLeftOut(rel string, node *treeNode, excluded []string) bool {
+func containsLeftOut(ctx context.Context, rel string, node *treeNode, excluded []string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if isExcludedPath(rel, excluded) {
-		return true
+		return true, nil
 	}
 	if node.kind != kindDir {
-		return false
+		return false, nil
 	}
 	if node.children["pyvenv.cfg"] != nil {
-		return true
+		return true, nil
 	}
 	for name, child := range node.children {
-		if containsLeftOut(rel+"/"+name, child, excluded) {
-			return true
+		found, err := containsLeftOut(ctx, rel+"/"+name, child, excluded)
+		if err != nil || found {
+			return found, err
 		}
 	}
-	return false
+	return false, nil
 }
 
 // buildSourceTree builds the tree of the ignored entries in root. It never
@@ -406,7 +440,10 @@ func CopyIgnored(ctx context.Context, opts Options, target string) error {
 	if err != nil {
 		return err
 	}
-	plan := planCopy(raw, source, dest, opts.Worktree.Exclude)
+	plan, err := planCopy(ctx, entries, source, dest, opts.Worktree.Exclude)
+	if err != nil {
+		return err
+	}
 	if len(opts.Worktree.Setup) == 0 {
 		for _, env := range plan.pyvenv {
 			opts.notice(fmt.Sprintf("pear did not copy the Python environment %s. Add worktree.setup to pear.yaml to make one.", env))
