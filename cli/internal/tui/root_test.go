@@ -143,14 +143,14 @@ func TestRootHeader(t *testing.T) {
 		assert.Equal(t, " pear   pear-asdlc › M9  Headless PR phase", lines[0])
 	})
 
-	t.Run("file replaces project and count", func(t *testing.T) {
+	t.Run("file keeps path and count", func(t *testing.T) {
 		m := newRootTest(t, 80, 24)
 		m.screens = []screen{&stubScreen{h: header{task: "M9", file: "specs/M9.md"}}}
 		m.Update(readMsg{tasks: []app.TaskSummary{simpleTask("A", "Task A", app.GroupNeedsYou)}, at: time.Now()})
 
 		lines := trimmedLines(ansi.Strip(m.View().Content))
 
-		assert.Equal(t, " pear   M9 › specs/M9.md", lines[0])
+		assert.Equal(t, " pear   M9 › specs/M9.md                                          ◆ 1 needs you", lines[0])
 	})
 
 	t.Run("phases and gap change the body height", func(t *testing.T) {

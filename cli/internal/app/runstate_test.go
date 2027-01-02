@@ -13,6 +13,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
@@ -539,6 +540,51 @@ func TestOverviewKeepsTaskWhileArtifactIsHalfWritten(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "plan.md", ov.Broken)
 	})
+}
+
+func TestApprovalDoesNotTouchRunRecord(t *testing.T) {
+	root, dir := setupFailedTask(t)
+	ended := time.Date(2027, 1, 2, 9, 36, 9, 0, time.UTC)
+	writeRunState(t, dir, runstate.State{
+		Phase: "plan", StartedAt: ended.Add(-time.Minute),
+		EndedAt: ended, Result: runstate.ResultEnded,
+	})
+	before, err := os.ReadFile(runstate.StatePath(dir))
+	require.NoError(t, err)
+	_, status, _, err := run.ReadSourceState(context.Background(), root, dir)
+	require.NoError(t, err)
+	require.Equal(t, pipeline.GatePlanReview, status.Next.Gate)
+	runner := &run.Runner{Root: root, Dir: dir, TaskID: "task-one"}
+	gate := &run.Gate{Task: artifact.Task{}, Action: status.Next}
+	require.NoError(t, app.New(runner).Apply(context.Background(), gate, pipeline.Choice{
+		Kind: pipeline.ChoiceApprove, Phase: artifact.PhasePlan,
+	}))
+
+	after, err := os.ReadFile(runstate.StatePath(dir))
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	data, err := os.ReadFile(filepath.Join(dir, "plan.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "review: approved")
+	held, err := runstate.Held(dir)
+	require.NoError(t, err)
+	assert.False(t, held)
+}
+
+func TestOverviewHeldLockWithEndIsNotRunning(t *testing.T) {
+	root, dir := setupFailedTask(t)
+	ended := time.Date(2027, 1, 2, 9, 36, 9, 0, time.UTC)
+	writeRunState(t, dir, runstate.State{
+		Phase: "plan", StartedAt: ended.Add(-time.Minute),
+		EndedAt: ended, Result: runstate.ResultEnded,
+	})
+	lock := lockTask(t, dir)
+
+	ov := ovRead(t, root)
+
+	assert.Equal(t, "plan needs your review", ov.State)
+	assert.Equal(t, pipeline.StateNeedsReview, ov.Symbol)
+	require.NoError(t, lock.Release())
 }
 
 func TestRunStateDoesNotChangeNextAction(t *testing.T) {

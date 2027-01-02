@@ -1,4 +1,4 @@
- pear   pear-asdlc › M9  Headless PR phase                         ◆ 5 need you
+ pear   pear-asdlc › M9  Headless PR phase             ◆ 5 need you  ✗ 1 failed
  0 task  1✓ingest 2✓research 3✓plan 4✓implement 5✓verify 6◆pr
 ────────────────────────────────────────────────────────────────────────────────
 

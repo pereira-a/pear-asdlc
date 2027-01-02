@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/command"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
@@ -44,6 +46,11 @@ type pearProcess struct {
 
 func startPearProcess(t *testing.T, dir, input string, args ...string) *pearProcess {
 	t.Helper()
+	return startPearProcessReader(t, dir, strings.NewReader(input), args...)
+}
+
+func startPearProcessReader(t *testing.T, dir string, input io.Reader, args ...string) *pearProcess {
+	t.Helper()
 	p := &pearProcess{
 		cmd:    exec.Command(os.Args[0], args...),
 		out:    &lockedBuffer{},
@@ -52,7 +59,7 @@ func startPearProcess(t *testing.T, dir, input string, args ...string) *pearProc
 	}
 	p.cmd.Dir = dir
 	p.cmd.Env = append(os.Environ(), commandEnv+"=1")
-	p.cmd.Stdin = strings.NewReader(input)
+	p.cmd.Stdin = input
 	p.cmd.Stdout = p.out
 	p.cmd.Stderr = p.errOut
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -341,6 +348,90 @@ func TestRecordFailureOfSession(t *testing.T) {
 	assert.Greater(t, state.AgentPID, 0)
 	assert.True(t, strings.HasPrefix(state.Log, "logs/plan-"))
 	assertNoTemporaryFiles(t, dir)
+}
+
+func TestRunAtGateIsNotHeldAndDoesNotWriteAnOldChoice(t *testing.T) {
+	root, dir, specPath := setupPlanRunTask(t)
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	implement := settledEvents + writeScript(filepath.Join(dir, "implement.md"), implementComplete(runTaskID, 1, 1))
+	verify := settledEvents + writeScript(filepath.Join(dir, "verify.md"), verifySkipped(runTaskID, 1, 1, 1))
+	fake := newFakePi(t, implement, verify)
+
+	inReader, inWriter, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = inReader.Close(); _ = inWriter.Close() })
+	first := startPearProcessReader(t, root, inReader, "run", runTaskID, specPath)
+	require.Eventually(t, func() bool {
+		return strings.Contains(first.out.String(), "1) approve")
+	}, 5*time.Second, 10*time.Millisecond)
+
+	held, err := runstate.Held(dir)
+	require.NoError(t, err)
+	assert.False(t, held, "the gate frees the lock")
+	tasks, err := app.NewTaskList(root).Read(context.Background())
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, app.GroupNeedsYou, tasks[0].Group)
+	assert.Equal(t, "plan review, 0 decisions", tasks[0].Need)
+	ov, err := app.NewOverviewReader(root, runTaskID).Read(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, pipeline.StateNeedsReview, ov.Symbol)
+
+	// Another process approves the plan.
+	require.NoError(t, artifact.SetReview(dir, artifact.ReviewApproved))
+	approved, err := os.ReadFile(filepath.Join(dir, "plan.md"))
+	require.NoError(t, err)
+	old := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "plan.md"), old, old))
+
+	_, err = io.WriteString(inWriter, "1\n")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return strings.Contains(first.out.String(), "review the change, then run pear-pr")
+	}, 5*time.Second, 10*time.Millisecond)
+
+	after, err := os.ReadFile(filepath.Join(dir, "plan.md"))
+	require.NoError(t, err)
+	assert.Equal(t, approved, after)
+	info, err := os.Stat(filepath.Join(dir, "plan.md"))
+	require.NoError(t, err)
+	assert.True(t, old.Equal(info.ModTime()), "the old choice wrote nothing")
+	assert.Equal(t, 2, fake.sessionCount())
+
+	_, err = io.WriteString(inWriter, "q\n")
+	require.NoError(t, err)
+	_ = first.wait(t, 5*time.Second)
+}
+
+func TestFeedbackReadsStateAgainAfterTyping(t *testing.T) {
+	root, dir, _ := setupPlanRunTask(t)
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+	feedback := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 2, 1))
+	fake := newFakePi(t, feedback)
+
+	inReader, inWriter, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = inReader.Close(); _ = inWriter.Close() })
+	p := startPearProcessReader(t, root, inReader, "feedback", runTaskID, "plan")
+	require.Eventually(t, func() bool {
+		return strings.Contains(p.out.String(), "Write your feedback for pear-plan.")
+	}, 5*time.Second, 10*time.Millisecond)
+	held, err := runstate.Held(dir)
+	require.NoError(t, err)
+	assert.False(t, held, "nobody holds the lock while waiting for text")
+
+	writeArtifact(t, filepath.Join(dir, "verify.md"), verifyNoGo(runTaskID, 1, 1, 1, "implement"))
+	_, err = io.WriteString(inWriter, "Use the new state.\n")
+	require.NoError(t, err)
+	err = p.wait(t, 5*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, 1, fake.sessionCount())
+	args := fake.args(1)
+	require.NotEmpty(t, args)
+	promptText := args[len(args)-1]
+	assert.Contains(t, promptText, "Use the new state.")
+	assert.Contains(t, promptText, "The blockers in the Findings section of .agents/work/task-one/verify.md are feedback.")
 }
 
 func TestRunRestoresRecordWhenItOnlyShowsGate(t *testing.T) {

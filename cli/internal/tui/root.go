@@ -241,8 +241,59 @@ func (m *rootModel) render() string {
 	return strings.Join(lines, "\n")
 }
 
+// topBadge is one count in the top line.
+type topBadge struct {
+	text  string
+	style lipgloss.Style
+}
+
+// badges returns the counts in the top line, in display order.
+func (m *rootModel) badges() []topBadge {
+	counts := map[app.TaskGroup]int{}
+	for _, task := range m.tasks {
+		counts[task.Group]++
+	}
+	var out []topBadge
+	if n := counts[app.GroupNeedsYou]; n > 0 {
+		text := fmt.Sprintf("◆ %d need you", n)
+		if n == 1 {
+			text = "◆ 1 needs you"
+		}
+		out = append(out, topBadge{text: text, style: m.styles.badge})
+	}
+	if n := counts[app.GroupRunning]; n > 0 {
+		out = append(out, topBadge{text: fmt.Sprintf("● %d running", n), style: m.styles.badgeCyan})
+	}
+	if n := counts[app.GroupFailed]; n > 0 {
+		out = append(out, topBadge{text: fmt.Sprintf("✗ %d failed", n), style: m.styles.badgeRed})
+	}
+	return out
+}
+
+// badgesWidth returns the width of the badges with their separators.
+func badgesWidth(badges []topBadge) int {
+	width := 0
+	for i, badge := range badges {
+		if i > 0 {
+			width += 2
+		}
+		width += ansi.StringWidth(badge.text)
+	}
+	return width
+}
+
+// renderBadges returns the styled badges separated by two spaces.
+func renderBadges(badges []topBadge) string {
+	parts := make([]string, 0, len(badges))
+	for _, badge := range badges {
+		parts = append(parts, badge.style.Render(badge.text))
+	}
+	return strings.Join(parts, "  ")
+}
+
 // topLine returns the first row from the screen header.
 func (m *rootModel) topLine(h header) string {
+	badges := m.badges()
 	if h.file != "" {
 		var b strings.Builder
 		b.WriteString(" ")
@@ -253,22 +304,18 @@ func (m *rootModel) topLine(h header) string {
 			b.WriteString(" › ")
 		}
 		b.WriteString(h.file)
-		return ansi.Truncate(b.String(), m.width, "")
+		left := b.String()
+		width := badgesWidth(badges)
+		if width == 0 {
+			return ansi.Truncate(left, m.width, "")
+		}
+		maxLeft := max(m.width-1-width, 1)
+		left = ansi.Truncate(left, maxLeft, "")
+		gap := max(maxLeft-ansi.StringWidth(left), 0)
+		return left + strings.Repeat(" ", gap) + renderBadges(badges)
 	}
 	project := m.project
-	count := 0
-	for _, task := range m.tasks {
-		if task.Group == app.GroupNeedsYou {
-			count++
-		}
-	}
-	badge := ""
-	if count == 1 {
-		badge = "◆ 1 needs you"
-	} else if count > 1 {
-		badge = fmt.Sprintf("◆ %d need you", count)
-	}
-	badgeWidth := ansi.StringWidth(badge)
+	badgeWidth := badgesWidth(badges)
 	maxLeft := m.width - 1 - badgeWidth
 	taskWidth := 0
 	if h.task != "" {
@@ -277,11 +324,15 @@ func (m *rootModel) topLine(h header) string {
 	prefixWidth := 8 + ansi.StringWidth(project) + taskWidth
 	title := h.title
 	if title != "" {
+		reserve := 0
+		if len(badges) > 0 {
+			reserve = 2
+		}
 		space := maxLeft - prefixWidth
-		if space <= 2 {
+		if space <= 2+reserve {
 			title = ""
 		} else {
-			title = truncateCell(title, space-2)
+			title = truncateCell(title, space-2-reserve)
 		}
 	}
 	titleWidth := 0
@@ -305,10 +356,10 @@ func (m *rootModel) topLine(h header) string {
 		b.WriteString("  ")
 		b.WriteString(m.styles.needFaint.Render(title))
 	}
-	if badge != "" {
+	if len(badges) > 0 {
 		gap := maxLeft - prefixWidth - titleWidth
 		b.WriteString(strings.Repeat(" ", max(gap, 0)))
-		b.WriteString(m.styles.badge.Render(badge))
+		b.WriteString(renderBadges(badges))
 	}
 	return b.String()
 }

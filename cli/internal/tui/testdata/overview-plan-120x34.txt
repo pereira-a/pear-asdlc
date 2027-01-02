@@ -1,4 +1,4 @@
- pear   pear-asdlc › M11                                                                                   ◆ 5 need you
+ pear   pear-asdlc › M11                                                                       ◆ 5 need you  ✗ 1 failed
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                           │
  M11                      │›◆ plan needs your review, 7 decisions

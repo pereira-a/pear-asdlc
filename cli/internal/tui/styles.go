@@ -13,6 +13,8 @@ type styles struct {
 
 	pear            lipgloss.Style
 	badge           lipgloss.Style
+	badgeCyan       lipgloss.Style
+	badgeRed        lipgloss.Style
 	headingNeedsYou lipgloss.Style
 	headingFailed   lipgloss.Style
 	headingRunning  lipgloss.Style
@@ -59,6 +61,8 @@ func newStyles(color bool) styles {
 	if color {
 		s.pear = s.pear.Foreground(lipgloss.Black).Background(lipgloss.Yellow)
 		s.badge = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+		s.badgeCyan = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
+		s.badgeRed = lipgloss.NewStyle().Foreground(lipgloss.Red)
 		s.headingNeedsYou = s.headingNeedsYou.Foreground(lipgloss.Yellow)
 		s.headingFailed = s.headingFailed.Foreground(lipgloss.Red)
 		s.cursor = lipgloss.NewStyle().Foreground(lipgloss.Yellow)

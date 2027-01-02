@@ -238,9 +238,9 @@ func (m *overviewScreen) phaseLine() string {
 			b.WriteString(" ")
 		}
 		state := displayState(m.ov.Gate, phase.Phase, phase.State)
-		symbol, _ := m.styles.symbolFor(state)
+		symbol, symbolStyle := m.styles.symbolFor(state)
 		b.WriteString(strconv.Itoa(i + 1))
-		b.WriteString(symbol)
+		b.WriteString(symbolStyle.Render(symbol))
 		b.WriteString(cleanText(string(phase.Phase)))
 	}
 	return b.String()

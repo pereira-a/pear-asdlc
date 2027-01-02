@@ -41,12 +41,12 @@ func (m *overviewScreen) sidebarLines() []string {
 	lines = append(lines, blankSidebar())
 	for i, phase := range ov.Phases {
 		state := displayState(ov.Gate, phase.Phase, phase.State)
-		symbol, _ := m.styles.symbolFor(state)
+		symbol, symbolStyle := m.styles.symbolFor(state)
 		version := ""
 		if phase.Version > 0 {
 			version = "v" + strconv.Itoa(phase.Version)
 		}
-		row := " " + strconv.Itoa(i+1) + " " + symbol + " " +
+		row := " " + strconv.Itoa(i+1) + " " + symbolStyle.Render(symbol) + " " +
 			padCell(cleanText(string(phase.Phase)), 15) +
 			padLeftCell(version, 4) + "  "
 		lines = append(lines, padVisible(row))
