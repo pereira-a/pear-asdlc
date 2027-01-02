@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -116,4 +117,27 @@ func TestReflogWithoutLog(t *testing.T) {
 		assert.False(t, exists)
 		assert.Nil(t, got)
 	})
+}
+
+func TestReflogActionDoesNotChangeTheCommitObject(t *testing.T) {
+	commitIn := func(t *testing.T, withMark bool) string {
+		dir := setupReflogRepo(t)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644))
+		gitRun(t, dir, nil, "add", "a.txt")
+		env := []string{
+			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
+			"GIT_AUTHOR_DATE=1700000000 +0000", "GIT_COMMITTER_DATE=1700000000 +0000",
+		}
+		if withMark {
+			env = append(env, "GIT_REFLOG_ACTION=pear-agent")
+		}
+		gitRun(t, dir, env, "commit", "-m", "feat: same message")
+		return gitRun(t, dir, nil, "cat-file", "-p", "HEAD")
+	}
+
+	withPear := commitIn(t, true)
+	withoutPear := commitIn(t, false)
+
+	assert.Equal(t, withoutPear, withPear)
 }

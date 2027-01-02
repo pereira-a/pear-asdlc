@@ -89,7 +89,7 @@ func lastPhaseSession(phase artifact.Phase, sessions []runstate.Session) (runsta
 }
 
 // startSession writes the start of the session file before pi starts.
-func (r *Runner) startSession(phase artifact.Phase, logPath string, started time.Time, why sessionWhy) (*activeSession, error) {
+func (r *Runner) startSession(phase artifact.Phase, logPath string, started time.Time, why sessionWhy, feedback string) (*activeSession, error) {
 	fingerprints, err := artifactFingerprints(r.Dir)
 	if err != nil {
 		return nil, err
@@ -99,6 +99,7 @@ func (r *Runner) startSession(phase artifact.Phase, logPath string, started time
 		Why:          string(why),
 		Model:        r.Config.Model(phase),
 		StartedAt:    started,
+		Feedback:     feedback,
 		Fingerprints: fingerprints,
 	}
 	path := runstate.SessionPath(logPath)

@@ -117,7 +117,7 @@ func (r *Runner) deliverFeedbackSession(ctx context.Context, task artifact.Task,
 		if err != nil {
 			return sessionResult{err: err}
 		}
-		return r.runSession(ctx, phase, sessionID, prompt(in), "feedback", string(phase), "", whyFeedback)
+		return r.runSession(ctx, phase, sessionID, prompt(in), "feedback", string(phase), "", text, whyFeedback)
 	}
 	result := runOnce(last.ID, last)
 	if result.err != nil && !result.started {

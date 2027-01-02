@@ -183,7 +183,7 @@ type sessionResult struct {
 }
 
 // runSession starts the display, runs pi, stops the display and protects pr.md.
-func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix, approved string, why sessionWhy) sessionResult {
+func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix, approved, feedback string, why sessionWhy) sessionResult {
 	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
 	if err != nil {
 		return sessionResult{err: err}
@@ -193,7 +193,7 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 	if err := r.startSessionRecord(phase, logPath, started); err != nil {
 		return sessionResult{err: err}
 	}
-	active, err := r.startSession(phase, logPath, started, why)
+	active, err := r.startSession(phase, logPath, started, why, feedback)
 	if err != nil {
 		return sessionResult{err: err}
 	}
@@ -242,7 +242,7 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 	if approved != "" {
 		logName = "open-pr"
 	}
-	result := r.runSession(ctx, phase, "", promptText, note, logName, approved, why)
+	result := r.runSession(ctx, phase, "", promptText, note, logName, approved, "", why)
 	if result.err != nil && !result.started {
 		return result.err
 	}
