@@ -188,7 +188,11 @@ func Ensure(ctx context.Context, opts Options) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := checkStart(ctx, opts, startCommit); err != nil {
+	checkCommit, err := worktreeCheckCommit(ctx, opts, startCommit)
+	if err != nil {
+		return "", err
+	}
+	if err := checkStart(ctx, opts, checkCommit); err != nil {
 		return "", err
 	}
 	opts.notice(fmt.Sprintf("pear makes a worktree for %s in %s", opts.TaskID, DisplayPath(target)))
@@ -269,6 +273,19 @@ func startPoint(ctx context.Context, opts Options, info Info, recreate bool) (st
 	return branch, commit, nil
 }
 
+// worktreeCheckCommit returns the commit whose tree pear checks for a committed
+// task folder.
+func worktreeCheckCommit(ctx context.Context, opts Options, startCommit string) (string, error) {
+	if opts.Branch == "" {
+		return startCommit, nil
+	}
+	tip, err := git.BranchTip(ctx, opts.Root, opts.Branch)
+	if err != nil {
+		return "", fmt.Errorf("make the worktree: %w", err)
+	}
+	return tip, nil
+}
+
 // checkStart checks that the checkout is not on the task branch and that the
 // task folder is not committed in the commit that will be checked out.
 func checkStart(ctx context.Context, opts Options, commit string) error {
@@ -325,7 +342,7 @@ func removeUnfinished(ctx context.Context, root, target, taskID string) error {
 	} else if err != nil {
 		return fmt.Errorf("check worktree folder %s: %w", target, err)
 	}
-	info, err := os.Stat(target)
+	info, err := os.Lstat(target)
 	if err != nil {
 		return fmt.Errorf("check worktree folder %s: %w", target, err)
 	}
@@ -344,9 +361,9 @@ func removeUnfinished(ctx context.Context, root, target, taskID string) error {
 	return git.WorktreePrune(ctx, root)
 }
 
-// isDir reports whether path is a folder.
+// isDir reports whether path is a folder and not a link.
 func isDir(path string) bool {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	return err == nil && info.IsDir()
 }
 
