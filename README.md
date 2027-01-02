@@ -104,6 +104,14 @@ Good to know:
 - After feedback, `pear` removes an approval that the agent wrote. It does not check who
   approved a new plan.
 - The event log of each session is in `.agents/work/<task-id>/logs/`.
+- While an agent works on a task, a second `pear run` or `pear feedback` for that
+  task is refused with `M9 already runs: implement, since 09:12.` and exit code 1.
+- While an agent works on a task, `pear status` shows `Runs:   implement, since 09:12`
+  directly below `Task:`.
+- Each task folder has `run.lock` and `run.json`. The operating system frees the
+  lock when pear and its agent end, so a crash does not leave a task running.
+  `run.json` records the last session, its result and its reason. It never decides
+  the next action.
 
 ### Without pear
 
