@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -21,13 +22,24 @@ const DefaultHarness = "pi"
 
 // Config holds the settings of pear for one project.
 type Config struct {
-	Models map[artifact.Phase]string
+	Models   map[artifact.Phase]string
+	Worktree Worktree
+}
+
+// Worktree holds the settings for making and preparing a task worktree.
+type Worktree struct {
+	Exclude []string
+	Setup   []string
 }
 
 // file is the shape of pear.yaml. A missing key keeps its default.
 type file struct {
-	Harness string            `yaml:"harness"`
-	Models  map[string]string `yaml:"models"`
+	Harness  string            `yaml:"harness"`
+	Models   map[string]string `yaml:"models"`
+	Worktree struct {
+		Exclude []string `yaml:"exclude"`
+		Setup   string   `yaml:"setup"`
+	} `yaml:"worktree"`
 }
 
 // Load reads pear.yaml in root. A missing or empty file gives the defaults.
@@ -60,7 +72,70 @@ func Load(root string) (Config, error) {
 		}
 		cfg.Models[phase] = model
 	}
+	exclude, err := normaliseExclude(f.Worktree.Exclude)
+	if err != nil {
+		return Config{}, err
+	}
+	setup, err := splitArgs(f.Worktree.Setup)
+	if err != nil {
+		return Config{}, fmt.Errorf("pear.yaml: field %q: %w", "worktree.setup", err)
+	}
+	cfg.Worktree = Worktree{Exclude: exclude, Setup: setup}
 	return cfg, nil
+}
+
+// normaliseExclude checks the paths of worktree.exclude and returns them
+// cleaned, relative to the project.
+func normaliseExclude(paths []string) ([]string, error) {
+	var out []string
+	for _, path := range paths {
+		if path == "" {
+			return nil, fmt.Errorf("pear.yaml: field %q: path must not be empty", "worktree.exclude")
+		}
+		if filepath.IsAbs(path) || !filepath.IsLocal(path) {
+			return nil, fmt.Errorf("pear.yaml: field %q: path %q must be inside the project", "worktree.exclude", path)
+		}
+		out = append(out, filepath.ToSlash(filepath.Clean(path)))
+	}
+	return out, nil
+}
+
+// splitArgs splits a command at white space. Single and double quotes keep
+// words together and are removed from the result.
+func splitArgs(text string) ([]string, error) {
+	var args []string
+	var word strings.Builder
+	inWord := false
+	var quote rune
+	for _, r := range text {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+				continue
+			}
+			word.WriteRune(r)
+		case r == '\'' || r == '"':
+			quote = r
+			inWord = true
+		case unicode.IsSpace(r):
+			if inWord {
+				args = append(args, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 {
+		return nil, errors.New("unterminated quote")
+	}
+	if inWord {
+		args = append(args, word.String())
+	}
+	return args, nil
 }
 
 // Model returns the model for a phase. It returns "" for an unknown phase.
