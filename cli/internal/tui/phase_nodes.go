@@ -35,6 +35,8 @@ type phaseNode struct {
 	startsOpen bool
 	problem    string
 	raw        string
+	heading    string
+	firstCell  string
 	section    bool
 	fields     bool
 	column     string
@@ -98,6 +100,7 @@ func sectionNode(section *outline.Section, needsState bool, seen map[string]int)
 	node := &phaseNode{
 		key:        key,
 		title:      section.Title,
+		heading:    section.Heading,
 		needs:      section.NeedsMe && needsState,
 		startsOpen: section.StartsOpen,
 		section:    true,

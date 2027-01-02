@@ -152,6 +152,12 @@ func (m *rootModel) openPhase(msg openPhaseMsg) tea.Cmd {
 	}
 	phase := overview.phaseScreen(msg.phase)
 	size := phase.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	if msg.allNeeds {
+		phase.openNeeds()
+	}
+	if msg.item != "" {
+		phase.focusItem(msg.item)
+	}
 	list := m.screens[0]
 	m.screens = []screen{list, overview, phase}
 	return size

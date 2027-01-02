@@ -532,3 +532,135 @@ func collectEveryPhaseLine(s *phaseScreen, width int) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+func sevenDecisionsPlan() string {
+	rows := strings.Builder{}
+	for i := 1; i <= 7; i++ {
+		rows.WriteString("| DR-" + strconv.Itoa(i) + " | Decision " + strconv.Itoa(i) +
+			" | Proposal " + strconv.Itoa(i) + " is long enough to show below the label in the open item. | Reason " +
+			strconv.Itoa(i) + " is here. |\n")
+	}
+	return `---
+task_id: M11
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+decisions_for_review: 7
+phases: 0
+steps: 0
+---
+
+## Summary
+
+Summary for seven decisions.
+
+## Decisions for review
+
+| ID | Decision | Proposal | Reason |
+|----|----------|----------|--------|
+` + rows.String()
+}
+
+func TestOverviewOpensPhaseWithItemAndMore(t *testing.T) {
+	page := pageFromContent(t, artifact.PhasePlan, sevenDecisionsPlan(), "plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+
+	t.Run("enter on 2 more opens the phase with needs sections open", func(t *testing.T) {
+		root := newTestOverviewRoot(t, 120, 34, ov, newStyles(false))
+		overview := root.topScreen().(*overviewScreen)
+		selectOverviewRow(t, overview, "more")
+		assert.Contains(t, lastLineOf(ansi.Strip(root.View().Content)), "enter open")
+		assert.Contains(t, lastLineOf(ansi.Strip(root.View().Content)), "1-6 phase")
+
+		_, cmd := root.Update(keyCode(tea.KeyEnter))
+		require.NotNil(t, cmd)
+		msg := cmd()
+		_, cmd = root.Update(msg)
+		executeCmd(cmd)
+		phase, ok := root.topScreen().(*phaseScreen)
+		require.True(t, ok)
+		assert.Equal(t, artifact.PhasePlan, phase.phase)
+		var section *phaseNode
+		for _, node := range phase.tree.sections {
+			if node.title == "Open decisions" {
+				section = node
+			}
+		}
+		require.NotNil(t, section)
+		assert.True(t, phase.isOpen(section))
+		body := phaseBody(phase, 120, phase.bodyHeight())
+		assert.Contains(t, body, "DR-7")
+	})
+
+	t.Run("enter on an item opens the phase with that item expanded", func(t *testing.T) {
+		root := newTestOverviewRoot(t, 120, 34, ov, newStyles(false))
+		overview := root.topScreen().(*overviewScreen)
+		selectOverviewRow(t, overview, "item:DR-3")
+		_, cmd := root.Update(keyCode(tea.KeyEnter))
+		require.NotNil(t, cmd)
+		msg := cmd()
+		_, cmd = root.Update(msg)
+		executeCmd(cmd)
+		phase, ok := root.topScreen().(*phaseScreen)
+		require.True(t, ok)
+		require.NotNil(t, phase.currentRowNode())
+		assert.Equal(t, "DR-3", phase.currentRowNode().id)
+		assert.True(t, phase.isOpen(phase.currentRowNode()))
+		body := phaseBody(phase, 120, phase.bodyHeight())
+		assert.Contains(t, body, "Proposal 3 is long enough")
+	})
+
+	t.Run("enter on the state row and a phase row opens the phase", func(t *testing.T) {
+		for _, id := range []string{"state", "phase:plan"} {
+			root := newTestOverviewRoot(t, 120, 34, ov, newStyles(false))
+			overview := root.topScreen().(*overviewScreen)
+			selectOverviewRow(t, overview, id)
+			_, cmd := root.Update(keyCode(tea.KeyEnter))
+			require.NotNil(t, cmd, id)
+			_, cmd = root.Update(cmd())
+			executeCmd(cmd)
+			phase, ok := root.topScreen().(*phaseScreen)
+			require.True(t, ok, id)
+			assert.Equal(t, artifact.PhasePlan, phase.phase, id)
+		}
+	})
+
+	t.Run("item that is not in the artifact opens only the phase", func(t *testing.T) {
+		missing := app.NeedItem{ID: "bbbbbbb", Text: "later (you)", Phase: artifact.PhaseVerify, Lookup: "bbbbbbb"}
+		custom := ov
+		custom.Needs = []app.NeedItem{missing}
+		custom.More = 0
+		verify := pageFromContent(t, artifact.PhaseVerify, `---
+task_id: M11
+phase: verify
+version: 1
+based_on_plan_version: 1
+based_on_implement_version: 1
+status: complete
+verdict: GO
+blockers: 0
+notes: 0
+verified_commit: abc1234
+---
+
+## Summary
+
+Verify summary.
+`, "verify GO, needs your review", pipeline.StateNeedsReview)
+		custom = overviewForPages("Markdown with goldmark", page, verify)
+		custom.Needs = []app.NeedItem{missing}
+		root := newTestOverviewRoot(t, 120, 34, custom, newStyles(false))
+		overview := root.topScreen().(*overviewScreen)
+		selectOverviewRow(t, overview, "item:bbbbbbb")
+		_, cmd := root.Update(keyCode(tea.KeyEnter))
+		require.NotNil(t, cmd)
+		_, cmd = root.Update(cmd())
+		executeCmd(cmd)
+		phase, ok := root.topScreen().(*phaseScreen)
+		require.True(t, ok)
+		assert.Equal(t, artifact.PhaseVerify, phase.phase)
+	})
+}

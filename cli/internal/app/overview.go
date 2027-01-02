@@ -47,6 +47,8 @@ type NeedItem struct {
 	ID      string
 	Text    string
 	Problem bool
+	Phase   artifact.Phase // the phase whose page holds the item
+	Lookup  string         // the ID without remark, or the first cell of a failed command
 }
 
 // PhaseResult is the state of one phase and its result in a few words.
@@ -153,7 +155,7 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 			Dir: dir, Task: task, Action: action,
 			Documents: task.Documents, Commits: commits,
 		})
-		ov.Needs, ov.NeedTitle, ov.NeedTotal, ov.More, totalText = buildNeeds(view)
+		ov.Needs, ov.NeedTitle, ov.NeedTotal, ov.More, totalText = buildNeeds(view, gatePhase(action))
 		ov.State = totalText
 	} else {
 		ov.NeedTitle = ""

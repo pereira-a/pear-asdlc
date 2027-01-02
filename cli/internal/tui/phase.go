@@ -80,6 +80,95 @@ func (m *phaseScreen) syncPage() {
 	m.tree = buildPhaseTree(page, m.overview.ov.Gate)
 }
 
+// openNeeds opens the sections of the phase that need the user.
+func (m *phaseScreen) openNeeds() {
+	anchor := m.takeAnchor(m.cursorKey)
+	for _, section := range m.tree.sections {
+		if section.needs {
+			m.open[section.key] = true
+		}
+	}
+	m.restoreAnchor(anchor)
+}
+
+// focusItem opens the node with lookup, and its parents, and puts the cursor
+// on it. It looks in the sections that need the user first.
+func (m *phaseScreen) focusItem(lookup string) {
+	lookup = strings.TrimSpace(lookup)
+	if lookup == "" {
+		return
+	}
+	for pass := range 2 {
+		for _, section := range m.tree.sections {
+			if pass == 0 && !section.needs {
+				continue
+			}
+			if node := findPhaseNode(section, lookup); node != nil {
+				m.openPath(node)
+				m.cursorKey = node.key
+				m.cursorPos = 0
+				m.revealCursor()
+				return
+			}
+		}
+	}
+}
+
+// findPhaseNode returns the node with lookup in a subtree.
+func findPhaseNode(node *phaseNode, lookup string) *phaseNode {
+	if phaseNodeMatches(node, lookup) {
+		return node
+	}
+	for _, child := range node.children {
+		if found := findPhaseNode(child, lookup); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// phaseNodeMatches reports whether a node has the ID or first cell text.
+func phaseNodeMatches(node *phaseNode, lookup string) bool {
+	if node.id != "" && node.id == lookup {
+		return true
+	}
+	if node.firstCell != "" && node.firstCell == lookup {
+		return true
+	}
+	if node.section {
+		if strings.EqualFold(node.heading, lookup) || strings.EqualFold(node.title, lookup) {
+			return true
+		}
+	}
+	return false
+}
+
+// openPath opens a node and all its parents.
+func (m *phaseScreen) openPath(node *phaseNode) {
+	for current := node; current != nil; current = current.parent {
+		m.open[current.key] = true
+	}
+}
+
+// revealCursor scrolls until the cursor row is on the screen.
+func (m *phaseScreen) revealCursor() {
+	layout := m.currentLayout()
+	m.keepCursorIn(layout.rows)
+	if len(layout.rows) == 0 {
+		return
+	}
+	height := m.bodyHeight()
+	maxOffset := max(len(layout.lines)-height, 0)
+	first := rowFirstLine(layout, m.cursorPos)
+	if first < m.offset {
+		m.offset = first
+	}
+	if first >= m.offset+height {
+		m.offset = first - height + 1
+	}
+	m.offset = clampOffset(m.offset, maxOffset)
+}
+
 // update handles one message of the phase screen.
 func (m *phaseScreen) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {

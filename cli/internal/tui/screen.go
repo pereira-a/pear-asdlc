@@ -18,6 +18,9 @@ const (
 	keyRight     = "right"
 	actionLink   = "link"
 	actionSpec   = "spec"
+	actionPhase  = "phase"
+	actionItem   = "item"
+	actionMore   = "more"
 	noticeNoTask = "No task needs you."
 
 	// overviewSelected names the overview row in a sidebar or header line.

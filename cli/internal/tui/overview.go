@@ -114,6 +114,12 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return openLink(m.ctx, m.ov.Link)
 		case actionSpec:
 			return m.openSpec()
+		case actionPhase:
+			return openPhaseCmd(row.phase, "")
+		case actionItem:
+			return openPhaseCmd(row.phase, row.item)
+		case actionMore:
+			return openPhaseNeedsCmd(row.phase)
 		default:
 			return noticeCmd("There is nothing to open here yet.")
 		}
@@ -241,6 +247,7 @@ func (m *overviewScreen) keys() []key.Binding {
 		bindings = append(bindings, key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "editor")))
 	}
 	bindings = append(bindings,
+		key.NewBinding(key.WithKeys("1", "2", "3", "4", "5", "6"), key.WithHelp("1-6", "phase")),
 		key.NewBinding(key.WithKeys(keyEsc), key.WithHelp(keyEsc, "tasks")),
 		key.NewBinding(key.WithKeys("w"), key.WithHelp("w", "next that needs you")),
 		key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keys")),

@@ -9,14 +9,18 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
 // ovRow is one cursorable row of the overview.
 type ovRow struct {
-	id    string
-	enter string
-	open  string
+	id       string
+	enter    string
+	open     string
+	phase    artifact.Phase
+	item     string
+	allNeeds bool
 }
 
 // ovSpan is one styled text part of a line.
@@ -69,7 +73,8 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 		b.addNonRow(styled(" ✗ "+cleanText(m.lastErr.Error()), m.styles.errorStyle))
 	}
 	if m.ov.Broken != "" {
-		b.addRow(ovRow{id: "state", open: "broken"}, m.stateLines(limit))
+		brokenPhase, _ := artifact.ParsePhase(strings.TrimSuffix(m.ov.Broken, ".md"))
+		b.addRow(ovRow{id: "state", enter: actionPhase, open: "broken", phase: brokenPhase}, m.stateLines(limit))
 		b.addNonRow()
 		b.addRow(ovRow{id: actionSpec, enter: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
 		return b.lines, b.rows
@@ -82,7 +87,9 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 		b.addNonRow()
 		b.addNonRow(plain(" Phases"))
 		for _, phase := range m.ov.Phases {
-			b.addRow(ovRow{id: "phase:" + string(phase.Phase)}, m.phaseLines(phase, limit))
+			b.addRow(ovRow{
+				id: "phase:" + string(phase.Phase), enter: actionPhase, phase: phase.Phase,
+			}, m.phaseLines(phase, limit))
 		}
 	}
 	m.addChanges(b, limit)
@@ -97,7 +104,12 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 
 // addTopRows adds the rows from the state to the choices.
 func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
-	b.addRow(ovRow{id: "state"}, m.stateLines(limit))
+	stateRow := ovRow{id: "state"}
+	if m.ov.Current != "" {
+		stateRow.enter = actionPhase
+		stateRow.phase = m.ov.Current
+	}
+	b.addRow(stateRow, m.stateLines(limit))
 	if m.ov.Detail != "" {
 		b.addRow(ovRow{id: "detail"}, wrapRowLines("  ", cleanText(m.ov.Detail), lipgloss.NewStyle(), limit))
 	}
@@ -199,10 +211,26 @@ func (m *overviewScreen) addNeeds(b *ovBuilder, limit int) {
 		} else {
 			spans = append(spans, plain(text))
 		}
-		b.addRow(ovRow{id: "item:" + item.ID}, [][]ovSpan{spans})
+		phase := item.Phase
+		if phase == "" {
+			phase = m.ov.Current
+		}
+		lookup := item.Lookup
+		if lookup == "" {
+			lookup = stripRemarkID(item.ID)
+		}
+		b.addRow(ovRow{
+			id: "item:" + item.ID, enter: actionItem, phase: phase, item: lookup,
+		}, [][]ovSpan{spans})
 	}
 	if m.ov.More > 0 {
-		b.addRow(ovRow{id: "more"}, [][]ovSpan{{
+		phase := m.ov.Current
+		if len(m.ov.Needs) > 0 && m.ov.Needs[0].Phase != "" {
+			phase = m.ov.Needs[0].Phase
+		}
+		b.addRow(ovRow{
+			id: "more", enter: actionMore, phase: phase, allNeeds: true,
+		}, [][]ovSpan{{
 			styled("  "+strconv.Itoa(m.ov.More)+" more", m.styles.needFaint),
 		}})
 	}
@@ -306,6 +334,14 @@ func wrapChoices(choices []string, limit int) []string {
 	}
 	lines = append(lines, current)
 	return lines
+}
+
+// stripRemarkID returns an ID without a text in parentheses.
+func stripRemarkID(id string) string {
+	if before, _, ok := strings.Cut(id, " ("); ok && strings.TrimSpace(before) != "" {
+		return strings.TrimSpace(before)
+	}
+	return strings.TrimSpace(id)
 }
 
 // countNoun returns a count with a singular or plural noun.
