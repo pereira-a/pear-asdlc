@@ -444,9 +444,12 @@ func CopyIgnored(ctx context.Context, opts Options, target string) error {
 	if err != nil {
 		return err
 	}
-	if len(opts.Worktree.Setup) == 0 {
-		for _, env := range plan.pyvenv {
-			opts.notice(fmt.Sprintf("pear did not copy the Python environment %s. Add worktree.setup to pear.yaml to make one.", env))
+	if len(opts.Worktree.Setup) == 0 && len(plan.pyvenv) > 0 {
+		slices.Sort(plan.pyvenv)
+		if len(plan.pyvenv) == 1 {
+			opts.notice(fmt.Sprintf("pear did not copy the Python environment %s. Add worktree.setup to pear.yaml to make one.", plan.pyvenv[0]))
+		} else {
+			opts.notice(fmt.Sprintf("pear did not copy the Python environments %s. Add worktree.setup to pear.yaml to make them.", strings.Join(plan.pyvenv, ", ")))
 		}
 	}
 	if len(plan.items) == 0 {

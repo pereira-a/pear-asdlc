@@ -434,3 +434,23 @@ func TestCopyItemsKeepsCreatedParentTimes(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, parentTime.Equal(info.ModTime()), info.ModTime())
 }
+
+func TestEnsureNoticesAllPythonEnvironmentsOnce(t *testing.T) {
+	root := newCopyProject(t, ".agents/work/\n.venv/\ntools/\n", "#!/bin/sh\n")
+	writeFileMode(t, filepath.Join(root, ".venv", "pyvenv.cfg"), "home = /usr/bin\n", 0o644)
+	writeFileMode(t, filepath.Join(root, ".venv", "bin", "python"), "python", 0o755)
+	writeFileMode(t, filepath.Join(root, "tools", ".venv", "pyvenv.cfg"), "home = /usr/bin\n", 0o644)
+	taskDir := makeTask(t, root, "M9")
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var notices []string
+
+	_, err := Ensure(context.Background(), Options{
+		Root: root, Dir: taskDir, TaskID: "M9",
+		Notice: func(lines ...string) { notices = append(notices, lines...) },
+	})
+
+	require.NoError(t, err)
+	require.Len(t, notices, 2)
+	assert.True(t, strings.HasPrefix(notices[0], "pear makes a worktree for M9 in "))
+	assert.Equal(t, "pear did not copy the Python environments .venv, tools/.venv. Add worktree.setup to pear.yaml to make them.", notices[1])
+}
