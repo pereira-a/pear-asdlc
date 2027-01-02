@@ -262,10 +262,10 @@ func TestAppDoesNotOpenChangedPR(t *testing.T) {
 		require.NotNil(t, gate)
 		require.NoError(t, a.Apply(context.Background(), gate, approve))
 
-		task, _, err := run.ReadState(context.Background(), root, dir, specPath)
+		task, status, err := run.ReadState(context.Background(), root, dir, specPath)
 		require.NoError(t, err)
 		editPR(t, dir, "The description.", "The new description.")
-		require.NoError(t, runner.OpenPR(context.Background(), task))
+		require.NoError(t, runner.OpenPR(context.Background(), task, status.Next))
 
 		assert.Equal(t, 0, fake.sessionCount())
 		assert.NotContains(t, rec.events, "started pr")

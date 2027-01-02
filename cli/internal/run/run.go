@@ -17,6 +17,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
 // PhaseError is a failure of one phase session. It carries the phase, the
@@ -60,11 +61,27 @@ type Runner struct {
 	SkipVerify bool // skip the next run of verify
 
 	skillsChecked bool
+	lock          *runstate.Lock
+	record        *activeRun
 }
 
 // Run runs the phases until a gate, a failure or the end of the task.
 // It returns nil and no error when the task is done.
 func (r *Runner) Run(ctx context.Context) (*Gate, error) {
+	var gate *Gate
+	err := r.work(ctx, func(ctx context.Context) error {
+		var err error
+		gate, err = r.run(ctx)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gate, nil
+}
+
+// run runs the phases while the caller holds the lock.
+func (r *Runner) run(ctx context.Context) (*Gate, error) {
 	if err := r.CheckSkills(ctx); err != nil {
 		return nil, err
 	}
@@ -79,7 +96,7 @@ func (r *Runner) Run(ctx context.Context) (*Gate, error) {
 		case pipeline.ActionAsk:
 			return r.newGate(ctx, task, status.Next)
 		case pipeline.ActionOpen:
-			err = r.OpenPR(ctx, task)
+			err = r.openPR(ctx, task)
 		case pipeline.ActionRun:
 			err = r.runAction(ctx, task, status)
 		default:
@@ -169,6 +186,10 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 		return sessionResult{err: err}
 	}
 	logPath := r.logPath(logPrefix)
+	started := time.Now().UTC()
+	if err := r.startSessionRecord(phase, logPath, started); err != nil {
+		return sessionResult{err: err}
+	}
 	r.Progress.PhaseStarted(phase, r.Config.Model(phase), note)
 	text, runErr := pi.Run(ctx, pi.Session{
 		Dir:       r.Root,
@@ -177,6 +198,8 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 		Prompt:    promptText,
 		LogPath:   logPath,
 		Activity:  r.Progress.Activity,
+		LockFile:  r.lockFile(),
+		Started:   r.agentStarted,
 	})
 	r.Progress.SessionEnded()
 	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
