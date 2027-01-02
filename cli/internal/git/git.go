@@ -242,6 +242,16 @@ func GitPath(ctx context.Context, dir, name string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
+// PathInCommit reports whether path exists in commit of dir.
+func PathInCommit(ctx context.Context, dir, commit, path string) (bool, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "ls-tree", "-z", "--name-only", commit, "--", path)
+	stdout, err := cmd.Output()
+	if err != nil {
+		return false, gitError("git ls-tree "+commit+" "+path, err)
+	}
+	return len(stdout) > 0, nil
+}
+
 // gitError names the command and gives its stderr text, or err without one.
 func gitError(command string, err error) error {
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(bytes.TrimSpace(exitErr.Stderr)) > 0 {
