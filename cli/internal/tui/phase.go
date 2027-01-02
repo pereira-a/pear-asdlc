@@ -473,16 +473,11 @@ func (m *phaseScreen) missingNotice() string {
 	return string(m.phase) + " has no artifact now."
 }
 
-// phaseNodeExpandable reports whether a node has something to open.
+// phaseNodeExpandable reports whether a row opens. Every row of the tree does,
+// also one with only a title: the closed line can cut it at any width. The row
+// of the original text is always complete.
 func phaseNodeExpandable(node *phaseNode) bool {
-	return node != nil && (len(node.parts) > 0 || len(node.children) > 0 || node.problem != "")
-}
-
-// expandableNodes returns the nodes of the tree that have something to open.
-func (m *phaseScreen) expandableNodes() []*phaseNode {
-	return slices.DeleteFunc(allPhaseNodes(m.tree), func(node *phaseNode) bool {
-		return !phaseNodeExpandable(node)
-	})
+	return node != nil && node.key != rawRowKey
 }
 
 // isOpen reports whether a node is open.
@@ -715,7 +710,7 @@ func (m *phaseScreen) closeCurrent() {
 
 // toggleAll opens everything when something is closed, else closes everything.
 func (m *phaseScreen) toggleAll() {
-	nodes := m.expandableNodes()
+	nodes := allPhaseNodes(m.tree)
 	if len(nodes) == 0 {
 		return
 	}
@@ -747,12 +742,7 @@ func (m *phaseScreen) toggleAll() {
 
 // allOpen reports whether every node is open.
 func (m *phaseScreen) allOpen(nodes []*phaseNode) bool {
-	for _, node := range nodes {
-		if !m.isOpen(node) {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(nodes, func(node *phaseNode) bool { return !m.isOpen(node) })
 }
 
 // allPhaseNodes returns every node of a tree.
@@ -810,7 +800,7 @@ func (m *phaseScreen) keys() []key.Binding {
 			key.WithKeys(keyEnter, keyRight, "l", "left", "h"),
 			key.WithHelp(keyEnter, enterHelp)))
 	}
-	nodes := m.expandableNodes()
+	nodes := allPhaseNodes(m.tree)
 	if len(nodes) > 0 {
 		zHelp := "expand all"
 		if m.allOpen(nodes) {

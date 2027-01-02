@@ -491,11 +491,11 @@ Ingest summary.
 	ov := overviewForPages("Markdown with goldmark", page, ingest)
 	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
 	s.handleKey(keyText('z'))
-	for _, node := range s.expandableNodes() {
+	for _, node := range allPhaseNodes(s.tree) {
 		assert.True(t, s.isOpen(node), node.key)
 	}
 	s.handleKey(keyText('z'))
-	for _, node := range s.expandableNodes() {
+	for _, node := range allPhaseNodes(s.tree) {
 		assert.False(t, s.isOpen(node), node.key)
 	}
 
@@ -1611,18 +1611,18 @@ func TestPhaseZMixesOpenRows(t *testing.T) {
 	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
 	s.handleKey(keyCode(tea.KeyEnter))
 	s.handleKey(keyText('z'))
-	for _, node := range s.expandableNodes() {
+	for _, node := range allPhaseNodes(s.tree) {
 		assert.True(t, s.isOpen(node), node.key)
 	}
 	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
 	s.handleKey(keyCode(tea.KeyEnter))
 	assert.False(t, s.isOpen(s.findNodeByID("DR-1")))
 	s.handleKey(keyText('z'))
-	for _, node := range s.expandableNodes() {
+	for _, node := range allPhaseNodes(s.tree) {
 		assert.True(t, s.isOpen(node), node.key)
 	}
 	s.handleKey(keyText('z'))
-	for _, node := range s.expandableNodes() {
+	for _, node := range allPhaseNodes(s.tree) {
 		assert.False(t, s.isOpen(node), node.key)
 	}
 }

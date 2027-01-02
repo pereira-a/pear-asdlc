@@ -1,0 +1,146 @@
+package tui
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+)
+
+// longTitle returns a title that is wider than a screen of 120 columns and ends
+// with a word that only the complete title has.
+func longTitle(end string) string {
+	return strings.Repeat("word ", 40) + end
+}
+
+// titleOnlyPlan has rows that have only a title: nothing else to show when
+// they are open.
+func titleOnlyPlan(short string) string {
+	return `---
+task_id: M11
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+decisions_for_review: 0
+phases: 0
+steps: 0
+---
+
+# Plan: ` + longTitle("endheading") + `
+
+## Notes
+
+| ID | Note |
+|----|------|
+| N-1 | ` + longTitle("endnote") + ` |
+| N-2 | ` + short + ` |
+
+## Single
+
+| Entry |
+|-------|
+| ` + longTitle("endsingle") + ` |
+
+## Not planned
+
+| Item | Reason |
+|------|--------|
+| ` + longTitle("enditem") + ` | |
+`
+}
+
+// titleEnds are the last words of the titles of titleOnlyPlan. short is the
+// last word of a title that fits at 120 columns and is cut at 80.
+var titleEnds = []string{"endheading", "endnote", "endshort", "endsingle", "enditem"}
+
+func titleOnlyScreen(t *testing.T, width int) *phaseScreen {
+	t.Helper()
+	short := strings.Repeat("word ", 14) + "endshort"
+	page := pageFromContent(t, artifact.PhasePlan, titleOnlyPlan(short), "plan", pipeline.StateDone)
+	s := newTestPhaseScreen(width, 40, overviewForPages("Cut titles", page), artifact.PhasePlan, false)
+	for _, node := range allPhaseNodes(s.tree) {
+		if node.section {
+			s.open[node.key] = true
+		}
+	}
+	return s
+}
+
+func layoutText(s *phaseScreen) string {
+	var out []string
+	for _, line := range s.currentLayout().lines {
+		out = append(out, spansText(line.spans))
+	}
+	return strings.Join(out, "\n")
+}
+
+func resizePhase(s *phaseScreen, width int) {
+	s.update(tea.WindowSizeMsg{Width: width, Height: 40})
+}
+
+// openRowWithEnter presses enter on the row whose title ends with end.
+func openRowWithEnter(t *testing.T, s *phaseScreen, end string) {
+	t.Helper()
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return !n.section && strings.HasSuffix(n.title, end) })
+	require.Contains(t, keysText(s.keys()), "enter expand", end)
+	s.handleKey(keyCode(tea.KeyEnter))
+}
+
+// endsAt returns the title ends whose rows are cut at width.
+func endsAt(width int) []string {
+	return slices.DeleteFunc(slices.Clone(titleEnds), func(end string) bool {
+		return end == "endshort" && width == 120
+	})
+}
+
+func assertAllText(t *testing.T, s *phaseScreen, ends []string) {
+	t.Helper()
+	text := layoutText(s)
+	for _, end := range ends {
+		assert.Contains(t, text, end, "at %d columns", s.width)
+	}
+}
+
+func TestPhaseTitleOnlyRowsShowTheirCompleteText(t *testing.T) {
+	for _, width := range []int{80, 120} {
+		t.Run(strconv.Itoa(width)+" enter", func(t *testing.T) {
+			s := titleOnlyScreen(t, width)
+			for _, end := range endsAt(width) {
+				require.NotContains(t, layoutText(s), end, "the title starts cut")
+				openRowWithEnter(t, s, end)
+				assert.Contains(t, layoutText(s), end)
+			}
+			resizePhase(s, 200-width)
+			resizePhase(s, width)
+			assertAllText(t, s, endsAt(width))
+		})
+		t.Run(strconv.Itoa(width)+" z", func(t *testing.T) {
+			s := titleOnlyScreen(t, width)
+			clear(s.open)
+			s.handleKey(keyText('z'))
+			for _, size := range []int{width, 200 - width, width} {
+				resizePhase(s, size)
+				assertAllText(t, s, titleEnds)
+				assert.NotContains(t, layoutText(s), "…", "at %d columns", size)
+			}
+		})
+	}
+	t.Run("a row that fits opens after the terminal gets narrower", func(t *testing.T) {
+		s := titleOnlyScreen(t, 120)
+		require.Contains(t, layoutText(s), "endshort")
+		resizePhase(s, 80)
+		require.NotContains(t, layoutText(s), "endshort")
+		openRowWithEnter(t, s, "endshort")
+		assert.Contains(t, layoutText(s), "endshort")
+	})
+}
