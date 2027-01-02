@@ -124,9 +124,17 @@ func TestPlanCopy(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			source := treeOf(tc.source...)
+			root := t.TempDir()
+			for _, path := range tc.source {
+				full := filepath.Join(root, filepath.FromSlash(path))
+				require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+				require.NoError(t, os.WriteFile(full, []byte("x"), 0o644))
+			}
+			entries := normaliseEntries(tc.entries)
+			source, err := buildSourceTree(root, entries, tc.excluded)
+			require.NoError(t, err)
 			dest := treeOf(tc.dest...)
-			plan, err := planCopy(context.Background(), normaliseEntries(tc.entries), source, dest, tc.excluded)
+			plan, err := planCopy(context.Background(), entries, source, dest, tc.excluded)
 			require.NoError(t, err)
 			assert.Equal(t, tc.items, plan.items)
 			assert.Equal(t, tc.pyvenv, plan.pyvenv)

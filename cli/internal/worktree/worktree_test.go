@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pereira-a/pear-asdlc/cli/internal/config"
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 )
 
@@ -395,4 +396,308 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git %v: %s", args, out)
 	return strings.TrimSpace(string(out))
+}
+
+func worktreeEntries(t *testing.T, folder string) []string {
+	t.Helper()
+	var entries []string
+	err := filepath.WalkDir(folder, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(folder, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." || rel == ".git" {
+			return nil
+		}
+		entries = append(entries, filepath.ToSlash(rel))
+		return nil
+	})
+	require.NoError(t, err)
+	return entries
+}
+
+func TestEnsureLeavesOutExcludedPathsInsideIgnoredFolders(t *testing.T) {
+	root := newCopyProject(t, ".agents/work/\ndata/\nnode_modules/\n", "#!/bin/sh\n")
+	writeFileMode(t, filepath.Join(root, "data", "small"), "small", 0o644)
+	writeFileMode(t, filepath.Join(root, "data", "big", "blob"), "blob", 0o644)
+	writeFileMode(t, filepath.Join(root, "node_modules", "pkg", "index.js"), "index", 0o644)
+	writeFileMode(t, filepath.Join(root, "node_modules", ".cache", "x"), "cache", 0o644)
+	taskDir := makeTask(t, root, "M9")
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	folder, err := Ensure(context.Background(), Options{
+		Root: root, Dir: taskDir, TaskID: "M9",
+		Worktree: config.Worktree{Exclude: []string{"data/big", "node_modules/.cache"}},
+	})
+
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(folder, "data", "small"))
+	assert.FileExists(t, filepath.Join(folder, "node_modules", "pkg", "index.js"))
+	assert.NoDirExists(t, filepath.Join(folder, "data", "big"))
+	assert.NoDirExists(t, filepath.Join(folder, "node_modules", ".cache"))
+}
+
+func TestEnsureLeavesOutExcludedPathWithoutOpeningIt(t *testing.T) {
+	t.Run("folder with mode 000", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can read a folder with mode 000")
+		}
+		root := newCopyProject(t, ".agents/work/\ndata/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "data", "ok"), "ok", 0o644)
+		writeFileMode(t, filepath.Join(root, "data", "pg", "blob"), "blob", 0o644)
+		require.NoError(t, os.Chmod(filepath.Join(root, "data", "pg"), 0o000))
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "data", "pg"), 0o755) })
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Worktree: config.Worktree{Exclude: []string{"data/pg"}},
+		})
+
+		require.NoError(t, err)
+		assert.FileExists(t, filepath.Join(folder, "data", "ok"))
+		assert.NoDirExists(t, filepath.Join(folder, "data", "pg"))
+	})
+
+	t.Run("excluded path one level deeper", func(t *testing.T) {
+		root := newCopyProject(t, ".agents/work/\ndata/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "data", "top"), "top", 0o644)
+		writeFileMode(t, filepath.Join(root, "data", "a", "keep"), "keep", 0o644)
+		writeFileMode(t, filepath.Join(root, "data", "a", "b", "secret"), "secret", 0o644)
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Worktree: config.Worktree{Exclude: []string{"data/a/b"}},
+		})
+
+		require.NoError(t, err)
+		assert.FileExists(t, filepath.Join(folder, "data", "top"))
+		assert.FileExists(t, filepath.Join(folder, "data", "a", "keep"))
+		assert.NoDirExists(t, filepath.Join(folder, "data", "a", "b"))
+	})
+}
+
+func TestEnsureExcludesVariousPaths(t *testing.T) {
+	t.Run("file inside ignored folder", func(t *testing.T) {
+		root := newCopyProject(t, ".agents/work/\ndata/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "data", "keep.txt"), "keep", 0o644)
+		writeFileMode(t, filepath.Join(root, "data", "secret.txt"), "secret", 0o644)
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Worktree: config.Worktree{Exclude: []string{"data/secret.txt"}},
+		})
+
+		require.NoError(t, err)
+		assert.FileExists(t, filepath.Join(folder, "data", "keep.txt"))
+		assert.NoFileExists(t, filepath.Join(folder, "data", "secret.txt"))
+	})
+
+	t.Run("path that does not exist", func(t *testing.T) {
+		root := newCopyProject(t, ".agents/work/\ndata/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "data", "ok"), "ok", 0o644)
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Worktree: config.Worktree{Exclude: []string{"data/missing"}},
+		})
+
+		require.NoError(t, err)
+		assert.FileExists(t, filepath.Join(folder, "data", "ok"))
+	})
+
+	t.Run("trailing slash", func(t *testing.T) {
+		root := newCopyProject(t, ".agents/work/\ndata/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "data", "keep"), "keep", 0o644)
+		writeFileMode(t, filepath.Join(root, "data", "big", "x"), "x", 0o644)
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Worktree: config.Worktree{Exclude: []string{"data/big/"}},
+		})
+
+		require.NoError(t, err)
+		assert.FileExists(t, filepath.Join(folder, "data", "keep"))
+		assert.NoDirExists(t, filepath.Join(folder, "data", "big"))
+	})
+
+	t.Run("path above an ignored folder", func(t *testing.T) {
+		root := newCopyProject(t, ".agents/work/\ntools/build/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "tools", "build", "out"), "out", 0o644)
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Worktree: config.Worktree{Exclude: []string{"tools"}},
+		})
+
+		require.NoError(t, err)
+		assert.NoDirExists(t, filepath.Join(folder, "tools"))
+	})
+
+	t.Run("name that only starts the same", func(t *testing.T) {
+		root := newCopyProject(t, ".agents/work/\ndata/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "data", "big", "a"), "a", 0o644)
+		writeFileMode(t, filepath.Join(root, "data", "bigger", "b"), "b", 0o644)
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Worktree: config.Worktree{Exclude: []string{"data/big"}},
+		})
+
+		require.NoError(t, err)
+		assert.NoFileExists(t, filepath.Join(folder, "data", "big", "a"))
+		assert.FileExists(t, filepath.Join(folder, "data", "bigger", "b"))
+	})
+}
+
+func TestEnsureCopiesAgentsNotesButNoTasks(t *testing.T) {
+	root := newCopyProject(t, ".agents/\n", "#!/bin/sh\n")
+	writeFileMode(t, filepath.Join(root, ".agents", "notes", "x"), "notes", 0o644)
+	taskDir := makeTask(t, root, "M9")
+	writeArtifactFile(t, filepath.Join(root, ".agents", "work", "M10", "spec.md"), "m10")
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	folder, err := Ensure(context.Background(), Options{Root: root, Dir: taskDir, TaskID: "M9"})
+
+	require.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(folder, ".agents", "notes", "x"))
+	require.NoError(t, err)
+	assert.Equal(t, "notes", string(data))
+	entries, err := os.ReadDir(filepath.Join(folder, ".agents", "work"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "M9", entries[0].Name())
+	info, err := os.Lstat(filepath.Join(folder, ".agents", "work", "M9"))
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&os.ModeSymlink)
+	assert.NoDirExists(t, filepath.Join(folder, ".agents", "work", "M10"))
+}
+
+func TestEnsureNoticesPythonEnvironmentInIgnoredFolder(t *testing.T) {
+	t.Run("inside an ignored folder", func(t *testing.T) {
+		root := newCopyProject(t, ".agents/work/\ndeps/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "deps", ".venv", "pyvenv.cfg"), "home = /usr/bin\n", 0o644)
+		writeFileMode(t, filepath.Join(root, "deps", ".venv", "bin", "python"), "python", 0o755)
+		writeFileMode(t, filepath.Join(root, "deps", "pkg", "file"), "file", 0o644)
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		var notices []string
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Notice: func(lines ...string) { notices = append(notices, lines...) },
+		})
+
+		require.NoError(t, err)
+		assert.FileExists(t, filepath.Join(folder, "deps", "pkg", "file"))
+		assert.NoDirExists(t, filepath.Join(folder, "deps", ".venv"))
+		require.Len(t, notices, 2)
+		assert.Equal(t, "pear did not copy the Python environment deps/.venv. Add worktree.setup to pear.yaml to make one.", notices[1])
+	})
+
+	t.Run("excluded environment gives no notice", func(t *testing.T) {
+		root := newCopyProject(t, ".agents/work/\ndata/\n", "#!/bin/sh\n")
+		writeFileMode(t, filepath.Join(root, "data", "venv", "pyvenv.cfg"), "home = /usr/bin\n", 0o644)
+		writeFileMode(t, filepath.Join(root, "data", "venv", "bin", "python"), "python", 0o755)
+		writeFileMode(t, filepath.Join(root, "data", "keep"), "keep", 0o644)
+		taskDir := makeTask(t, root, "M9")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		var notices []string
+
+		folder, err := Ensure(context.Background(), Options{
+			Root: root, Dir: taskDir, TaskID: "M9",
+			Worktree: config.Worktree{Exclude: []string{"data/venv"}},
+			Notice:   func(lines ...string) { notices = append(notices, lines...) },
+		})
+
+		require.NoError(t, err)
+		assert.FileExists(t, filepath.Join(folder, "data", "keep"))
+		assert.NoDirExists(t, filepath.Join(folder, "data", "venv"))
+		require.Len(t, notices, 1)
+	})
+}
+
+func TestEnsureExcludesAllTogetherCompleteFileList(t *testing.T) {
+	root := newCopyProject(t, ".agents/\ndata/\nnode_modules/\ntools/build/\ndeps/\n", "#!/bin/sh\n")
+	files := map[string]string{
+		".agents/notes/x":           "notes",
+		".agents/work/M10/spec.md":  "m10",
+		"data/small":                "small",
+		"data/big/blob":             "blob",
+		"data/a/b/secret":           "secret",
+		"data/a/keep":               "keep",
+		"data/top":                  "top",
+		"data/secret.txt":           "secret",
+		"data/bigger/b":             "b",
+		"data/venv/pyvenv.cfg":      "home = /usr/bin\n",
+		"node_modules/pkg/index.js": "index",
+		"node_modules/.cache/x":     "cache",
+		"tools/build/out":           "out",
+		"deps/.venv/pyvenv.cfg":     "home = /usr/bin\n",
+		"deps/.venv/bin/python":     "python",
+		"deps/file":                 "file",
+	}
+	for name, content := range files {
+		writeArtifactFile(t, filepath.Join(root, filepath.FromSlash(name)), content)
+	}
+	taskDir := makeTask(t, root, "M9")
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var notices []string
+
+	folder, err := Ensure(context.Background(), Options{
+		Root: root, Dir: taskDir, TaskID: "M9",
+		Worktree: config.Worktree{Exclude: []string{
+			"data/big", "data/a/b", "data/secret.txt", "data/missing",
+			"data/big/", "data/venv", "node_modules/.cache", "tools",
+		}},
+		Notice: func(lines ...string) { notices = append(notices, lines...) },
+	})
+
+	require.NoError(t, err)
+	expected := []string{
+		".agents",
+		".agents/notes",
+		".agents/notes/x",
+		".agents/work",
+		".agents/work/M9",
+		".gitignore",
+		"data",
+		"data/a",
+		"data/a/keep",
+		"data/bigger",
+		"data/bigger/b",
+		"data/small",
+		"data/top",
+		"deps",
+		"deps/file",
+		"node_modules",
+		"node_modules/pkg",
+		"node_modules/pkg/index.js",
+		"test.sh",
+	}
+	assert.Equal(t, expected, worktreeEntries(t, folder))
+	require.Len(t, notices, 2)
+	assert.Equal(t, "pear did not copy the Python environment deps/.venv. Add worktree.setup to pear.yaml to make one.", notices[1])
+}
+
+func writeArtifactFile(t *testing.T, path, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 }

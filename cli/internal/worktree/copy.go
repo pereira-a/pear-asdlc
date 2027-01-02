@@ -320,13 +320,14 @@ func buildSourceTree(root string, entries []ignoreEntry, excluded []string) (*tr
 		}
 		tree.add(entry.path, kind)
 	}
-	markPythonEnvs(root, "", tree)
+	markPythonEnvs(root, "", tree, ex)
 	return tree, nil
 }
 
 // markPythonEnvs marks every folder below the tree root that has pyvenv.cfg
-// on disk, also when pyvenv.cfg itself is not ignored.
-func markPythonEnvs(root, rel string, node *treeNode) {
+// on disk, also when pyvenv.cfg itself is not ignored. It does not look into
+// excluded paths.
+func markPythonEnvs(root, rel string, node *treeNode, excluded []string) {
 	names := make([]string, 0, len(node.children))
 	for name := range node.children {
 		names = append(names, name)
@@ -341,11 +342,14 @@ func markPythonEnvs(root, rel string, node *treeNode) {
 		if rel != "" {
 			childRel = rel + "/" + name
 		}
+		if isExcludedPath(childRel, excluded) {
+			continue
+		}
 		cfg := filepath.Join(root, filepath.FromSlash(childRel), "pyvenv.cfg")
 		if info, err := os.Lstat(cfg); err == nil && !info.IsDir() {
 			child.children["pyvenv.cfg"] = &treeNode{kind: kindFile}
 		}
-		markPythonEnvs(root, childRel, child)
+		markPythonEnvs(root, childRel, child, excluded)
 	}
 }
 
@@ -366,6 +370,7 @@ func walkDirContents(root, rel string, node *treeNode, excluded []string) error 
 			childRel = rel + "/" + entry.Name()
 		}
 		if excluded != nil && isExcludedPath(childRel, excluded) {
+			addExcludedNode(node, entry)
 			continue
 		}
 		childFull := filepath.Join(full, entry.Name())
@@ -387,6 +392,17 @@ func walkDirContents(root, rel string, node *treeNode, excluded []string) error 
 		node.add(entry.Name(), kind)
 	}
 	return nil
+}
+
+// addExcludedNode records an excluded path in the tree without opening it.
+func addExcludedNode(node *treeNode, entry fs.DirEntry) {
+	kind := kindFile
+	if entry.IsDir() {
+		kind = kindDir
+	} else if entry.Type()&os.ModeSymlink != 0 {
+		kind = kindSymlink
+	}
+	node.add(entry.Name(), kind)
 }
 
 // readTree builds the tree of every path in root. It never follows links.
