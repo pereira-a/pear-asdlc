@@ -116,7 +116,7 @@ func TestLiveWriterLimitIsForTheFileAcrossTools(t *testing.T) {
 		return writes
 	}
 
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		id := fmt.Sprintf("t%d", i)
 		lw.update(id, []byte(id+"\n"))
 		lw.toolEnd(id)
