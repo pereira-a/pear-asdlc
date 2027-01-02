@@ -42,6 +42,32 @@ func Load(dir string) (Task, error) {
 	return task, nil
 }
 
+// FileErrors returns every *FileError in err, also inside a joined error.
+func FileErrors(err error) []*FileError {
+	var out []*FileError
+	var walk func(error)
+	walk = func(err error) {
+		if err == nil {
+			return
+		}
+		if fileErr, ok := err.(*FileError); ok {
+			out = append(out, fileErr)
+			return
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, child := range joined.Unwrap() {
+				walk(child)
+			}
+			return
+		}
+		if next := errors.Unwrap(err); next != nil {
+			walk(next)
+		}
+	}
+	walk(err)
+	return out
+}
+
 // parseDocument builds the typed artifact from a document that was already read.
 // A missing file gives a nil artifact.
 func parseDocument[T any](doc *Document, parse func(*fields) (*T, []error)) (*T, error) {

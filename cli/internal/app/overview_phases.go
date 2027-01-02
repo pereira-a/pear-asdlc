@@ -2,26 +2,28 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/outline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
 // phaseResults returns the six phase states with their result texts.
-func phaseResults(task artifact.Task, status pipeline.Status) []PhaseResult {
+func phaseResults(task artifact.Task, status pipeline.Status, outlines map[artifact.Phase]outline.Outline) []PhaseResult {
 	results := make([]PhaseResult, 0, len(status.Phases))
 	for _, phase := range status.Phases {
 		results = append(results, PhaseResult{
 			PhaseStatus: phase,
-			Result:      phaseResultText(task, status, phase),
+			Result:      phaseResultText(task, status, phase, outlines),
 		})
 	}
 	return results
 }
 
 // phaseResultText returns the result text of one phase.
-func phaseResultText(task artifact.Task, status pipeline.Status, phase pipeline.PhaseStatus) string {
+func phaseResultText(task artifact.Task, status pipeline.Status, phase pipeline.PhaseStatus, outlines map[artifact.Phase]outline.Outline) string {
 	if phase.State == pipeline.StateOutOfDate {
 		return "out of date: " + phase.Reason
 	}
@@ -34,13 +36,16 @@ func phaseResultText(task artifact.Task, status pipeline.Status, phase pipeline.
 	var parts []string
 	switch phase.Phase {
 	case artifact.PhaseIngest:
-		doc := task.Documents[artifact.PhaseIngest]
-		parts = appendCountField(parts, doc, "open_questions", "open question")
-		parts = appendCountField(parts, doc, "assumptions", "assumption")
+		out := outlines[artifact.PhaseIngest]
+		parts = appendOutlineCount(parts, out, "criterion", "criteria", "Acceptance criteria")
+		parts = appendOutlineCount(parts, out, "open question", "open questions", "Blocking questions", "Other questions")
+		parts = appendOutlineCount(parts, out, "assumption", "assumptions", "Assumptions")
 	case artifact.PhaseResearch:
-		doc := task.Documents[artifact.PhaseResearch]
-		parts = appendCountField(parts, doc, "blocking_questions", "blocking question")
-		parts = appendCountField(parts, doc, "contradicted_assumptions", "contradicted assumption")
+		out := outlines[artifact.PhaseResearch]
+		parts = appendOutlineCount(parts, out, "blocking question", "blocking questions", "Blocking questions")
+		parts = appendOutlineCount(parts, out, "contradicted assumption", "contradicted assumptions", "Contradicted assumptions")
+		parts = appendOutlineCount(parts, out, "constraint", "constraints", "Constraints")
+		parts = appendOutlineCount(parts, out, "risk", "risks", "Risks")
 	case artifact.PhasePlan:
 		parts = appendPlanParts(parts, task)
 	case artifact.PhaseImplement:
@@ -63,6 +68,29 @@ func phaseResultText(task artifact.Task, status pipeline.Status, phase pipeline.
 		return string(phase.State)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// appendOutlineCount adds the count of the items that are not None in the
+// sections with the given titles.
+func appendOutlineCount(parts []string, out outline.Outline, singular, plural string, titles ...string) []string {
+	total := 0
+	for _, section := range out.Sections {
+		if !slices.Contains(titles, section.Title) {
+			continue
+		}
+		for _, item := range section.Items {
+			if !item.None {
+				total++
+			}
+		}
+	}
+	if total == 0 {
+		return parts
+	}
+	if total == 1 {
+		return append(parts, "1 "+singular)
+	}
+	return append(parts, fmt.Sprintf("%d %s", total, plural))
 }
 
 // appendCountField adds a count phrase, or a read problem, when it is not zero.
