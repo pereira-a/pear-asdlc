@@ -318,10 +318,8 @@ func resolveExisting(ctx context.Context, opts Options, info Info, hasInfo bool,
 		if err := removeUnfinished(ctx, opts.Root, target, opts.TaskID); err != nil {
 			return "", false, fmt.Errorf("make the worktree: %w", err)
 		}
-		// Keep the remembered start only when an agent of this task worked here
-		// already. Without a session the user can fix a tracked setup script with
-		// a new commit; the old commit would fail for ever.
-		return "", sessionsExist(opts.Dir), nil
+		_, keep := RecordedStart(opts.Dir)
+		return "", keep, nil
 	}
 	if isDir(target) {
 		return target, false, nil
@@ -329,8 +327,23 @@ func resolveExisting(ctx context.Context, opts Options, info Info, hasInfo bool,
 	return "", false, nil
 }
 
-// sessionsExist reports whether the task has at least one session file.
-func sessionsExist(dir string) bool {
+// RecordedStart returns the recorded start branch of a task when pear knows
+// it. It is valid when the worktree was ready or an agent of the task worked
+// here already. Without an agent, the user can fix a tracked setup script with
+// a new commit; the old commit would fail for ever.
+func RecordedStart(dir string) (branch string, ok bool) {
+	info, has, err := Read(dir)
+	if err != nil || !has {
+		return "", false
+	}
+	if info.ReadyAt.IsZero() && !agentWorked(dir) {
+		return "", false
+	}
+	return info.StartBranch, true
+}
+
+// agentWorked reports whether the task has at least one session file.
+func agentWorked(dir string) bool {
 	paths, err := runstate.SessionFiles(dir)
 	return err == nil && len(paths) > 0
 }
