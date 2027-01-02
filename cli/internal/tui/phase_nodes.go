@@ -1,0 +1,478 @@
+package tui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/markdown"
+	"github.com/pereira-a/pear-asdlc/cli/internal/outline"
+	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+)
+
+// itemNoun is the default name of one child item.
+const itemNoun = "item"
+
+// phasePart is one labelled value or one block of text of a node.
+type phasePart struct {
+	Label string
+	Text  string
+}
+
+// phaseNode is one row of the phase tree.
+type phaseNode struct {
+	key        string
+	id         string
+	title      string
+	side       string
+	count      string
+	needs      bool
+	parts      []phasePart
+	children   []*phaseNode
+	refs       []string
+	startsOpen bool
+	problem    string
+	raw        string
+	section    bool
+	fields     bool
+	column     string
+	parent     *phaseNode
+}
+
+// phaseTree is the data that the phase screen renders.
+type phaseTree struct {
+	page     app.PhasePage
+	topTexts []string
+	summary  string
+	sections []*phaseNode
+}
+
+// buildPhaseTree turns one phase page into a tree of rows. It has no width and
+// no colors.
+func buildPhaseTree(page app.PhasePage, gate pipeline.GateKind) *phaseTree {
+	tree := &phaseTree{page: page}
+	for _, section := range page.Outline.Top {
+		if section.Heading == "Summary" {
+			if text := strings.TrimSpace(section.Text); text != "" {
+				tree.summary = joinTexts(tree.summary, text)
+			}
+			continue
+		}
+		if text := strings.TrimSpace(section.Text); text != "" {
+			tree.topTexts = append(tree.topTexts, text)
+		}
+	}
+	state := displayState(gate, page.Phase, page.Symbol)
+	needsState := state == pipeline.StateBlocked ||
+		state == pipeline.StateNeedsReview || state == pipeline.StateFailed
+	seen := map[string]int{}
+	for i := range page.Outline.Sections {
+		section := &page.Outline.Sections[i]
+		if section.Empty {
+			continue
+		}
+		node := sectionNode(section, needsState, seen)
+		if node != nil {
+			tree.sections = append(tree.sections, node)
+		}
+	}
+	if elseNode := everythingElseNode(page.Outline, seen); elseNode != nil {
+		tree.sections = append(tree.sections, elseNode)
+	}
+	return tree
+}
+
+// joinTexts joins two texts with an empty line.
+func joinTexts(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "\n\n" + b
+}
+
+// sectionNode builds the node of one outline section.
+func sectionNode(section *outline.Section, needsState bool, seen map[string]int) *phaseNode {
+	key := uniqueKey(seen, "section", section.Heading, section.Title)
+	node := &phaseNode{
+		key:        key,
+		title:      section.Title,
+		needs:      section.NeedsMe && needsState,
+		startsOpen: section.StartsOpen,
+		section:    true,
+	}
+	if node.title == "" {
+		node.title = section.Heading
+	}
+	if section.Problem != nil {
+		node.problem = section.Problem.Error()
+		node.raw = section.Raw
+		node.side = "cannot read"
+	} else if text := strings.TrimSpace(section.Text); text != "" {
+		node.parts = append(node.parts, phasePart{Text: text})
+		node.refs = outline.Refs(section.Text)
+	}
+	if node.title == "Description" && section.Heading == "Description" {
+		node.side = "as the reviewer sees it"
+	}
+	node.count = sectionCount(section)
+	for i := range section.Items {
+		item := &section.Items[i]
+		if item.None {
+			continue
+		}
+		child := itemNode(item, section.Heading, key, seen)
+		if child != nil {
+			child.parent = node
+			node.children = append(node.children, child)
+		}
+	}
+	return node
+}
+
+// uniqueKey returns a key that was not used before.
+func uniqueKey(seen map[string]int, kind string, parts ...string) string {
+	base := kind + ":" + strings.Join(parts, "|")
+	seen[base]++
+	if seen[base] == 1 {
+		return base
+	}
+	return fmt.Sprintf("%s#%d", base, seen[base])
+}
+
+// itemNode builds the node of one outline item and its children.
+func itemNode(item *outline.Item, heading, parentKey string, seen map[string]int) *phaseNode {
+	if item.None {
+		return nil
+	}
+	path := item.ID
+	if path == "" {
+		path = item.Title
+	}
+	key := itemKey(seen, heading, parentKey, path, item.ID == "")
+	node := &phaseNode{
+		key:    key,
+		id:     item.ID,
+		title:  item.Title,
+		side:   itemSide(item),
+		refs:   item.Refs,
+		column: item.Key.Name,
+	}
+	if len(item.Fields) > 0 || strings.TrimSpace(item.Text) != "" {
+		node.parts = itemParts(item)
+	}
+	for i := range item.Items {
+		childItem := &item.Items[i]
+		if childItem.None {
+			continue
+		}
+		childNode := itemNode(childItem, heading, key, seen)
+		if childNode != nil {
+			childNode.parent = node
+			node.children = append(node.children, childNode)
+		}
+	}
+	if len(node.children) > 0 {
+		node.count = childrenCount(node.children)
+	}
+	if len(node.parts) == 0 && len(node.children) == 0 {
+		node.side = itemSide(item)
+	}
+	return node
+}
+
+// itemKey returns the stable key of an item: the file section heading and the
+// ID path, never the outline title.
+func itemKey(seen map[string]int, heading, parentKey, path string, noID bool) string {
+	if strings.HasPrefix(parentKey, "section:") {
+		parentKey = ""
+	}
+	if parentKey != "" {
+		parentKey = strings.TrimPrefix(parentKey, "item:")
+	}
+	if noID {
+		path = "text:" + path
+	}
+	base := "item:" + heading
+	if parentKey != "" {
+		base += "|" + strings.TrimPrefix(parentKey, heading+"|")
+	}
+	if path != "" {
+		base += "|" + path
+	}
+	seen[base]++
+	if seen[base] == 1 {
+		return base
+	}
+	return fmt.Sprintf("%s#%d", base, seen[base])
+}
+
+// itemSide returns the side remark of an item.
+func itemSide(item *outline.Item) string {
+	var parts []string
+	if value := strings.TrimSpace(item.Remark); value != "" {
+		parts = append(parts, value)
+	}
+	if value := strings.TrimSpace(item.Side); value != "" && !containsFold(parts, value) {
+		parts = append(parts, value)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// containsFold reports whether values has text, without case.
+func containsFold(values []string, text string) bool {
+	for _, value := range values {
+		if strings.EqualFold(value, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// itemParts returns the fields and text of an open item. The field that holds
+// the title stays out of the parts.
+func itemParts(item *outline.Item) []phasePart {
+	var parts []phasePart
+	skippedTitle := item.ID == ""
+	for _, field := range item.Fields {
+		if !skippedTitle && field.Value == item.Title {
+			skippedTitle = true
+			continue
+		}
+		if strings.TrimSpace(field.Value) == "" {
+			continue
+		}
+		parts = append(parts, phasePart{Label: field.Name, Text: field.Value})
+	}
+	if text := strings.TrimSpace(item.Text); text != "" {
+		parts = append(parts, phasePart{Text: text})
+	}
+	return parts
+}
+
+// sectionCount returns the count text of a section.
+func sectionCount(section *outline.Section) string {
+	items := visibleItems(section.Items)
+	switch section.Title {
+	case "Step log":
+		return stepLogCount(items)
+	case "Gate, run again":
+		return gateCount(items)
+	case "Other criteria":
+		return otherCriteriaCount(items)
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	for _, item := range items {
+		if len(visibleItems(item.Items)) > 0 {
+			return childItemsCount(items)
+		}
+	}
+	return strconv.Itoa(len(items))
+}
+
+// childItemsCount counts the children of the items with the name of the first
+// column of a child.
+func childItemsCount(items []*outline.Item) string {
+	total := 0
+	name := itemNoun
+	for _, item := range items {
+		children := visibleItems(item.Items)
+		total += len(children)
+		if name == itemNoun && len(children) > 0 && children[0].Key.Name != "" {
+			name = children[0].Key.Name
+		}
+	}
+	return countColumn(total, name)
+}
+
+// visibleItems returns the items that are not None.
+func visibleItems(items []outline.Item) []*outline.Item {
+	var out []*outline.Item
+	for i := range items {
+		if !items[i].None {
+			out = append(out, &items[i])
+		}
+	}
+	return out
+}
+
+// childrenCount returns the count text of the children of an item.
+func childrenCount(children []*phaseNode) string {
+	if len(children) == 0 {
+		return ""
+	}
+	name := children[0].KeyName()
+	if strings.TrimSpace(name) == "" {
+		name = itemNoun
+	}
+	return countColumn(len(children), name)
+}
+
+// countColumn returns a count with the singular or plural column name.
+func countColumn(n int, name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		name = itemNoun
+	}
+	if n == 1 {
+		return "1 " + name
+	}
+	plural := pluralName(name)
+	return fmt.Sprintf("%d %s", n, plural)
+}
+
+// KeyName returns the name of the first column of a node.
+func (n *phaseNode) KeyName() string { return n.column }
+
+// pluralName returns the plural of a lower column name.
+func pluralName(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return "items"
+	}
+	if strings.HasSuffix(name, "s") {
+		return name
+	}
+	return name + "s"
+}
+
+// stepLogCount returns the done-of-total count of Step log.
+func stepLogCount(items []*outline.Item) string {
+	if len(items) == 0 {
+		return ""
+	}
+	done := 0
+	for _, item := range items {
+		if strings.EqualFold(fieldPlain(*item, artifact.ColumnStatus), "done") {
+			done++
+		}
+	}
+	return fmt.Sprintf("%d of %d", done, len(items))
+}
+
+// gateCount returns the pass-of-total count of the verify gate.
+func gateCount(items []*outline.Item) string {
+	if len(items) == 0 {
+		return ""
+	}
+	passed := 0
+	for _, item := range items {
+		if fieldPlain(*item, artifact.ColumnExitCode) == "0" {
+			passed++
+		}
+	}
+	return fmt.Sprintf("%d of %d pass", passed, len(items))
+}
+
+// otherCriteriaCount returns the met-of-total count of Other criteria.
+func otherCriteriaCount(items []*outline.Item) string {
+	total, met := 0, 0
+	for _, item := range items {
+		verdict := fieldPlain(*item, artifact.ColumnVerdict)
+		if verdict == artifact.CriterionGone {
+			continue
+		}
+		total++
+		if verdict == artifact.CriterionMet {
+			met++
+		}
+	}
+	if total == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d of %d met", met, total)
+}
+
+// fieldPlain returns the plain text of a field of an item.
+func fieldPlain(item outline.Item, column string) string {
+	if item.Key.Name == column {
+		return strings.ToLower(strings.TrimSpace(markdown.Plain(item.Key.Value)))
+	}
+	for _, field := range item.Fields {
+		if field.Name == column {
+			return strings.ToLower(strings.TrimSpace(markdown.Plain(field.Value)))
+		}
+	}
+	return ""
+}
+
+// everythingElseNode returns the last section of a phase page.
+func everythingElseNode(out outline.Outline, seen map[string]int) *phaseNode {
+	var fields []phasePart
+	var refs []string
+	for _, field := range append(append([]artifact.Field{}, out.Fields...), out.Else.Fields...) {
+		value := strings.TrimSpace(field.Value)
+		if value == "" {
+			continue
+		}
+		fields = append(fields, phasePart{Label: field.Name, Text: field.Value})
+		refs = append(refs, outline.Refs(field.Value)...)
+	}
+	var children []*phaseNode
+	if len(fields) > 0 {
+		children = append(children, &phaseNode{
+			key: "else|fields", title: "Fields", parts: fields,
+			refs: distinctStrings(refs), fields: true,
+		})
+	}
+	heading := firstTopHeading(out)
+	if heading != "" {
+		children = append(children, &phaseNode{
+			key: "else|heading", title: heading, refs: outline.Refs(heading),
+		})
+	}
+	for i := range out.Else.Sections {
+		section := &out.Else.Sections[i]
+		if section.Empty {
+			continue
+		}
+		node := sectionNode(section, false, seen)
+		if node != nil {
+			children = append(children, node)
+		}
+	}
+	if len(children) == 0 {
+		return nil
+	}
+	node := &phaseNode{
+		key:      "else",
+		title:    "Everything else in " + out.Phase.File(),
+		children: children,
+		section:  true,
+	}
+	if n := len(out.Else.Sections); n > 0 {
+		node.count = countColumn(n, "section")
+	}
+	for _, child := range children {
+		child.parent = node
+	}
+	return node
+}
+
+// firstTopHeading returns the first heading of the file that is not Summary.
+func firstTopHeading(out outline.Outline) string {
+	for i := range out.Top {
+		heading := strings.TrimSpace(out.Top[i].Heading)
+		if heading != "" && heading != "Summary" {
+			return heading
+		}
+	}
+	return ""
+}
+
+// distinctStrings returns the unique texts in their order.
+func distinctStrings(values []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, value := range values {
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
+}

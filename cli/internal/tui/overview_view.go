@@ -295,7 +295,7 @@ func wrapChoices(choices []string, limit int) []string {
 		choice := cleanText(raw)
 		candidate := current + choice
 		if current != "  " {
-			candidate = current + "   " + choice
+			candidate = current + threeSpaces + choice
 		}
 		if current != "  " && ansiWidth(candidate) > limit {
 			lines = append(lines, current)
@@ -335,7 +335,7 @@ func (m *overviewScreen) view(width, height int) string {
 	barStart, barEnd := scrollBarBounds(len(lines), height, offset)
 	var sidebar []string
 	if width >= 110 {
-		sidebar = m.sidebarLines()
+		sidebar = m.sidebarLines(overviewSelected)
 	}
 	out := make([]string, 0, height)
 	for i := range height {

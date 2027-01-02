@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 )
 
 // overviewScreen shows the overview of one task.
@@ -31,6 +31,7 @@ type overviewScreen struct {
 	reading   bool
 	cursorID  string
 	cursorPos int
+	phases    map[artifact.Phase]*phaseScreen
 }
 
 // newOverviewScreen returns the overview screen of one task.
@@ -40,6 +41,7 @@ func newOverviewScreen(ctx context.Context, root, id string, st styles) *overvie
 		styles: st, ctx: ctx, root: root, id: id,
 		reader: reader, read: reader.Read,
 		width: 80, height: 24,
+		phases: map[artifact.Phase]*phaseScreen{},
 	}
 }
 
@@ -222,28 +224,8 @@ func (m *overviewScreen) header(width int) header {
 		return h
 	}
 	h.title = cleanText(m.ov.Title)
-	h.phases = m.phaseLine()
+	h.phases = m.phaseLine(overviewSelected)
 	return h
-}
-
-// phaseLine returns the one-line sidebar of the header.
-func (m *overviewScreen) phaseLine() string {
-	if m.ov.Broken != "" || len(m.ov.Phases) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(" 0 task  ")
-	for i, phase := range m.ov.Phases {
-		if i > 0 {
-			b.WriteString(" ")
-		}
-		state := displayState(m.ov.Gate, phase.Phase, phase.State)
-		symbol, _ := m.styles.symbolFor(state)
-		b.WriteString(strconv.Itoa(i + 1))
-		b.WriteString(symbol)
-		b.WriteString(cleanText(string(phase.Phase)))
-	}
-	return b.String()
 }
 
 // keys returns the key bindings of the last row.

@@ -1,0 +1,534 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/markdown"
+	"github.com/pereira-a/pear-asdlc/cli/internal/outline"
+	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+)
+
+func pageFromContent(t *testing.T, phase artifact.Phase, content, state string, symbol pipeline.State) app.PhasePage {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, phase.File()), []byte(content), 0o644))
+	docs, err := artifact.ReadDocuments(dir)
+	require.NoError(t, err)
+	doc := docs[phase]
+	require.NotNil(t, doc)
+	out := outline.Read(doc)
+	version := 0
+	model := ""
+	for _, field := range doc.Fields() {
+		switch field.Name {
+		case "version":
+			version, _ = strconv.Atoi(strings.TrimSpace(field.Value))
+		case "model":
+			model = strings.TrimSpace(field.Value)
+		}
+	}
+	return app.PhasePage{
+		Phase: phase, Exists: doc.Exists(), Version: version, Model: model,
+		Path: filepath.Join(dir, phase.File()), State: state, Symbol: symbol,
+		Outline: out,
+	}
+}
+
+func planFiveDecisions() string {
+	return `---
+task_id: M11
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+decisions_for_review: 5
+phases: 1
+steps: 2
+model: claude-opus-5-6
+---
+
+# Plan: Markdown with goldmark
+
+<All text in ASD-STE100.>
+
+## Summary
+
+goldmark replaces the parser in cli/internal/markdown. The API of the package stays almost the same, so most callers do not change.
+
+## Decisions for review
+
+| ID   | Decision | Proposal | Reason |
+|------|----------|----------|--------|
+| DR-1 | What does pear show for a table without rows? (Q-2) | Proposal one. | Reason one. |
+| DR-2 | Do you accept the differences of the task? | Proposal two. | Reason two. |
+| DR-3 | Do you accept the differences that the task does not list? | Proposal three is long enough to show on its own line below the label. | Reason three explains why. |
+| DR-4 | What occurs if the title in pr.md is not exactly one code span? | Proposal four. | Reason four. |
+| DR-5 | How does the baseline check run? (Q-1, RQ-2) | Proposal five. | Reason five. |
+
+## Phases and steps
+
+### P-1: First phase
+
+| Step | Instruction | Files | Serves |
+|------|-------------|-------|--------|
+| S-1 | First step | a.go | AC-1 |
+| S-2 | Second step | b.go | AC-2 |
+
+**Verify:** Run go test ./...
+**Expected result:** All pass.
+
+## Changelog
+
+| Version | Change |
+|---------|--------|
+| 1 | Initial plan |
+`
+}
+
+func overviewForPages(title string, pages ...app.PhasePage) app.Overview {
+	ov := overviewPlan()
+	ov.Title = title
+	filled := map[artifact.Phase]app.PhasePage{}
+	for _, page := range pages {
+		filled[page.Phase] = page
+	}
+	var all []app.PhasePage
+	for _, phase := range artifact.Phases() {
+		page, ok := filled[phase]
+		if !ok {
+			page = app.PhasePage{Phase: phase, State: string(phase)}
+		}
+		all = append(all, page)
+	}
+	ov.Pages = all
+	return ov
+}
+
+func newTestPhaseScreen(width, height int, ov app.Overview, phase artifact.Phase, color bool) *phaseScreen {
+	ovs := newTestOverviewScreen(width, height, ov, color)
+	ps := ovs.phaseScreen(phase)
+	ps.update(tea.WindowSizeMsg{Width: width, Height: height})
+	return ps
+}
+
+func newTestPhaseRoot(t *testing.T, width, height int, ov app.Overview, phase artifact.Phase, st styles) *rootModel {
+	t.Helper()
+	m := newTestOverviewRoot(t, width, height, ov, st)
+	ovs := m.topScreen().(*overviewScreen)
+	ps := ovs.phaseScreen(phase)
+	ps.update(tea.WindowSizeMsg{Width: width, Height: height})
+	m.screens = append(m.screens, ps)
+	return m
+}
+
+func phaseBody(s *phaseScreen, width, height int) string {
+	return ansi.Strip(s.view(width, height))
+}
+
+func selectPhaseNode(t *testing.T, s *phaseScreen, match func(*phaseNode) bool) {
+	t.Helper()
+	layout := s.currentLayout()
+	for i, row := range layout.rows {
+		if row.node != nil && match(row.node) {
+			s.cursorPos = i
+			s.cursorKey = row.key
+			return
+		}
+	}
+	t.Fatal("phase node not found")
+}
+
+func TestPhaseDecisionsClosedAndOpen(t *testing.T) {
+	page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+	body := phaseBody(s, 120, s.bodyHeight())
+	for i := 1; i <= 5; i++ {
+		assert.Contains(t, body, "DR-"+strconv.Itoa(i))
+	}
+	assert.NotContains(t, body, "Proposal one.")
+	assert.NotContains(t, body, "Reason three")
+
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+	s.handleKey(keyCode(tea.KeyEnter))
+	body = phaseBody(s, 120, s.bodyHeight())
+	assert.Contains(t, body, "Proposal")
+	assert.Contains(t, body, "Proposal three is long enough")
+	assert.Contains(t, body, "Reason")
+	assert.Contains(t, body, "Reason three explains why.")
+	assert.Contains(t, body, "DR-3")
+	assert.NotContains(t, body, "Proposal one.")
+	assert.NotContains(t, body, "Proposal two.")
+}
+
+func TestPhaseWrapsAtEightyColumns(t *testing.T) {
+	longReason := strings.Repeat("word ", 120)
+	word := strings.Repeat("x", 200)
+	content := strings.Replace(planFiveDecisions(), "Reason three explains why.", longReason+word, 1)
+	page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(80, 24, ov, artifact.PhasePlan, false)
+	s.handleKey(keyText('z'))
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+	seen := collectAllPhaseLines(s, 80)
+	for line := range strings.SplitSeq(seen, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 80)
+	}
+	every := collectEveryPhaseLine(s, 80)
+	compact := strings.NewReplacer(" ", "", "\n", "").Replace(every)
+	assert.Contains(t, compact, "wordword")
+	assert.Contains(t, compact, word)
+}
+
+func collectAllPhaseLines(s *phaseScreen, width int) string {
+	height := s.bodyHeight()
+	seen := map[string]bool{}
+	var out []string
+	add := func() {
+		body := phaseBody(s, width, height)
+		for line := range strings.SplitSeq(body, "\n") {
+			line = strings.TrimRight(strings.ReplaceAll(line, "┃", ""), " ")
+			if !seen[line] {
+				seen[line] = true
+				out = append(out, line)
+			}
+		}
+	}
+	add()
+	lastOffset, lastPos := -1, -1
+	for range 2000 {
+		s.handleKey(keyCode(tea.KeyDown))
+		if s.offset == lastOffset && s.cursorPos == lastPos {
+			break
+		}
+		lastOffset, lastPos = s.offset, s.cursorPos
+		add()
+	}
+	lastOffset, lastPos = -1, -1
+	for range 2000 {
+		s.handleKey(keyCode(tea.KeyUp))
+		if s.offset == lastOffset && s.cursorPos == lastPos {
+			break
+		}
+		lastOffset, lastPos = s.offset, s.cursorPos
+		add()
+	}
+	return strings.Join(out, "\n")
+}
+
+// wordCollector collects the distinct words of an outline.
+type wordCollector struct {
+	seen  map[string]bool
+	words []string
+}
+
+func (c *wordCollector) add(text string) {
+	text = markdown.Plain(text)
+	for word := range strings.FieldsSeq(text) {
+		word = strings.Trim(word, "|*_`#>[]()")
+		if word == "" || c.seen[word] {
+			continue
+		}
+		c.seen[word] = true
+		c.words = append(c.words, word)
+	}
+}
+
+func (c *wordCollector) addItem(item outline.Item) {
+	c.add(item.ID)
+	c.add(item.Title)
+	c.add(item.Side)
+	c.add(item.Remark)
+	c.add(item.Text)
+	for _, field := range item.Fields {
+		c.add(field.Value)
+	}
+	for _, child := range item.Items {
+		if !child.None {
+			c.addItem(child)
+		}
+	}
+}
+
+func (c *wordCollector) addSection(section outline.Section) {
+	if section.Empty {
+		return
+	}
+	if section.Title != "" && section.Title != "Summary" {
+		c.add(section.Title)
+	}
+	c.add(section.Text)
+	c.add(section.Raw)
+	for _, item := range section.Items {
+		if !item.None {
+			c.addItem(item)
+		}
+	}
+}
+
+func outlineWords(out outline.Outline) []string {
+	c := &wordCollector{seen: map[string]bool{}}
+	for _, section := range out.Top {
+		if section.Heading != "Summary" {
+			c.add(section.Heading)
+		}
+		c.add(section.Text)
+	}
+	for _, section := range out.Sections {
+		c.addSection(section)
+	}
+	for _, section := range out.Else.Sections {
+		c.addSection(section)
+	}
+	for _, field := range append(append([]artifact.Field{}, out.Fields...), out.Else.Fields...) {
+		if strings.TrimSpace(field.Value) == "" {
+			continue
+		}
+		c.add(field.Name)
+		c.add(field.Value)
+	}
+	return c.words
+}
+
+func TestPhaseAllText(t *testing.T) {
+	type source struct {
+		name    string
+		phase   artifact.Phase
+		content string
+	}
+	var sources []source
+	for _, phase := range artifact.Phases() {
+		path := filepath.Join("..", "..", "..", "skills", "pear-"+string(phase), "assets", phase.File())
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		sources = append(sources, source{"template/" + phase.File(), phase, string(data)})
+	}
+	for _, task := range []string{"finished-task", "ran-task", "failed-task"} {
+		dir := filepath.Join("..", "artifact", "testdata", task)
+		for _, phase := range artifact.Phases() {
+			data, err := os.ReadFile(filepath.Join(dir, phase.File()))
+			if err != nil {
+				continue
+			}
+			sources = append(sources, source{task + "/" + phase.File(), phase, string(data)})
+		}
+	}
+	for _, tc := range sources {
+		t.Run(tc.name, func(t *testing.T) {
+			page := pageFromContent(t, tc.phase, tc.content, string(tc.phase)+" done", pipeline.StateDone)
+			ov := overviewForPages("Task", page)
+			s := newTestPhaseScreen(120, 34, ov, tc.phase, false)
+			s.handleKey(keyText('z'))
+			seen := collectAllPhaseLines(s, 120)
+			var missing []string
+			for _, word := range outlineWords(page.Outline) {
+				if !strings.Contains(seen, word) {
+					missing = append(missing, word)
+				}
+			}
+			assert.Empty(t, missing, "missing words")
+		})
+	}
+}
+
+func summaryFortyLines() string {
+	var b strings.Builder
+	for i := 1; i <= 40; i++ {
+		if i > 1 {
+			b.WriteString("<br>")
+		}
+		b.WriteString("summary-line-")
+		b.WriteString(strconv.Itoa(i))
+	}
+	return b.String()
+}
+
+func TestPhaseScrollsThroughTallItemAndSummary(t *testing.T) {
+	t.Run("item of 40 lines in a body of 14", func(t *testing.T) {
+		var reason strings.Builder
+		for i := 1; i <= 40; i++ {
+			if i > 1 {
+				reason.WriteString("<br>")
+			}
+			reason.WriteString("item-line-")
+			reason.WriteString(strconv.Itoa(i))
+		}
+		content := strings.Replace(planFiveDecisions(), "Reason three explains why.", reason.String(), 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 19, ov, artifact.PhasePlan, false)
+		require.Equal(t, 14, s.bodyHeight())
+		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+		s.handleKey(keyCode(tea.KeyEnter))
+		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+		seen := collectAllPhaseLines(s, 120)
+		for i := 1; i <= 40; i++ {
+			assert.Contains(t, seen, "item-line-"+strconv.Itoa(i))
+		}
+	})
+
+	t.Run("summary of 40 lines in a body of 14", func(t *testing.T) {
+		content := strings.Replace(planFiveDecisions(),
+			"goldmark replaces the parser in cli/internal/markdown. The API of the package stays almost the same, so most callers do not change.",
+			summaryFortyLines(), 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 19, ov, artifact.PhasePlan, false)
+		require.Equal(t, 14, s.bodyHeight())
+		seen := collectAllPhaseLines(s, 120)
+		for i := 1; i <= 40; i++ {
+			assert.Contains(t, seen, "summary-line-"+strconv.Itoa(i))
+		}
+	})
+}
+
+func TestPhaseAllTextEscapes(t *testing.T) {
+	content := strings.Replace(planFiveDecisions(), "model: claude-opus-5-6", "model: \"\\e[31mmodel\"", 1)
+	content = strings.Replace(content, "What does pear show for a table without rows? (Q-2)", "What \x1b]52;c;abc\x07does pear show? (Q-2)", 1)
+	content = strings.Replace(content, "Proposal one.", "Proposal \x1b[2Jone.", 1)
+	content = strings.Replace(content, "goldmark replaces the parser", "goldmark \x1b[31mreplaces\x1b[0m the parser", 1)
+	content = strings.Replace(content, "| 1 | Initial plan |", "| 1 | Initial \x1b]52;c;abc\x07plan |", 1)
+	page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(120, 80, ov, artifact.PhasePlan, true)
+	s.handleKey(keyText('z'))
+	out := s.view(120, s.bodyHeight())
+	assert.NotContains(t, out, "\x1b]")
+	assert.NotContains(t, out, "\x1b[2J")
+	for _, want := range []string{"model", "What does pear show?", "Proposal one.", "goldmark replaces", "Initial plan"} {
+		assert.Contains(t, ansi.Strip(out), want)
+	}
+}
+
+func TestPhaseBrokenAndMissingArtifact(t *testing.T) {
+	t.Run("broken artifact shows reason and raw text", func(t *testing.T) {
+		content := "---\ntask_id: M11\n"
+		page := app.PhasePage{
+			Phase: artifact.PhasePlan, Exists: true, Path: filepath.Join(t.TempDir(), "plan.md"),
+			State: "plan", Problem: `no frontmatter between two "---" lines`, Raw: content,
+		}
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		body := phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, `no frontmatter between two "---" lines`)
+		assert.Contains(t, body, "task_id: M11")
+	})
+
+	t.Run("missing artifact says so in the last line", func(t *testing.T) {
+		ov := overviewForPages("Markdown with goldmark")
+		ov.Pages[3] = app.PhasePage{Phase: artifact.PhaseImplement, Exists: false, State: "implement"}
+		root := newTestOverviewRoot(t, 120, 34, ov, newStyles(false))
+		_, cmd := root.Update(keyText('4'))
+		require.NotNil(t, cmd)
+		msg := cmd()
+		_, cmd = root.Update(msg)
+		require.NotNil(t, cmd)
+		root.Update(cmd())
+		assert.Contains(t, lastLineOf(ansi.Strip(root.View().Content)), "implement has not started yet.")
+	})
+}
+
+func TestPhaseZAndSwitching(t *testing.T) {
+	page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+	ingestContent := `---
+task_id: M11
+phase: ingest
+version: 1
+status: complete
+gate: pass
+open_questions: 0
+blocking_questions: 0
+assumptions: 0
+---
+
+## Summary
+
+Ingest summary.
+`
+	ingest := pageFromContent(t, artifact.PhaseIngest, ingestContent, "ingest done", pipeline.StateDone)
+	ov := overviewForPages("Markdown with goldmark", page, ingest)
+	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+	s.handleKey(keyText('z'))
+	for _, node := range allPhaseNodes(s.tree) {
+		assert.True(t, s.isOpen(node), node.key)
+	}
+	s.handleKey(keyText('z'))
+	for _, node := range allPhaseNodes(s.tree) {
+		assert.False(t, s.isOpen(node), node.key)
+	}
+
+	root := newTestPhaseRoot(t, 120, 34, ov, artifact.PhasePlan, newStyles(false))
+	phase := root.topScreen().(*phaseScreen)
+	selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-3" })
+	phase.handleKey(keyCode(tea.KeyEnter))
+	openKey := phase.cursorKey
+	_, cmd := root.Update(keyText('1'))
+	require.NotNil(t, cmd)
+	msg := cmd()
+	_, cmd = root.Update(msg)
+	executeCmd(cmd)
+	assert.Equal(t, artifact.PhaseIngest, root.topScreen().(*phaseScreen).phase)
+	_, cmd = root.Update(keyText('3'))
+	require.NotNil(t, cmd)
+	msg = cmd()
+	_, cmd = root.Update(msg)
+	executeCmd(cmd)
+	phase = root.topScreen().(*phaseScreen)
+	assert.Equal(t, artifact.PhasePlan, phase.phase)
+	assert.Equal(t, openKey, phase.cursorKey)
+	assert.True(t, phase.isOpen(phase.currentRowNode()))
+	_, _ = root.Update(keyText('0'))
+	assert.IsType(t, &overviewScreen{}, root.topScreen())
+}
+
+func (m *phaseScreen) currentRowNode() *phaseNode {
+	row, pos := m.currentRow()
+	if pos < 0 {
+		return nil
+	}
+	return row.node
+}
+
+func collectEveryPhaseLine(s *phaseScreen, width int) string {
+	height := s.bodyHeight()
+	var out []string
+	add := func() {
+		body := phaseBody(s, width, height)
+		for line := range strings.SplitSeq(body, "\n") {
+			out = append(out, strings.TrimRight(strings.ReplaceAll(line, "┃", ""), " "))
+		}
+	}
+	add()
+	lastOffset, lastPos := -1, -1
+	for range 2000 {
+		s.handleKey(keyCode(tea.KeyDown))
+		if s.offset == lastOffset && s.cursorPos == lastPos {
+			break
+		}
+		lastOffset, lastPos = s.offset, s.cursorPos
+		add()
+	}
+	lastOffset, lastPos = -1, -1
+	for range 2000 {
+		s.handleKey(keyCode(tea.KeyUp))
+		if s.offset == lastOffset && s.cursorPos == lastPos {
+			break
+		}
+		lastOffset, lastPos = s.offset, s.cursorPos
+		add()
+	}
+	return strings.Join(out, "\n")
+}

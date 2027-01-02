@@ -322,7 +322,7 @@ func TestOverviewSidebarStays(t *testing.T) {
 	assert.Contains(t, body, " Markdown with goldmark")
 	assert.Contains(t, body, " 0 Overview")
 	assert.Contains(t, body, " 1 ✓ ingest")
-	for _, line := range s.sidebarLines() {
+	for _, line := range s.sidebarLines("overview") {
 		if strings.Contains(line, "0 Overview") {
 			assert.Contains(t, line, "\x1b[7m")
 		}

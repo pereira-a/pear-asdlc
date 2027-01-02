@@ -19,6 +19,11 @@ const (
 	actionLink   = "link"
 	actionSpec   = "spec"
 	noticeNoTask = "No task needs you."
+
+	// overviewSelected names the overview row in a sidebar or header line.
+	overviewSelected = "overview"
+	// threeSpaces separates parts of a line with a wider gap.
+	threeSpaces = "   "
 )
 
 // header holds the texts of the first lines of a screen.
@@ -26,6 +31,7 @@ type header struct {
 	task   string
 	title  string
 	file   string
+	phase  string
 	phases string
 	gap    string
 }

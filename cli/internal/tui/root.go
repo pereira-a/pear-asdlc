@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
@@ -96,6 +98,8 @@ func (m *rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case openTaskMsg:
 		return m, m.openTask(msg.id)
+	case openPhaseMsg:
+		return m, m.openPhase(msg)
 	case openSpecMsg:
 		return m, m.openSpec(msg)
 	case overviewMsg:
@@ -120,6 +124,37 @@ func (m *rootModel) openTask(id string) tea.Cmd {
 	size := s.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 	tasks := s.update(tasksMsg{tasks: m.tasks, now: m.now})
 	return batchCmds(size, tasks)
+}
+
+// openPhase puts the phase screen of the current task on the stack.
+func (m *rootModel) openPhase(msg openPhaseMsg) tea.Cmd {
+	var overview *overviewScreen
+	for _, entry := range slices.Backward(m.screens) {
+		if ov, ok := entry.(*overviewScreen); ok {
+			overview = ov
+			break
+		}
+	}
+	if overview == nil {
+		return noticeCmd("Open a task first.")
+	}
+	found := false
+	var page app.PhasePage
+	for _, p := range overview.ov.Pages {
+		if p.Phase == msg.phase {
+			page = p
+			found = true
+			break
+		}
+	}
+	if !found || (!page.Exists && page.Problem == "") {
+		return noticeCmd(string(msg.phase) + " has not started yet.")
+	}
+	phase := overview.phaseScreen(msg.phase)
+	size := phase.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	list := m.screens[0]
+	m.screens = []screen{list, overview, phase}
+	return size
 }
 
 // openSpec puts the spec screen of one task on the stack.
@@ -199,7 +234,30 @@ func (m *rootModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.screens = m.screens[:len(m.screens)-1]
 		return m, nil
 	}
+	if !top.typing() && len(text) == 1 && text[0] >= '0' && text[0] <= '6' {
+		switch top.(type) {
+		case *listScreen:
+			return m, noticeCmd("Open a task first.")
+		case *overviewScreen:
+			if text == "0" {
+				return m, nil
+			}
+			return m, openPhaseCmd(phaseForDigit(text), "")
+		case *phaseScreen:
+			if text == "0" {
+				m.screens = m.screens[:len(m.screens)-1]
+				return m, nil
+			}
+			return m, openPhaseCmd(phaseForDigit(text), "")
+		}
+	}
 	return m, top.update(msg)
+}
+
+// phaseForDigit returns the phase of a digit from 1 to 6.
+func phaseForDigit(text string) artifact.Phase {
+	n := int(text[0] - '0')
+	return artifact.Phases()[n-1]
 }
 
 // View renders the whole frame of the task list.
@@ -247,7 +305,7 @@ func (m *rootModel) topLine(h header) string {
 		var b strings.Builder
 		b.WriteString(" ")
 		b.WriteString(m.styles.pear.Render("pear"))
-		b.WriteString("   ")
+		b.WriteString(threeSpaces)
 		if h.task != "" {
 			b.WriteString(m.styles.id.Render(h.task))
 			b.WriteString(" › ")
@@ -274,7 +332,11 @@ func (m *rootModel) topLine(h header) string {
 	if h.task != "" {
 		taskWidth = 3 + ansi.StringWidth(h.task)
 	}
-	prefixWidth := 8 + ansi.StringWidth(project) + taskWidth
+	phaseWidth := 0
+	if h.phase != "" {
+		phaseWidth = 3 + ansi.StringWidth(h.phase)
+	}
+	prefixWidth := 8 + ansi.StringWidth(project) + taskWidth + phaseWidth
 	title := h.title
 	if title != "" {
 		space := maxLeft - prefixWidth
@@ -289,17 +351,21 @@ func (m *rootModel) topLine(h header) string {
 		titleWidth = 2 + ansi.StringWidth(title)
 	}
 	if prefixWidth+titleWidth > maxLeft {
-		project = truncateCell(project, max(maxLeft-8-taskWidth, 0))
-		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth
+		project = truncateCell(project, max(maxLeft-8-taskWidth-phaseWidth, 0))
+		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth + phaseWidth
 	}
 	var b strings.Builder
 	b.WriteString(" ")
 	b.WriteString(m.styles.pear.Render("pear"))
-	b.WriteString("   ")
+	b.WriteString(threeSpaces)
 	b.WriteString(project)
 	if h.task != "" {
 		b.WriteString(" › ")
 		b.WriteString(m.styles.id.Render(h.task))
+	}
+	if h.phase != "" {
+		b.WriteString(" › ")
+		b.WriteString(cleanText(h.phase))
 	}
 	if title != "" {
 		b.WriteString("  ")
@@ -355,19 +421,19 @@ func (m *rootModel) lastLine() string {
 	text := " "
 	switch {
 	case prompt != "" && keys != "":
-		text += prompt + "   " + keys
+		text += prompt + threeSpaces + keys
 	case prompt != "":
 		text += prompt
 	default:
 		text += keys
 	}
-	return ansi.Truncate(text, m.width, "")
+	return ansi.Truncate(text, m.width, "…")
 }
 
 // shortHelp renders the key bindings with three spaces between them.
 func (m *rootModel) shortHelp(bindings []key.Binding) string {
 	h := help.New()
-	h.ShortSeparator = "   "
+	h.ShortSeparator = threeSpaces
 	h.Styles = help.Styles{}
 	return h.ShortHelpView(bindings)
 }

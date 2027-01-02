@@ -1,0 +1,496 @@
+package tui
+
+import (
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+)
+
+// phaseScreen shows the artifact of one phase.
+type phaseScreen struct {
+	styles   styles
+	overview *overviewScreen
+	phase    artifact.Phase
+	prose    *prose
+
+	page app.PhasePage
+	tree *phaseTree
+
+	width  int
+	height int
+	offset int
+
+	cursorKey string
+	cursorPos int
+	open      map[string]bool
+}
+
+// phaseScreen returns the remembered phase screen of one phase.
+func (m *overviewScreen) phaseScreen(phase artifact.Phase) *phaseScreen {
+	if m.phases == nil {
+		m.phases = map[artifact.Phase]*phaseScreen{}
+	}
+	if s, ok := m.phases[phase]; ok {
+		s.overview = m
+		s.syncPage()
+		return s
+	}
+	s := newPhaseScreen(m, phase)
+	m.phases[phase] = s
+	return s
+}
+
+// newPhaseScreen returns the phase screen of one phase on top of an overview.
+func newPhaseScreen(ov *overviewScreen, phase artifact.Phase) *phaseScreen {
+	width, height := ov.width, ov.height
+	if width == 0 {
+		width = 80
+	}
+	if height == 0 {
+		height = 24
+	}
+	m := &phaseScreen{
+		styles: ov.styles, overview: ov, phase: phase,
+		prose: newProse(ov.styles.color), width: width, height: height,
+		open: map[string]bool{},
+	}
+	m.syncPage()
+	return m
+}
+
+// syncPage reads the page of this phase from the overview data.
+func (m *phaseScreen) syncPage() {
+	page := app.PhasePage{Phase: m.phase, State: string(m.phase)}
+	found := false
+	for _, p := range m.overview.ov.Pages {
+		if p.Phase == m.phase {
+			page = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		page.State = string(m.phase)
+	}
+	m.page = page
+	m.tree = buildPhaseTree(page, m.overview.ov.Gate)
+}
+
+// update handles one message of the phase screen.
+func (m *phaseScreen) update(msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		before := m.takeAnchor(m.cursorKey)
+		m.width, m.height = msg.Width, msg.Height
+		m.restoreAnchor(before)
+		return nil
+	case overviewMsg:
+		if msg.owner != m.overview {
+			return nil
+		}
+		before := m.takeAnchor(m.cursorKey)
+		m.syncPage()
+		m.restoreAnchor(before)
+		return nil
+	case tasksMsg:
+		return nil
+	case editorMsg:
+		return nil
+	case tea.KeyPressMsg:
+		return m.handleKey(msg)
+	default:
+		return nil
+	}
+}
+
+// missing reports whether the artifact of this phase does not exist.
+func (m *phaseScreen) missing() bool {
+	return !m.page.Exists && m.page.Problem == ""
+}
+
+// handleKey handles one key press of the phase screen.
+func (m *phaseScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.missing() {
+		return noticeCmd(m.missingNotice())
+	}
+	switch msg.String() {
+	case "up", "k":
+		m.moveUp()
+	case keyDown, "j":
+		m.moveDown()
+	case keyPgUp:
+		m.pageBy(-max(m.bodyHeight()-1, 1))
+	case keyPgDown:
+		m.pageBy(max(m.bodyHeight()-1, 1))
+	case keyEnter:
+		m.toggleCurrent()
+	case keyRight, "l":
+		m.openCurrent()
+	case "left", "h":
+		m.closeCurrent()
+	case "z":
+		m.toggleAll()
+	case "o":
+		return openFile(m.overview.ctx, m.page.Path)
+	case "w":
+		task, notice := nextTask(m.overview.tasks, m.overview.id, false)
+		if notice != "" {
+			return noticeCmd(notice)
+		}
+		return openTaskCmd(task.ID)
+	case "q":
+		return noticeCmd("This key works only in the task list.")
+	case "n", "p":
+		return noticeCmd("Search first, with /.")
+	case "/":
+		return nil
+	case "g":
+		return nil
+	}
+	return nil
+}
+
+// missingNotice returns the notice of a phase without an artifact.
+func (m *phaseScreen) missingNotice() string {
+	return string(m.phase) + " has not started yet."
+}
+
+// isOpen reports whether a node is open.
+func (m *phaseScreen) isOpen(node *phaseNode) bool {
+	if value, ok := m.open[node.key]; ok {
+		return value
+	}
+	return node.startsOpen
+}
+
+// currentLayout returns the layout at the current width.
+func (m *phaseScreen) currentLayout() phaseLayout {
+	return m.buildLines(bodyWidth(m.width))
+}
+
+// currentRow returns the row of the cursor.
+func (m *phaseScreen) currentRow() (phaseRow, int) {
+	layout := m.currentLayout()
+	m.keepCursorIn(layout.rows)
+	if len(layout.rows) == 0 {
+		return phaseRow{}, -1
+	}
+	return layout.rows[m.cursorPos], m.cursorPos
+}
+
+// refresh keeps the cursor on its row after the layout changed.
+func (m *phaseScreen) keepCursorIn(rows []phaseRow) {
+	if len(rows) == 0 {
+		m.cursorKey = ""
+		m.cursorPos = 0
+		return
+	}
+	if m.cursorKey != "" {
+		for i, row := range rows {
+			if row.key == m.cursorKey {
+				m.cursorPos = i
+				return
+			}
+		}
+	}
+	pos := min(max(m.cursorPos, 0), len(rows)-1)
+	m.cursorPos = pos
+	m.cursorKey = rows[pos].key
+}
+
+// phaseAnchor remembers the screen row of the cursor row.
+type phaseAnchor struct {
+	key     string
+	screenY int
+	ok      bool
+}
+
+// takeAnchor records where the row with key is on the screen.
+func (m *phaseScreen) takeAnchor(key string) phaseAnchor {
+	layout := m.currentLayout()
+	m.keepCursorIn(layout.rows)
+	anchor := phaseAnchor{key: key}
+	for rowIndex, row := range layout.rows {
+		if row.key != key {
+			continue
+		}
+		if line := rowFirstLine(layout, rowIndex); line >= 0 {
+			anchor.screenY = line - m.offset
+			anchor.ok = true
+		}
+		break
+	}
+	return anchor
+}
+
+// restoreAnchor puts the anchored row back on the screen when possible.
+func (m *phaseScreen) restoreAnchor(anchor phaseAnchor) {
+	layout := m.currentLayout()
+	if anchor.key != "" {
+		m.cursorKey = anchor.key
+	}
+	m.keepCursorIn(layout.rows)
+	height := m.bodyHeight()
+	maxOffset := max(len(layout.lines)-height, 0)
+	if !anchor.ok {
+		m.offset = clampOffset(m.offset, maxOffset)
+		return
+	}
+	line := -1
+	for rowIndex, row := range layout.rows {
+		if row.key == m.cursorKey {
+			line = rowFirstLine(layout, rowIndex)
+			break
+		}
+	}
+	if line < 0 {
+		m.offset = clampOffset(m.offset, maxOffset)
+		return
+	}
+	m.offset = clampOffset(line-anchor.screenY, maxOffset)
+}
+
+// rowFirstLine returns the first line index of a row, or -1.
+func rowFirstLine(layout phaseLayout, row int) int {
+	for i, line := range layout.lines {
+		if line.row == row && line.first {
+			return i
+		}
+	}
+	return -1
+}
+
+// rowLastLine returns the last line index of a row, or -1.
+func rowLastLine(layout phaseLayout, row int) int {
+	last := -1
+	for i, line := range layout.lines {
+		if line.row == row {
+			last = i
+		}
+	}
+	return last
+}
+
+// moveDown moves the cursor or scrolls down one line.
+func (m *phaseScreen) moveDown() {
+	layout := m.currentLayout()
+	m.keepCursorIn(layout.rows)
+	if len(layout.rows) == 0 {
+		return
+	}
+	height := m.bodyHeight()
+	maxOffset := max(len(layout.lines)-height, 0)
+	m.offset = clampOffset(m.offset, maxOffset)
+	last := rowLastLine(layout, m.cursorPos)
+	if last >= m.offset+height {
+		m.offset = min(m.offset+1, maxOffset)
+		return
+	}
+	if m.cursorPos >= len(layout.rows)-1 {
+		return
+	}
+	m.cursorPos++
+	m.cursorKey = layout.rows[m.cursorPos].key
+	first := rowFirstLine(layout, m.cursorPos)
+	if first >= m.offset+height {
+		m.offset = first - height + 1
+	}
+	if first < m.offset {
+		m.offset = first
+	}
+	m.offset = clampOffset(m.offset, maxOffset)
+}
+
+// moveUp moves the cursor or scrolls up one line.
+func (m *phaseScreen) moveUp() {
+	layout := m.currentLayout()
+	m.keepCursorIn(layout.rows)
+	if len(layout.rows) == 0 {
+		return
+	}
+	height := m.bodyHeight()
+	maxOffset := max(len(layout.lines)-height, 0)
+	m.offset = clampOffset(m.offset, maxOffset)
+	if m.cursorPos == 0 {
+		if m.offset > 0 {
+			m.offset--
+		}
+		return
+	}
+	first := rowFirstLine(layout, m.cursorPos)
+	if first < m.offset {
+		m.offset--
+		return
+	}
+	m.cursorPos--
+	m.cursorKey = layout.rows[m.cursorPos].key
+	last := rowLastLine(layout, m.cursorPos)
+	if last >= 0 && last < m.offset {
+		m.offset = last
+	}
+	m.offset = clampOffset(m.offset, maxOffset)
+}
+
+// pageBy scrolls by delta lines and moves the cursor to the first visible row.
+func (m *phaseScreen) pageBy(delta int) {
+	layout := m.currentLayout()
+	m.keepCursorIn(layout.rows)
+	height := m.bodyHeight()
+	maxOffset := max(len(layout.lines)-height, 0)
+	m.offset = clampOffset(m.offset+delta, maxOffset)
+	for i := range layout.rows {
+		last := rowLastLine(layout, i)
+		first := rowFirstLine(layout, i)
+		if last >= m.offset && first < m.offset+height {
+			m.cursorPos = i
+			m.cursorKey = layout.rows[i].key
+			return
+		}
+	}
+}
+
+// toggleCurrent opens or closes the row of the cursor.
+func (m *phaseScreen) toggleCurrent() {
+	row, pos := m.currentRow()
+	if pos < 0 || row.node == nil {
+		return
+	}
+	anchor := m.takeAnchor(row.key)
+	m.open[row.key] = !m.isOpen(row.node)
+	m.restoreAnchor(anchor)
+}
+
+// openCurrent opens the row of the cursor.
+func (m *phaseScreen) openCurrent() {
+	row, pos := m.currentRow()
+	if pos < 0 || row.node == nil || m.isOpen(row.node) {
+		return
+	}
+	anchor := m.takeAnchor(row.key)
+	m.open[row.key] = true
+	m.restoreAnchor(anchor)
+}
+
+// closeCurrent closes the row, or goes to the parent and closes it when closed.
+func (m *phaseScreen) closeCurrent() {
+	row, pos := m.currentRow()
+	if pos < 0 || row.node == nil {
+		return
+	}
+	node := row.node
+	if m.isOpen(node) {
+		anchor := m.takeAnchor(node.key)
+		m.open[node.key] = false
+		m.restoreAnchor(anchor)
+		return
+	}
+	parent := node.parent
+	if parent == nil {
+		return
+	}
+	anchor := m.takeAnchor(parent.key)
+	m.open[parent.key] = false
+	m.cursorKey = parent.key
+	m.restoreAnchor(anchor)
+}
+
+// toggleAll opens everything when something is closed, else closes everything.
+func (m *phaseScreen) toggleAll() {
+	nodes := allPhaseNodes(m.tree)
+	if len(nodes) == 0 {
+		return
+	}
+	anchor := m.takeAnchor(m.cursorKey)
+	target := false
+	for _, node := range nodes {
+		if !m.isOpen(node) {
+			target = true
+			break
+		}
+	}
+	for _, node := range nodes {
+		m.open[node.key] = target
+	}
+	m.restoreAnchor(anchor)
+}
+
+// allPhaseNodes returns every node of a tree.
+func allPhaseNodes(tree *phaseTree) []*phaseNode {
+	var nodes []*phaseNode
+	var add func(node *phaseNode)
+	add = func(node *phaseNode) {
+		nodes = append(nodes, node)
+		for _, child := range node.children {
+			add(child)
+		}
+	}
+	for _, section := range tree.sections {
+		add(section)
+	}
+	return nodes
+}
+
+// header returns the first lines of the phase screen.
+func (m *phaseScreen) header(width int) header {
+	id := m.overview.ov.ID
+	if id == "" {
+		id = m.overview.id
+	}
+	h := header{task: cleanText(id), phase: string(m.phase)}
+	if width >= 110 {
+		h.gap = strings.Repeat(" ", sidebarWidth) + "│"
+		return h
+	}
+	h.phases = m.overview.phaseLine(string(m.phase))
+	return h
+}
+
+// keys returns the key bindings of the last row.
+func (m *phaseScreen) keys() []key.Binding {
+	if m.missing() {
+		return nil
+	}
+	enterHelp := "expand"
+	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && m.isOpen(row.node) {
+		enterHelp = "collapse"
+	}
+	bindings := []key.Binding{
+		key.NewBinding(key.WithKeys(keyEnter, keyRight, "l"), key.WithHelp(keyEnter, enterHelp)),
+		key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "expand all")),
+		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
+	}
+	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && len(row.node.refs) > 0 {
+		bindings = append(bindings, key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "IDs")))
+	}
+	bindings = append(bindings,
+		key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "editor")),
+		key.NewBinding(key.WithKeys("1", "2", "3", "4", "5", "6"), key.WithHelp("1-6", "phase")),
+		key.NewBinding(key.WithKeys(keyEsc), key.WithHelp(keyEsc, "back")),
+		key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keys")),
+	)
+	return bindings
+}
+
+// prompt returns the missing notice before the keys in the last row.
+func (m *phaseScreen) prompt() string {
+	if m.missing() {
+		return m.missingNotice()
+	}
+	return ""
+}
+
+// typing reports that the phase screen has no text input.
+func (m *phaseScreen) typing() bool { return false }
+
+// bodyHeight returns the number of rows in the body.
+func (m *phaseScreen) bodyHeight() int {
+	height := max(m.height, 16)
+	if m.header(m.width).phases != "" {
+		return max(height-6, 1)
+	}
+	return max(height-5, 1)
+}
