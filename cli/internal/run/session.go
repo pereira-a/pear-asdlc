@@ -1,10 +1,13 @@
 package run
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
@@ -95,7 +98,8 @@ func (r *Runner) startSession(phase artifact.Phase, logPath string, started time
 // finishSession completes the session file on every way out.
 func (r *Runner) finishSession(active *activeSession, phase artifact.Phase, ctx context.Context, finalErr error) {
 	record := active.record
-	record.EndedAt = time.Now().UTC()
+	ended := time.Now().UTC()
+	record.EndedAt = ended
 	switch {
 	case ctx.Err() != nil:
 		record.Result = runstate.SessionStopped
@@ -110,6 +114,9 @@ func (r *Runner) finishSession(active *activeSession, phase artifact.Phase, ctx 
 	record.Version = artifactVersion(r.Dir, phase)
 	if data, err := readArtifact(r.Dir, phase); err == nil && data != nil {
 		record.FingerprintAfter = artifact.Fingerprint(phase, data)
+	}
+	if commits, err := sessionCommits(ctx, r.Root, r.Dir, record.StartedAt, ended); err == nil {
+		record.Commits = commits
 	}
 	if err := runstate.WriteSession(active.path, record); err != nil {
 		return
@@ -146,4 +153,40 @@ func artifactVersion(dir string, phase artifact.Phase) int {
 		return 0
 	}
 	return version
+}
+
+// sessionCommits joins the commits in the reflog of HEAD and of the task
+// branch between started and ended, by hash, oldest first. A nil result means
+// that pear could not read a reflog.
+func sessionCommits(ctx context.Context, folder, dir string, started, ended time.Time) ([]runstate.SessionCommit, error) {
+	head, headOK, err := git.Reflog(ctx, folder, "HEAD", started, ended)
+	if err != nil {
+		return nil, err
+	}
+	var branch []git.ReflogCommit
+	branchOK := false
+	if task := artifact.LoadPartial(dir); task.Implement != nil && task.Implement.Branch != "" {
+		branch, branchOK, err = git.Reflog(ctx, folder, "refs/heads/"+task.Implement.Branch, started, ended)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !headOK && !branchOK {
+		return nil, nil
+	}
+	all := slices.Concat(head, branch)
+	slices.SortStableFunc(all, func(a, b git.ReflogCommit) int {
+		return cmp.Compare(a.At.Unix(), b.At.Unix())
+	})
+	index := map[string]int{}
+	commits := []runstate.SessionCommit{}
+	for _, entry := range all {
+		if at, ok := index[entry.Hash]; ok {
+			commits[at].Agent = commits[at].Agent || entry.Agent
+			continue
+		}
+		index[entry.Hash] = len(commits)
+		commits = append(commits, runstate.SessionCommit{Hash: entry.Hash, Agent: entry.Agent})
+	}
+	return commits, nil
 }
