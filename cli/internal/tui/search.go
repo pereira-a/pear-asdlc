@@ -58,6 +58,10 @@ func (m *phaseScreen) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	case keyEnter:
 		m.searching = false
 		m.searchQuery = m.searchInput.Value()
+		if strings.TrimSpace(m.searchQuery) == "" {
+			m.endSearch()
+			return nil
+		}
 		m.searchActive = true
 		m.runSearch()
 		return nil
@@ -294,14 +298,14 @@ func (m *phaseScreen) gotoMatch(index int) {
 	m.cursorKey = match.nodeKey
 	layout = m.currentLayout()
 	m.keepCursorIn(layout.rows)
-	rowIndex := m.rowIndex(layout, match.nodeKey)
-	if rowIndex < 0 {
+	rowPos := rowIndex(layout.rows, match.nodeKey)
+	if rowPos < 0 {
 		m.revealCursor()
 		return
 	}
 	var own []int
 	for i, line := range layout.lines {
-		if line.row == rowIndex {
+		if line.row == rowPos {
 			own = append(own, i)
 		}
 	}
@@ -336,14 +340,9 @@ func (m *phaseScreen) nodeByKey(key string) *phaseNode {
 	return nil
 }
 
-// rowIndex returns the index of a row in a layout, or -1.
-func (m *phaseScreen) rowIndex(layout phaseLayout, key string) int {
-	for i, row := range layout.rows {
-		if row.key == key {
-			return i
-		}
-	}
-	return -1
+// rowIndex returns the index of a row with key, or -1.
+func rowIndex(rows []phaseRow, key string) int {
+	return slices.IndexFunc(rows, func(row phaseRow) bool { return row.key == key })
 }
 
 // nextMatch goes to the next match, around to the first after the last.
@@ -417,13 +416,13 @@ func (m *phaseScreen) currentHighlights(layout phaseLayout) map[int][]lipgloss.R
 		}
 		return highlights
 	}
-	rowIndex := m.rowIndex(layout, match.nodeKey)
-	if rowIndex < 0 {
+	rowPos := rowIndex(layout.rows, match.nodeKey)
+	if rowPos < 0 {
 		return nil
 	}
 	var own []int
 	for i, line := range layout.lines {
-		if line.row == rowIndex {
+		if line.row == rowPos {
 			own = append(own, i)
 		}
 	}

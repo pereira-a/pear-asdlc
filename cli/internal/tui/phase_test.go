@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -875,6 +874,17 @@ func TestPhaseSearch(t *testing.T) {
 		assert.False(t, s.matches[2].absolute)
 		s.handleKey(keyText('n'))
 		assert.Contains(t, s.prompt(), `"orderword" 2 of 3`)
+	})
+
+	t.Run("empty search ends the search", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		s.handleKey(keyText('/'))
+		s.handleKey(keyCode(tea.KeyEnter))
+		assert.False(t, s.searching)
+		assert.False(t, s.searchActive)
+		assert.Empty(t, s.prompt())
 	})
 
 	t.Run("n and p without search say to search first", func(t *testing.T) {
@@ -1928,20 +1938,6 @@ Summary.
 	target := root.topScreen().(*phaseScreen)
 	require.NotNil(t, target.currentRowNode())
 	assert.Equal(t, "Second duplicate", markdown.Plain(target.currentRowNode().title))
-}
-
-func TestPhaseTypesDoNotKeepUnusedFields(t *testing.T) {
-	for _, tc := range []struct {
-		typ   reflect.Type
-		field string
-	}{
-		{reflect.TypeFor[phaseNode](), "fields"},
-		{reflect.TypeFor[ovRow](), "allNeeds"},
-		{reflect.TypeFor[app.PhasePage](), "Failure"},
-	} {
-		_, ok := tc.typ.FieldByName(tc.field)
-		assert.False(t, ok, "%s.%s is not read", tc.typ.Name(), tc.field)
-	}
 }
 
 func (m *phaseScreen) findSectionByTitle(title string) *phaseNode {

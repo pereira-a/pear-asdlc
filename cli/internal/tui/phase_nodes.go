@@ -258,9 +258,6 @@ func itemNode(item *outline.Item, heading, parentKey string, seen map[string]int
 	if len(node.children) > 0 {
 		node.count = childrenCount(node.children)
 	}
-	if len(node.parts) == 0 && len(node.children) == 0 {
-		node.side = itemSide(item)
-	}
 	return node
 }
 

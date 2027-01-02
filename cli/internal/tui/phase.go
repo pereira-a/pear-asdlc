@@ -508,20 +508,16 @@ func (m *phaseScreen) currentRow() (phaseRow, int) {
 	return layout.rows[m.cursorPos], m.cursorPos
 }
 
-// refresh keeps the cursor on its row after the layout changed.
+// keepCursorIn keeps the cursor on its row after the layout changed.
 func (m *phaseScreen) keepCursorIn(rows []phaseRow) {
 	if len(rows) == 0 {
 		m.cursorKey = ""
 		m.cursorPos = 0
 		return
 	}
-	if m.cursorKey != "" {
-		for i, row := range rows {
-			if row.key == m.cursorKey {
-				m.cursorPos = i
-				return
-			}
-		}
+	if pos := rowIndex(rows, m.cursorKey); pos >= 0 {
+		m.cursorPos = pos
+		return
 	}
 	pos := min(max(m.cursorPos, 0), len(rows)-1)
 	m.cursorPos = pos
@@ -540,15 +536,11 @@ func (m *phaseScreen) takeAnchor(key string) phaseAnchor {
 	layout := m.currentLayout()
 	m.keepCursorIn(layout.rows)
 	anchor := phaseAnchor{key: key}
-	for rowIndex, row := range layout.rows {
-		if row.key != key {
-			continue
-		}
-		if line := rowFirstLine(layout, rowIndex); line >= 0 {
+	if pos := rowIndex(layout.rows, key); pos >= 0 {
+		if line := rowFirstLine(layout, pos); line >= 0 {
 			anchor.screenY = line - m.offset
 			anchor.ok = true
 		}
-		break
 	}
 	return anchor
 }
@@ -556,13 +548,8 @@ func (m *phaseScreen) takeAnchor(key string) phaseAnchor {
 // restoreAnchor puts the anchored row back on the screen when possible.
 func (m *phaseScreen) restoreAnchor(anchor phaseAnchor) {
 	layout := m.currentLayout()
-	if anchor.key != "" {
-		for _, row := range layout.rows {
-			if row.key == anchor.key {
-				m.cursorKey = anchor.key
-				break
-			}
-		}
+	if anchor.key != "" && rowIndex(layout.rows, anchor.key) >= 0 {
+		m.cursorKey = anchor.key
 	}
 	m.keepCursorIn(layout.rows)
 	height := m.bodyHeight()
@@ -572,11 +559,8 @@ func (m *phaseScreen) restoreAnchor(anchor phaseAnchor) {
 		return
 	}
 	line := -1
-	for rowIndex, row := range layout.rows {
-		if row.key == m.cursorKey {
-			line = rowFirstLine(layout, rowIndex)
-			break
-		}
+	if pos := rowIndex(layout.rows, m.cursorKey); pos >= 0 {
+		line = rowFirstLine(layout, pos)
 	}
 	if line < 0 {
 		m.offset = clampOffset(m.offset, maxOffset)
