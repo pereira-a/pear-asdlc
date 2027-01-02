@@ -16,6 +16,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
@@ -332,6 +333,99 @@ func TestUnreadableLockOrRecordDoesNotHideTask(t *testing.T) {
 			ov, err := app.NewOverviewReader(root, "bad-task").Read(context.Background())
 			require.NoError(t, err)
 			assert.NotEqual(t, pipeline.StateRunning, ov.Symbol)
+		})
+	}
+}
+
+func TestChoicesDoNotRunWhenNextActionChanged(t *testing.T) {
+	cases := []struct {
+		name   string
+		setup  func(t *testing.T) (root, dir, specPath string, gate *run.Gate)
+		choice pipeline.Choice
+	}{
+		{
+			name: "prepare pull request",
+			setup: func(t *testing.T) (string, string, string, *run.Gate) {
+				root, dir, specPath := setupPlanTask(t)
+				writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(1))
+				writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete())
+				writeArtifact(t, filepath.Join(dir, "verify.md"), verifySkipped(1, 1))
+				newFakePi(t)
+				a := app.New(newRunner(t, root, dir, specPath, &recorder{}))
+				gate, err := a.Run(context.Background())
+				require.NoError(t, err)
+				require.NotNil(t, gate)
+				require.Equal(t, pipeline.GateFinalReview, gate.Action.Gate)
+				writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(2))
+				return root, dir, specPath, gate
+			},
+			choice: pipeline.Choice{Kind: pipeline.ChoicePR, Phase: artifact.PhasePR},
+		},
+		{
+			name: "verify again",
+			setup: func(t *testing.T) (string, string, string, *run.Gate) {
+				root, dir, specPath := setupPlanTask(t)
+				writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(1))
+				writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete())
+				writeArtifact(t, filepath.Join(dir, "verify.md"), verifyNoGo(1, 2, 1, "implement"))
+				newFakePi(t)
+				a := app.New(newRunner(t, root, dir, specPath, &recorder{}))
+				gate, err := a.Run(context.Background())
+				require.NoError(t, err)
+				require.NotNil(t, gate)
+				require.Equal(t, pipeline.GateRepeatedNoGo, gate.Action.Gate)
+				writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(2))
+				return root, dir, specPath, gate
+			},
+			choice: pipeline.Choice{Kind: pipeline.ChoiceVerify, Phase: artifact.PhaseVerify},
+		},
+		{
+			name: "skip verification",
+			setup: func(t *testing.T) (string, string, string, *run.Gate) {
+				root, dir, specPath := setupPlanTask(t)
+				writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(1))
+				writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete())
+				writeArtifact(t, filepath.Join(dir, "verify.md"), verifyNoGo(1, 2, 1, "implement"))
+				newFakePi(t)
+				a := app.New(newRunner(t, root, dir, specPath, &recorder{}))
+				gate, err := a.Run(context.Background())
+				require.NoError(t, err)
+				require.NotNil(t, gate)
+				require.Equal(t, pipeline.GateRepeatedNoGo, gate.Action.Gate)
+				writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(2))
+				return root, dir, specPath, gate
+			},
+			choice: pipeline.Choice{Kind: pipeline.ChoiceSkip, Phase: artifact.PhaseVerify},
+		},
+		{
+			name: "open pull request",
+			setup: func(t *testing.T) (string, string, string, *run.Gate) {
+				root, dir, tip, specPath := setupPRTask(t)
+				writePreparedPR(t, dir, tip)
+				approvePRFile(t, dir)
+				editPR(t, dir, "status: prepared", "status: failed")
+				editPR(t, dir, `failure: ""`, `failure: "first"`)
+				newFakePi(t)
+				a := app.New(newRunner(t, root, dir, specPath, &recorder{}))
+				gate, err := a.Run(context.Background())
+				require.NoError(t, err)
+				require.NotNil(t, gate)
+				require.Equal(t, pipeline.GateOpenFailed, gate.Action.Gate)
+				editPR(t, dir, `failure: "first"`, `failure: "second"`)
+				return root, dir, specPath, gate
+			},
+			choice: pipeline.Choice{Kind: pipeline.ChoiceOpen, Phase: artifact.PhasePR},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, dir, specPath, gate := tc.setup(t)
+			fake := newFakePi(t)
+			a := app.New(newRunner(t, root, dir, specPath, &recorder{}))
+
+			require.NoError(t, a.Apply(context.Background(), gate, tc.choice))
+
+			assert.Equal(t, 0, fake.sessionCount())
 		})
 	}
 }

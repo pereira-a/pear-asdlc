@@ -37,7 +37,7 @@ func TestAppReturnsAtPlanReview(t *testing.T) {
 	ingest := settledEvents + writeScript(filepath.Join(dir, "ingest.md"), ingestDone(1))
 	research := settledEvents + writeScript(filepath.Join(dir, "research.md"), researchDone(1))
 	plan := settledEvents + writeScript(filepath.Join(dir, "plan.md"), planPending(1))
-	implement := settledEvents + writeScript(filepath.Join(dir, "implement.md"), implementComplete(1))
+	implement := settledEvents + writeScript(filepath.Join(dir, "implement.md"), implementComplete())
 	verify := settledEvents + writeScript(filepath.Join(dir, "verify.md"), verifySkipped(1, 1))
 	fake := newFakePi(t, ingest, research, plan, implement, verify)
 	rec := &recorder{}
@@ -156,7 +156,7 @@ func TestAppReportsProgressInOrder(t *testing.T) {
 	t.Run("implement runs again after a NO_GO and fails", func(t *testing.T) {
 		root, dir, specPath := setupPlanTask(t)
 		writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(1))
-		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete(1))
+		writeArtifact(t, filepath.Join(dir, "implement.md"), implementComplete())
 		writeArtifact(t, filepath.Join(dir, "verify.md"), verifyNoGo(1, 1, 1, "implement"))
 		newFakePi(t, failedEvents)
 		rec := &recorder{}

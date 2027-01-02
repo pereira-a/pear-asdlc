@@ -236,8 +236,8 @@ func planApproved(version int) string {
 		taskID, version)
 }
 
-func implementComplete(version int) string {
-	return implementCompleteBase(version, "a1b2c3d")
+func implementComplete() string {
+	return implementCompleteBase(1, "a1b2c3d")
 }
 
 func implementCompleteBase(version int, base string) string {
