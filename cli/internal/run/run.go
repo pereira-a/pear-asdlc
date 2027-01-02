@@ -410,7 +410,10 @@ func (e *retryError) Unwrap() error { return e.err }
 // prepareError adds how to try a failed preparation again. It adds nothing
 // when the user stopped the run or the message already names pear run.
 func (r *Runner) prepareError(ctx context.Context, err error) error {
-	if ctx.Err() != nil || strings.Contains(err.Error(), "pear run") {
+	if ctx.Err() != nil {
+		return err
+	}
+	if _, ok := errors.AsType[*worktree.RunHintError](err); ok {
 		return err
 	}
 	return &retryError{err: err, taskID: r.TaskID}

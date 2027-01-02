@@ -618,3 +618,27 @@ func TestImplementPromptUsesRecordedStartAfterCheckoutChanges(t *testing.T) {
 	assert.Contains(t, promptText, "The task started from the branch main. Write it as base_branch in implement.md.")
 	assert.NotContains(t, promptText, "The task started from the branch other.")
 }
+
+func TestSetupFailureNamesPearRunEvenWhenOutputDoesToo(t *testing.T) {
+	root := setupRunRepo(t)
+	script := `#!/bin/sh
+echo "use pear run now"
+exit 4
+`
+	writeExecutable(t, filepath.Join(root, "setup.sh"), script)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "pear.yaml"), []byte("worktree:\n  setup: ./setup.sh\n"), 0o644))
+	runGit(t, root, "add", "setup.sh", "pear.yaml")
+	runGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", "setup")
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	newFakePi(t, settledEvents)
+
+	_, _, err := runPear(t, "", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Run pear run task-one <spec> to try again.")
+}

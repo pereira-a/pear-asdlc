@@ -33,6 +33,11 @@ type messageError string
 
 func (e messageError) Error() string { return string(e) }
 
+// RunHintError is an error whose text already tells the user how to run pear.
+type RunHintError struct{ message string }
+
+func (e *RunHintError) Error() string { return e.message }
+
 // Info is the content of worktree.json.
 type Info struct {
 	Path        string    `json:"path"`
@@ -373,7 +378,7 @@ func checkStart(ctx context.Context, opts Options, commit string) error {
 			return fmt.Errorf("make the worktree: %w", err)
 		}
 		if current == opts.Branch {
-			return messageError(fmt.Sprintf("Your checkout is on %s. Switch it to another branch, then run pear run %s <spec> again.", opts.Branch, opts.TaskID))
+			return &RunHintError{message: fmt.Sprintf("Your checkout is on %s. Switch it to another branch, then run pear run %s <spec> again.", opts.Branch, opts.TaskID)}
 		}
 	}
 	path := ".agents/work/" + opts.TaskID
