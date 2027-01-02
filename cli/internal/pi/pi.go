@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/proc"
 )
 
@@ -183,7 +184,7 @@ func reflogEnv() []string {
 	env := slices.DeleteFunc(os.Environ(), func(item string) bool {
 		return strings.HasPrefix(item, "GIT_REFLOG_ACTION=")
 	})
-	return append(env, "GIT_REFLOG_ACTION=pear-agent")
+	return append(env, "GIT_REFLOG_ACTION="+git.ReflogAction)
 }
 
 // runArgs returns the arguments of a headless pi session.

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/activity"
+	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pi"
 )
 
@@ -171,7 +172,7 @@ func TestRunSetsReflogAction(t *testing.T) {
 	require.NoError(t, err)
 	got, readErr := os.ReadFile(gotPath)
 	require.NoError(t, readErr)
-	assert.Equal(t, "pear-agent", string(got))
+	assert.Equal(t, git.ReflogAction, string(got))
 
 	t.Run("Skills does not set it", func(t *testing.T) {
 		gotPath := filepath.Join(t.TempDir(), "reflog-skills")

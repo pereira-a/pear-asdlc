@@ -19,10 +19,10 @@ type ReflogCommit struct {
 	At    time.Time
 }
 
-// The reflog action git writes when pear started the agent. Git stores no
-// author information in the commit itself for this, so pear marks the reflog
-// entry with this action through the environment of the agent.
-const agentReflogAction = "pear-agent"
+// ReflogAction is the reflog action git writes when pear started the agent.
+// Git stores no author information in the commit itself for this, so pear
+// marks the reflog entry with this action through the environment of the agent.
+const ReflogAction = "pear-agent"
 
 // Reflog returns the commits in the reflog of ref in dir between from and to,
 // oldest first. It returns false when the ref has no reflog.
@@ -147,5 +147,5 @@ func reflogCommitAction(subject, body string) (string, bool) {
 
 // isAgentAction reports whether a reflog action names pear's agent mark.
 func isAgentAction(action string) bool {
-	return action == agentReflogAction || strings.HasPrefix(action, agentReflogAction+" ")
+	return action == ReflogAction || strings.HasPrefix(action, ReflogAction+" ")
 }
