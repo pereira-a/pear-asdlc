@@ -147,7 +147,7 @@ set `review: approved` in `plan.md` when you accept the plan.
 | `pear` | `cli/v1.0.0` | [`cli/CHANGELOG.md`](cli/CHANGELOG.md) |
 | Skills and templates | `v2.0.0` | [`CHANGELOG.md`](CHANGELOG.md) |
 
-`pear` 1.0 needs version 2.0 of the skills or later. To install these versions:
+`pear` 1.1 needs version 2.1 of the skills or later. To install these versions:
 
 ```bash
 go install github.com/pereira-a/pear-asdlc/cli/cmd/pear@v1.0.0
