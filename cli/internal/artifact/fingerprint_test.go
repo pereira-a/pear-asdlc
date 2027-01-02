@@ -3,6 +3,8 @@ package artifact_test
 import (
 	"crypto/sha256"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,16 +61,16 @@ func TestFingerprintIgnoresPearFields(t *testing.T) {
 
 	t.Run("approval and rejection on real files keep the fingerprint", func(t *testing.T) {
 		dir := t.TempDir()
-		planPath := dir + "/plan.md"
-		require.NoError(t, writeTestFile(planPath, plan))
+		planPath := filepath.Join(dir, "plan.md")
+		require.NoError(t, os.WriteFile(planPath, []byte(plan), 0o644))
 		before := artifact.Fingerprint(artifact.PhasePlan, []byte(plan))
 		require.NoError(t, artifact.SetReview(dir, artifact.ReviewApproved))
-		approved, err := readTestFile(planPath)
+		approved, err := os.ReadFile(planPath)
 		require.NoError(t, err)
 		assert.Equal(t, before, artifact.Fingerprint(artifact.PhasePlan, approved))
 		_, err = artifact.RejectApproval(dir, []byte(plan))
 		require.NoError(t, err)
-		rejected, err := readTestFile(planPath)
+		rejected, err := os.ReadFile(planPath)
 		require.NoError(t, err)
 		assert.NotEqual(t, string(approved), string(rejected))
 		assert.Equal(t, before, artifact.Fingerprint(artifact.PhasePlan, rejected))

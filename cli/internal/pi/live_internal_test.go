@@ -4,13 +4,24 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/atomicfile"
 )
+
+func TestLiveWriterUsesAtomicFileWrite(t *testing.T) {
+	lw := newLiveWriter(filepath.Join(t.TempDir(), "x.live.json"), time.Second, nil)
+	assert.Equal(t,
+		reflect.ValueOf(atomicfile.Write).Pointer(),
+		reflect.ValueOf(lw.write).Pointer())
+	require.NoError(t, lw.close())
+}
 
 func TestLiveWriterThrottlesWrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.live.json")

@@ -41,7 +41,7 @@ func newLiveWriter(path string, every time.Duration, write func(string, []byte) 
 		every = time.Second
 	}
 	if write == nil {
-		write = func(path string, data []byte) error { return atomicfile.Write(path, data) }
+		write = atomicfile.Write
 	}
 	return &liveWriter{path: path, every: every, write: write}
 }
