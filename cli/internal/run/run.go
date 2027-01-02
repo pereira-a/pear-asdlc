@@ -160,15 +160,17 @@ func (r *Runner) CheckSkills(ctx context.Context) error {
 func (r *Runner) runPhase(ctx context.Context, task artifact.Task, action pipeline.Action) error {
 	phase := action.Phase
 	note := ""
+	why := sessionWhy("")
 	if action.Retry {
 		note = "retry after NO_GO"
+		why = whyRetry
 		r.Progress.Retry(gateview.Retry(task.Documents))
 	}
 	in, err := r.promptInput(ctx, task, action)
 	if err != nil {
 		return err
 	}
-	return r.runHeadless(ctx, phase, prompt(in), note, "")
+	return r.runHeadless(ctx, phase, prompt(in), note, "", why)
 }
 
 // sessionResult is what one pi session produced.
@@ -176,18 +178,23 @@ type sessionResult struct {
 	text    string
 	logPath string
 	started bool
+	active  *activeSession
 	err     error
 }
 
 // runSession starts the display, runs pi, stops the display and protects pr.md.
-func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix, approved string) sessionResult {
+func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID, promptText, note, logPrefix, approved string, why sessionWhy) sessionResult {
 	prBefore, err := readArtifact(r.Dir, artifact.PhasePR)
 	if err != nil {
 		return sessionResult{err: err}
 	}
-	logPath := r.logPath(logPrefix)
 	started := time.Now().UTC()
+	logPath := r.logPath(logPrefix, started)
 	if err := r.startSessionRecord(phase, logPath, started); err != nil {
+		return sessionResult{err: err}
+	}
+	active, err := r.startSession(phase, logPath, started, why)
+	if err != nil {
 		return sessionResult{err: err}
 	}
 	r.Progress.PhaseStarted(phase, r.Config.Model(phase), note)
@@ -204,16 +211,16 @@ func (r *Runner) runSession(ctx context.Context, phase artifact.Phase, sessionID
 	r.Progress.SessionEnded()
 	rejected, rejectErr := artifact.RejectPR(r.Dir, prBefore, approved)
 	if rejectErr != nil {
-		return sessionResult{text: text, logPath: logPath, started: true, err: rejectErr}
+		return sessionResult{text: text, logPath: logPath, started: true, active: active, err: rejectErr}
 	}
 	if rejected {
 		r.Progress.Notice(prApprovalRejectedMessage)
 	}
-	return sessionResult{text: text, logPath: logPath, started: true, err: runErr}
+	return sessionResult{text: text, logPath: logPath, started: true, active: active, err: runErr}
 }
 
 // runHeadless runs one phase in a new headless pi session and checks its result.
-func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note, approved string) error {
+func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptText, note, approved string, why sessionWhy) (err error) {
 	if err := r.Progress.Err(); err != nil {
 		return err
 	}
@@ -221,13 +228,22 @@ func (r *Runner) runHeadless(ctx context.Context, phase artifact.Phase, promptTe
 	if err != nil {
 		return err
 	}
+	if why == "" || why == whyRetry {
+		why, err = r.resolveWhy(phase, before != nil, why == whyRetry)
+		if err != nil {
+			return err
+		}
+	}
 	logName := string(phase)
 	if approved != "" {
 		logName = "open-pr"
 	}
-	result := r.runSession(ctx, phase, "", promptText, note, logName, approved)
+	result := r.runSession(ctx, phase, "", promptText, note, logName, approved, why)
 	if result.err != nil && !result.started {
 		return result.err
+	}
+	if result.active != nil {
+		defer func() { r.finishSession(result.active, phase, ctx, err) }()
 	}
 	if result.err != nil {
 		return r.failPhase(phase, result, result.err)
@@ -315,7 +331,7 @@ func readArtifact(dir string, phase artifact.Phase) ([]byte, error) {
 }
 
 // logPath returns the path of the event log with the given name prefix.
-func (r *Runner) logPath(prefix string) string {
-	name := fmt.Sprintf("%s-%s.jsonl", prefix, time.Now().UTC().Format("20060102T150405.000Z"))
+func (r *Runner) logPath(prefix string, started time.Time) string {
+	name := fmt.Sprintf("%s-%s.jsonl", prefix, started.Format("20060102T150405.000Z"))
 	return filepath.Join(r.Dir, "logs", name)
 }

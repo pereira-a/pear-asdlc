@@ -55,8 +55,10 @@ func (r *Runner) verifyChoice(ctx context.Context, action pipeline.Action, in pr
 // runVerifyChoice runs a headless verify for the choices verify again and skip.
 func (r *Runner) runVerifyChoice(ctx context.Context, in promptInput) error {
 	note := "verify again"
+	why := whyVerifyAgain
 	if in.SkipVerify {
 		note = "skip verification"
+		why = whySkipVerify
 	}
-	return r.runHeadless(ctx, artifact.PhaseVerify, prompt(in), note, "")
+	return r.runHeadless(ctx, artifact.PhaseVerify, prompt(in), note, "", why)
 }

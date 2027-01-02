@@ -30,7 +30,7 @@ func (r *Runner) preparePR(ctx context.Context, task artifact.Task) error {
 	if err := r.addPRUnverified(ctx, task, &in); err != nil {
 		return err
 	}
-	return r.runHeadless(ctx, artifact.PhasePR, prompt(in), "", "")
+	return r.runHeadless(ctx, artifact.PhasePR, prompt(in), "", "", "")
 }
 
 // addPRUnverified sets Unverified when verify gave GO and the branch has a
@@ -78,7 +78,7 @@ func (r *Runner) openPR(ctx context.Context, task artifact.Task) error {
 	if err := r.addPRUnverified(ctx, current, &in); err != nil {
 		return err
 	}
-	if err := r.runHeadless(ctx, artifact.PhasePR, prompt(in), "open", digest); err != nil {
+	if err := r.runHeadless(ctx, artifact.PhasePR, prompt(in), "open", digest, whyOpenPR); err != nil {
 		return r.openPRFailed(ctx, err)
 	}
 	return r.reportPROpen(ctx, current)
