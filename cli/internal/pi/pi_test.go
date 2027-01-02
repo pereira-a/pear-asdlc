@@ -159,6 +159,33 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRunSetsReflogAction(t *testing.T) {
+	dir := t.TempDir()
+	gotPath := filepath.Join(t.TempDir(), "reflog")
+	t.Setenv("GIT_REFLOG_ACTION", "old")
+	writeFakePi(t, fmt.Sprintf("printf '%%s' \"$GIT_REFLOG_ACTION\" > %s\n%s", gotPath, fakeBody(filepath.Join(t.TempDir(), "args"), successStream, "", 0)))
+
+	_, err := pi.Run(context.Background(), pi.Session{
+		Dir: dir, Model: "provider/model", Prompt: "prompt",
+	})
+	require.NoError(t, err)
+	got, readErr := os.ReadFile(gotPath)
+	require.NoError(t, readErr)
+	assert.Equal(t, "pear-agent", string(got))
+
+	t.Run("Skills does not set it", func(t *testing.T) {
+		gotPath := filepath.Join(t.TempDir(), "reflog-skills")
+		response := `{"id":"1","type":"response","command":"get_commands","success":true,"data":{"commands":[]}}` + "\n"
+		writeFakePi(t, fmt.Sprintf("printf '%%s' \"$GIT_REFLOG_ACTION\" > %s\ncat >/dev/null\ncat <<'RESPONSE'\n%sRESPONSE\n", gotPath, response))
+
+		_, err := pi.Skills(context.Background(), t.TempDir())
+		require.NoError(t, err)
+		got, readErr := os.ReadFile(gotPath)
+		require.NoError(t, readErr)
+		assert.Equal(t, "old", string(got))
+	})
+}
+
 func TestRunContinuesSession(t *testing.T) {
 	dir := t.TempDir()
 	argsPath := filepath.Join(t.TempDir(), "args")

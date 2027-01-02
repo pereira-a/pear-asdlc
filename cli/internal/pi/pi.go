@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -117,6 +118,7 @@ func Run(ctx context.Context, s Session) (string, error) {
 
 	cmd := exec.CommandContext(ctx, "pi", runArgs(s)...)
 	cmd.Dir = s.Dir
+	cmd.Env = reflogEnv()
 	cmd.Stdout = events
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -144,6 +146,15 @@ func Run(ctx context.Context, s Session) (string, error) {
 		return events.text, proc.CommandError("pi", runErr, stderr.String())
 	}
 	return events.result(stderr.String())
+}
+
+// reflogEnv returns the environment for pi with GIT_REFLOG_ACTION set, so
+// that every git commit of the agent is marked in the reflog.
+func reflogEnv() []string {
+	env := slices.DeleteFunc(os.Environ(), func(item string) bool {
+		return strings.HasPrefix(item, "GIT_REFLOG_ACTION=")
+	})
+	return append(env, "GIT_REFLOG_ACTION=pear-agent")
 }
 
 // runArgs returns the arguments of a headless pi session.
