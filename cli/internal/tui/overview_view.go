@@ -98,6 +98,12 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 // addTopRows adds the rows from the state to the choices.
 func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
 	b.addRow(ovRow{id: "state"}, m.stateLines(limit))
+	if m.ov.Log != "" {
+		b.addRow(ovRow{id: "log"}, wrapRowLines("  Log  ", cleanText(m.ov.Log), lipgloss.NewStyle(), limit))
+	}
+	if m.ov.Interrupted {
+		b.addRow(ovRow{id: "interrupted"}, wrapRowLines("  ", "The last session was interrupted.", lipgloss.NewStyle(), limit))
+	}
 	if m.ov.Detail != "" {
 		b.addRow(ovRow{id: "detail"}, wrapRowLines("  ", cleanText(m.ov.Detail), lipgloss.NewStyle(), limit))
 	}

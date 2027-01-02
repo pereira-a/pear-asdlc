@@ -20,7 +20,7 @@ const keyEsc = "esc"
 
 // The groups of the list in display order.
 var groupOrder = []app.TaskGroup{
-	app.GroupNeedsYou, app.GroupFailed, app.GroupReady, app.GroupDone,
+	app.GroupNeedsYou, app.GroupFailed, app.GroupRunning, app.GroupReady, app.GroupDone,
 }
 
 // listRow is one cursorable row of the list: a task or the heading Done.

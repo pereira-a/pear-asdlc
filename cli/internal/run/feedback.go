@@ -72,7 +72,18 @@ func (r *Runner) feedbackInput(ctx context.Context, task artifact.Task, phase ar
 }
 
 // SendFeedback sends the feedback text to the last session of the phase.
-func (r *Runner) SendFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) error {
+func (r *Runner) SendFeedback(ctx context.Context, phase artifact.Phase, text string) error {
+	return r.work(ctx, func(ctx context.Context) error {
+		task, _, err := ReadState(ctx, r.Root, r.Dir, r.Spec)
+		if err != nil {
+			return err
+		}
+		return r.sendFeedback(ctx, task, phase, text)
+	})
+}
+
+// sendFeedback sends the feedback text while the caller holds the lock.
+func (r *Runner) sendFeedback(ctx context.Context, task artifact.Task, phase artifact.Phase, text string) error {
 	planBefore, err := readArtifact(r.Dir, artifact.PhasePlan)
 	if err != nil {
 		return err

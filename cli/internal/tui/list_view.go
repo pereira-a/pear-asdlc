@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -97,9 +98,16 @@ func (m *listScreen) renderTask(task app.TaskSummary, selected bool, width int) 
 		needStart := 21 + titleWidth + 1
 		needWidth = max(width-6-needStart-1, 1)
 	}
-	b.WriteString(m.seg(m.needStyle(task), padCell(task.Need, needWidth), selected))
+	need := task.Need
+	if task.Group == app.GroupRunning && task.Phase != "" && !task.Start.IsZero() {
+		need = fmt.Sprintf("%s %s", task.Phase, formatDuration(m.now.Sub(task.Start)))
+	}
+	b.WriteString(m.seg(m.needStyle(task), padCell(cleanText(need), needWidth), selected))
 	b.WriteString(m.seg(plain, " ", selected))
-	age := formatAge(m.now.Sub(task.Changed))
+	age := ""
+	if !task.Changed.IsZero() {
+		age = formatAge(m.now.Sub(task.Changed))
+	}
 	b.WriteString(m.seg(m.styles.time, padLeftCell(age, 4), selected))
 	return b.String()
 }
@@ -114,6 +122,8 @@ func (m *listScreen) needStyle(task app.TaskSummary) lipgloss.Style {
 	switch task.Group {
 	case app.GroupFailed:
 		return m.styles.needRed
+	case app.GroupRunning:
+		return m.styles.needCyan
 	case app.GroupNeedsYou:
 		if hasFailedPhase(task) {
 			return m.styles.needRed
@@ -170,7 +180,8 @@ func (m *listScreen) fillSymbols(slots []string, task app.TaskSummary, selected 
 // displayState returns the state shown for one phase of a task.
 func displayState(gate pipeline.GateKind, phase artifact.Phase, state pipeline.State) pipeline.State {
 	if phase == artifact.PhaseVerify &&
-		(gate == pipeline.GateFinalReview || gate == pipeline.GateBranchMissing) {
+		(gate == pipeline.GateFinalReview || gate == pipeline.GateBranchMissing) &&
+		state != pipeline.StateRunning && state != pipeline.StateFailed {
 		return pipeline.StateNeedsReview
 	}
 	return state

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
 func TestFeedbackContinuesSessionOfPhase(t *testing.T) {
@@ -318,4 +319,58 @@ func TestFeedbackReportsFailedSession(t *testing.T) {
 	assert.Contains(t, stderr, "✗ plan  failed")
 	assert.Contains(t, stderr, "model failed")
 	assert.NotContains(t, stdout, "Next:")
+}
+
+func TestFeedbackMissingSkillRecordsFailure(t *testing.T) {
+	root, _, _, _ := setupCommitTask(t, true)
+	dir := runTaskDir(root)
+	writeSessionLog(t, filepath.Join(dir, "logs", "plan-20261228T150000Z.jsonl"), "s-plan", time.Now().Add(time.Hour))
+	fake := newFakePi(t)
+	fake.setSkills("pear-ingest", "pear-research", "pear-plan", "pear-implement", "pear-pr")
+
+	stdout, stderr, err := runPear(t, "", "feedback", runTaskID, "plan", "--text", "feedback text")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "pear-verify")
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "pi does not list the skill pear-verify")
+	state, ok, readErr := runstate.Read(dir)
+	require.NoError(t, readErr)
+	require.True(t, ok)
+	assert.Empty(t, state.Phase)
+	assert.Equal(t, runstate.ResultFailed, state.Result)
+	assert.Equal(t, "pi does not list the skill pear-verify", state.Reason)
+}
+
+func TestFeedbackChecksPlainErrorsBeforeLock(t *testing.T) {
+	root := setupRunRepo(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	newFakePi(t)
+
+	_, _, err := runPear(t, "", "feedback", runTaskID, "plan", "--text", "text")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "plan.md does not exist")
+	_, statErr := os.Stat(filepath.Join(dir, "run.lock"))
+	assert.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestFeedbackPrepareRestoresOldRecord(t *testing.T) {
+	root, _, _, _ := setupCommitTask(t, true)
+	dir := runTaskDir(root)
+	old := runstate.State{
+		Phase: "plan", PID: 99, StartedAt: time.Now().Add(-2 * time.Hour).UTC(),
+		EndedAt: time.Now().Add(-time.Hour).UTC(), Result: runstate.ResultEnded,
+	}
+	require.NoError(t, runstate.Write(dir, old))
+	newFakePi(t)
+
+	_, _, err := runPear(t, "", "feedback", runTaskID, "plan")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no feedback was sent")
+	state, ok, readErr := runstate.Read(dir)
+	require.NoError(t, readErr)
+	require.True(t, ok)
+	assert.Equal(t, old, state)
 }

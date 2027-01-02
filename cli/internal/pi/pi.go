@@ -27,6 +27,8 @@ type Session struct {
 	Prompt    string
 	LogPath   string                  // file for the event stream; empty writes no log
 	Activity  func(activity.Activity) // receives each activity; nil reports nothing
+	LockFile  *os.File                // open task lock passed to pi, so that it keeps the lock if pear dies
+	Started   func(pid int)           // called with the process number after pi starts
 }
 
 // Skills returns the skill names that pi lists in the project root.
@@ -122,7 +124,16 @@ func Run(ctx context.Context, s Session) (string, error) {
 		return cmd.Process.Signal(syscall.SIGTERM)
 	}
 	cmd.WaitDelay = 10 * time.Second
-	runErr := cmd.Run()
+	if s.LockFile != nil {
+		cmd.ExtraFiles = []*os.File{s.LockFile}
+	}
+	runErr := cmd.Start()
+	if runErr == nil {
+		if s.Started != nil && cmd.Process != nil {
+			s.Started(cmd.Process.Pid)
+		}
+		runErr = cmd.Wait()
+	}
 	if s.SessionID != "" && events.sessionID == "" && sessionMissing(stderr.String()) {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return events.text, fmt.Errorf("%w: %s", ErrSessionNotFound, msg)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
 // TaskGroup names the group of a task in the list.
@@ -25,6 +27,7 @@ type TaskGroup string
 const (
 	GroupNeedsYou TaskGroup = "Needs you"
 	GroupFailed   TaskGroup = "Failed"
+	GroupRunning  TaskGroup = "Running"
 	GroupReady    TaskGroup = "Ready"
 	GroupDone     TaskGroup = "Done"
 )
@@ -38,6 +41,7 @@ type TaskSummary struct {
 	Phases  []pipeline.PhaseStatus
 	Gate    pipeline.GateKind
 	Need    string
+	Start   time.Time // start of the running session
 	Changed time.Time
 }
 
@@ -57,6 +61,9 @@ type listEntry struct {
 	title     string
 	failFile  string
 	failPhase artifact.Phase
+	record    recordCache
+	runStatus RunStatus
+	stale     bool
 }
 
 // TaskList reads the tasks of a project and remembers what it read.
@@ -107,7 +114,7 @@ func (l *TaskList) forgetMissing(dirs []string) {
 	}
 }
 
-// refresh reads one task folder when its files changed.
+// refresh reads one task folder when its files, run.json or lock changed.
 func (l *TaskList) refresh(dir string) error {
 	entry, ok := l.tasks[dir]
 	source := ""
@@ -115,65 +122,98 @@ func (l *TaskList) refresh(dir string) error {
 		source = entry.source
 	}
 	stamps := snapshot(dir, source)
-	if ok && maps.Equal(stamps, entry.files) {
-		return nil
-	}
 	if !isTask(dir, stamps) {
 		delete(l.tasks, dir)
 		return nil
 	}
 	if !ok {
 		entry = &listEntry{}
+		l.tasks[dir] = entry
+	}
+	l.refreshRun(dir, entry, stamps)
+	changed := !maps.Equal(stamps, entry.files)
+	retryStale := entry.stale && !entry.runStatus.Running
+	if !changed && !retryStale {
+		return nil
 	}
 	entry.files = stamps
-	l.tasks[dir] = entry
-	if err := l.load(dir, entry); err != nil {
+	if err := l.loadForRun(dir, entry); err != nil {
 		delete(l.tasks, dir)
 		return err
 	}
 	return nil
 }
 
-// load reads the artifacts of one task and records its source file.
-func (l *TaskList) load(dir string, entry *listEntry) error {
-	entry.loaded = false
-	entry.task = artifact.Task{}
-	entry.source = ""
-	entry.branch = ""
-	entry.failFile = ""
-	entry.failPhase = ""
-	task, err := artifact.Load(dir)
+// refreshRun tests the lock and reads run.json when its size or time changed.
+func (l *TaskList) refreshRun(dir string, entry *listEntry, stamps map[string]fileStamp) {
+	held, err := runstate.Held(dir)
 	if err != nil {
-		return entry.setError(dir, err)
+		held = false
 	}
-	run.CompareSource(dir, l.root, &task)
-	entry.loaded = true
-	entry.task = task
-	entry.title = documentTitle(task)
-	if task.Implement != nil {
-		entry.branch = task.Implement.Branch
-	}
-	if task.Ingest != nil {
-		if path, problem := run.SourceFile(l.root, task.Ingest); problem == "" {
-			entry.source = path
-			if stamp, ok := statFile(path); ok {
-				entry.files[path] = stamp
-			}
-		}
-	}
-	return nil
+	state, exists := entry.record.read(dir, stamps)
+	entry.runStatus = joinRun(dir, held, state, exists, stamps)
 }
 
-// setError records an unreadable task from an artifact Load error.
-func (e *listEntry) setError(dir string, err error) error {
+// loadForRun reads the artifacts of one task and handles an unreadable file
+// while the task runs.
+func (l *TaskList) loadForRun(dir string, entry *listEntry) error {
+	task, err := artifact.Load(dir)
+	if err == nil {
+		l.applyTask(dir, entry, task)
+		entry.stale = false
+		return nil
+	}
 	fileErr, ok := errors.AsType[*artifact.FileError](err)
 	if !ok {
 		return err
 	}
-	e.failFile = fileErr.File
-	e.failPhase = phaseOfFile(fileErr.File)
-	e.title = readTitle(dir)
+	if entry.runStatus.Running {
+		entry.stale = true
+		if entry.loaded {
+			return nil
+		}
+		l.applyTask(dir, entry, artifact.LoadPartial(dir))
+		return nil
+	}
+	entry.loaded = false
+	entry.task = artifact.Task{}
+	entry.source = ""
+	entry.branch = ""
+	entry.failFile = fileErr.File
+	entry.failPhase = phaseOfFile(fileErr.File)
+	entry.title = readTitle(dir, filepath.Base(dir))
+	entry.stale = false
 	return nil
+}
+
+// applyTask stores one loaded task and records its source file.
+func (l *TaskList) applyTask(dir string, entry *listEntry, task artifact.Task) {
+	source := ""
+	if task.Ingest != nil {
+		if path, problem := run.SourceFile(l.root, task.Ingest); problem == "" {
+			source = path
+		}
+	}
+	if entry.source != "" && entry.source != source {
+		delete(entry.files, entry.source)
+	}
+	if source != "" && source != entry.source {
+		if stamp, ok := statFile(source); ok {
+			entry.files[source] = stamp
+		}
+	}
+	run.CompareSource(dir, l.root, &task)
+	entry.loaded = true
+	entry.task = task
+	entry.failFile = ""
+	entry.failPhase = ""
+	entry.source = source
+	entry.branch = ""
+	id := filepath.Base(dir)
+	entry.title = documentTitle(task, id)
+	if task.Implement != nil {
+		entry.branch = task.Implement.Branch
+	}
 }
 
 // phaseOfFile returns the phase of an artifact file name.
@@ -189,22 +229,23 @@ func phaseOfFile(file string) artifact.Phase {
 	return phase
 }
 
-// documentTitle returns the title of the ingest document, or an empty text.
-func documentTitle(task artifact.Task) string {
+// documentTitle returns the title of the ingest document, or the task ID when
+// ingest.md does not exist.
+func documentTitle(task artifact.Task, id string) string {
 	doc := task.Documents[artifact.PhaseIngest]
-	if doc == nil {
-		return ""
+	if doc == nil || !doc.Exists() {
+		return id
 	}
 	return doc.Title()
 }
 
 // readTitle reads the title of the ingest document of a task that failed to load.
-func readTitle(dir string) string {
+func readTitle(dir, id string) string {
 	docs, _ := artifact.ReadDocuments(dir)
-	if doc := docs[artifact.PhaseIngest]; doc != nil {
+	if doc := docs[artifact.PhaseIngest]; doc != nil && doc.Exists() {
 		return doc.Title()
 	}
-	return ""
+	return id
 }
 
 // snapshot records the size and time of the task files and the source file.
@@ -214,6 +255,9 @@ func snapshot(dir, source string) map[string]fileStamp {
 		if stamp, ok := statFile(path); ok {
 			stamps[path] = stamp
 		}
+	}
+	if stamp, ok := statFile(runstate.StatePath(dir)); ok {
+		stamps[runstate.StatePath(dir)] = stamp
 	}
 	if source != "" {
 		if stamp, ok := statFile(source); ok {
@@ -245,8 +289,11 @@ func statFile(path string) (fileStamp, bool) {
 	return fileStamp{size: info.Size(), modTime: info.ModTime()}, true
 }
 
-// isTask reports whether a folder has a spec or at least one artifact.
+// isTask reports whether a folder has a spec, an artifact or a run record.
 func isTask(dir string, stamps map[string]fileStamp) bool {
+	if _, ok := stamps[runstate.StatePath(dir)]; ok {
+		return true
+	}
 	if _, ok := stamps[filepath.Join(dir, "spec.md")]; ok {
 		return true
 	}
@@ -333,7 +380,7 @@ func (l *TaskList) summary(dir string, entry *listEntry) TaskSummary {
 	s := TaskSummary{
 		ID:      filepath.Base(dir),
 		Title:   entry.title,
-		Changed: newestChange(dir, entry.files),
+		Changed: newestChange(dir, entry.files, entry.record.state, entry.record.exists),
 	}
 	if !entry.loaded {
 		s.Group = GroupFailed
@@ -350,18 +397,96 @@ func (l *TaskList) summary(dir string, entry *listEntry) TaskSummary {
 	s.Phases = status.Phases
 	s.Gate = status.Next.Gate
 	s.Group, s.Need = classify(entry.task, status)
+	applyRunStatus(&s, entry.runStatus)
 	return s
 }
 
-// newestChange returns the newest modification time of the spec and the six artifacts.
-func newestChange(dir string, files map[string]fileStamp) time.Time {
-	var newest time.Time
-	for _, path := range taskPaths(dir) {
-		if stamp, ok := files[path]; ok && stamp.modTime.After(newest) {
-			newest = stamp.modTime
+// applyRunStatus puts a running or failed session over the state of the artifacts.
+func applyRunStatus(s *TaskSummary, run RunStatus) {
+	switch {
+	case run.Running:
+		s.Group = GroupRunning
+		s.Gate = ""
+		s.Start = run.Since
+		s.Phase = ""
+		switch {
+		case run.HasPhase:
+			s.Phase = run.Phase
+			s.Need = string(run.Phase)
+			setPhaseState(s.Phases, run.Phase, pipeline.StateRunning)
+		case run.Starting:
+			s.Need = startingLabel
+		default:
+			s.Need = "running"
+		}
+	case run.Failed:
+		s.Group = GroupFailed
+		s.Need = failedNeed(run)
+		if run.HasPhase {
+			s.Phase = run.Phase
+			setPhaseState(s.Phases, run.Phase, pipeline.StateFailed)
 		}
 	}
+}
+
+// failedNeed returns the need text of a failed session.
+func failedNeed(run RunStatus) string {
+	prefix := "failed"
+	if run.HasPhase {
+		prefix = string(run.Phase) + " failed"
+	}
+	if run.Reason == "" {
+		return prefix
+	}
+	return fmt.Sprintf("%s: %s", prefix, run.Reason)
+}
+
+// setPhaseState changes the state of one phase in a list of phase states.
+func setPhaseState(phases []pipeline.PhaseStatus, phase artifact.Phase, state pipeline.State) {
+	for i := range phases {
+		if phases[i].Phase == phase {
+			phases[i].State = state
+			return
+		}
+	}
+}
+
+// newestChange returns the newest modification time of the task files and the
+// start and end of its last session.
+func newestChange(dir string, files map[string]fileStamp, state runstate.State, exists bool) time.Time {
+	var newest time.Time
+	hasFiles := false
+	for _, path := range taskPaths(dir) {
+		if stamp, ok := files[path]; ok {
+			hasFiles = true
+			if stamp.modTime.After(newest) {
+				newest = stamp.modTime
+			}
+		}
+	}
+	if !exists {
+		return newest
+	}
+	if !hasFiles {
+		newest = later(newest, state.StartedAt)
+		return later(newest, state.EndedAt)
+	}
+	if state.Phase != "" {
+		newest = later(newest, state.StartedAt)
+		return later(newest, state.EndedAt)
+	}
+	if state.Result == runstate.ResultFailed {
+		return later(newest, state.EndedAt)
+	}
 	return newest
+}
+
+// later returns the later of two times.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // compareSummaries sorts by group, newest change first, then by ID.
@@ -385,9 +510,11 @@ func groupRank(group TaskGroup) int {
 		return 0
 	case GroupFailed:
 		return 1
-	case GroupReady:
+	case GroupRunning:
 		return 2
-	default:
+	case GroupReady:
 		return 3
+	default:
+		return 4
 	}
 }

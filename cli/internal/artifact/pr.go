@@ -121,7 +121,7 @@ func ApprovePR(dir, digest string) error {
 	if pr.Digest != digest {
 		return ErrPRChanged
 	}
-	return updateFields(dir, path, []Field{
+	return updateFields(path, []Field{
 		{Name: "status", Value: string(StatusPrepared)},
 		{Name: fieldReview, Value: string(ReviewApproved)},
 		{Name: fieldApproval, Value: digest},
@@ -157,7 +157,7 @@ func RejectPR(dir string, before []byte, approved string) (bool, error) {
 		return rejectCompletePR(dir, fm.Value("pr_url"), before)
 	}
 	if fm.Value(fieldReview) == string(ReviewApproved) || approval != "" {
-		if err := updateFields(dir, path, []Field{
+		if err := updateFields(path, []Field{
 			{Name: fieldReview, Value: string(ReviewPending)},
 			{Name: fieldApproval, Value: ""},
 		}, true); err != nil {
@@ -195,7 +195,7 @@ func rejectCompletePR(dir, url string, before []byte) (bool, error) {
 		return false, nil
 	}
 	failure := fmt.Sprintf("the agent recorded the pull request %s with content that you did not approve", url)
-	if err := updateFields(dir, filepath.Join(dir, "pr.md"), []Field{
+	if err := updateFields(filepath.Join(dir, "pr.md"), []Field{
 		{Name: "status", Value: string(StatusFailed)},
 		{Name: fieldReview, Value: string(ReviewPending)},
 		{Name: fieldApproval, Value: ""},
