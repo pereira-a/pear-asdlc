@@ -122,7 +122,7 @@ func ApprovePR(dir, digest string) error {
 		return ErrPRChanged
 	}
 	return updateFields(path, []Field{
-		{Name: "status", Value: string(StatusPrepared)},
+		{Name: fieldStatus, Value: string(StatusPrepared)},
 		{Name: fieldReview, Value: string(ReviewApproved)},
 		{Name: fieldApproval, Value: digest},
 		{Name: fieldFailure, Value: ""},
@@ -153,8 +153,8 @@ func RejectPR(dir string, before []byte, approved string) (bool, error) {
 			return false, nil
 		}
 	}
-	if fm.Value("status") == string(StatusComplete) {
-		return rejectCompletePR(dir, fm.Value("pr_url"), before)
+	if fm.Value(fieldStatus) == string(StatusComplete) {
+		return rejectCompletePR(dir, fm.Value(fieldPRURL), before)
 	}
 	if fm.Value(fieldReview) == string(ReviewApproved) || approval != "" {
 		if err := updateFields(path, []Field{
@@ -188,19 +188,19 @@ func prDigestFromFrontmatter(fm *Frontmatter, dir string) (string, bool) {
 func rejectCompletePR(dir, url string, before []byte) (bool, error) {
 	beforeStatus, beforeURL := "", ""
 	if fm, err := NewFrontmatter(before); err == nil {
-		beforeStatus = fm.Value("status")
-		beforeURL = fm.Value("pr_url")
+		beforeStatus = fm.Value(fieldStatus)
+		beforeURL = fm.Value(fieldPRURL)
 	}
 	if beforeStatus == string(StatusComplete) && beforeURL == url {
 		return false, nil
 	}
 	failure := fmt.Sprintf("the agent recorded the pull request %s with content that you did not approve", url)
 	if err := updateFields(filepath.Join(dir, "pr.md"), []Field{
-		{Name: "status", Value: string(StatusFailed)},
+		{Name: fieldStatus, Value: string(StatusFailed)},
 		{Name: fieldReview, Value: string(ReviewPending)},
 		{Name: fieldApproval, Value: ""},
-		{Name: "pr_url", Value: ""},
-		{Name: "pr_number", Value: ""},
+		{Name: fieldPRURL, Value: ""},
+		{Name: fieldPRNumber, Value: ""},
 		{Name: fieldFailure, Value: failure},
 	}, true); err != nil {
 		return false, err
