@@ -656,3 +656,14 @@ func TestLoadReadsCommitFields(t *testing.T) {
 		})
 	}
 }
+
+func TestFileErrors(t *testing.T) {
+	first := &artifact.FileError{File: "ingest.md", Err: errors.New("first")}
+	second := &artifact.FileError{File: "plan.md", Err: errors.New("second")}
+	err := errors.Join(errors.New("other"), errors.Join(first, second))
+
+	got := artifact.FileErrors(err)
+
+	assert.Equal(t, []*artifact.FileError{first, second}, got)
+	assert.Empty(t, artifact.FileErrors(errors.New("plain")))
+}

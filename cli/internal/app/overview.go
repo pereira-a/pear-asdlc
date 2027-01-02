@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
+	"github.com/pereira-a/pear-asdlc/cli/internal/outline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/run"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
@@ -43,6 +43,7 @@ type Overview struct {
 	More      int
 
 	Phases   []PhaseResult
+	Pages    []PhasePage
 	Changes  Changes
 	Worktree Worktree
 	Spec     Spec
@@ -53,6 +54,8 @@ type NeedItem struct {
 	ID      string
 	Text    string
 	Problem bool
+	Phase   artifact.Phase // the phase whose page holds the item
+	Lookup  string         // the ID without remark, or the first cell of a failed command
 }
 
 // PhaseResult is the state of one phase and its result in a few words.
@@ -162,8 +165,8 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 	r.runStatus = joinRun(dir, held, r.record.state, r.record.exists, r.files)
 	task, status, notCompared, err := run.ReadSourceState(ctx, r.root, dir)
 	if err != nil {
-		if fileErr, ok := errors.AsType[*artifact.FileError](err); ok {
-			return r.handleFileError(ctx, dir, fileErr)
+		if fileErrs := artifact.FileErrors(err); len(fileErrs) > 0 {
+			return r.handleFileError(ctx, dir, fileErrs)
 		}
 		r.forget()
 		return Overview{}, err
@@ -241,10 +244,10 @@ func (r *OverviewReader) saveTaskFiles(ctx context.Context, task artifact.Task) 
 }
 
 // handleFileError keeps the last readable task while the run is active.
-func (r *OverviewReader) handleFileError(ctx context.Context, dir string, fileErr *artifact.FileError) (Overview, error) {
+func (r *OverviewReader) handleFileError(ctx context.Context, dir string, fileErrs []*artifact.FileError) (Overview, error) {
 	if !r.runStatus.Running {
 		r.forget()
-		return r.brokenOverview(dir, fileErr), nil
+		return r.brokenOverview(dir, fileErrs), nil
 	}
 	if r.loaded {
 		var branch map[string]fileStamp
@@ -298,7 +301,8 @@ func (r *OverviewReader) finishBuild(ctx context.Context, dir string, task artif
 func (r *OverviewReader) buildOverview(ctx context.Context, dir string, task artifact.Task, status pipeline.Status, notCompared string) Overview {
 	commits, changes := readChanges(ctx, r.root, task)
 	action := status.Next
-	phases := phaseResults(task, status)
+	outlines := readOutlines(task.Documents)
+	phases := phaseResults(task, status, outlines)
 	ov := Overview{
 		ID:          r.taskID,
 		Title:       documentTitle(task, r.taskID),
@@ -314,13 +318,13 @@ func (r *OverviewReader) buildOverview(ctx context.Context, dir string, task art
 		Notice:      specNotice(task, status),
 		Link:        overviewLink(task),
 	}
+	var totalText string
 	if action.Kind == pipeline.ActionAsk {
 		view := gateview.Build(gateview.Input{
 			Dir: dir, Task: task, Action: action,
 			Documents: task.Documents, Commits: commits,
 		})
-		var totalText string
-		ov.Needs, ov.NeedTitle, ov.NeedTotal, ov.More, totalText = buildNeeds(view)
+		ov.Needs, ov.NeedTitle, ov.NeedTotal, ov.More, totalText = buildNeeds(view, gatePhase(action))
 		ov.State = totalText
 	} else {
 		ov.NeedTitle = ""
@@ -328,14 +332,18 @@ func (r *OverviewReader) buildOverview(ctx context.Context, dir string, task art
 	ov.State, ov.Symbol = overviewState(task, status, ov.State)
 	ov.Detail = overviewDetail(phases, action)
 	ov.Current = overviewCurrent(action)
-	r.applyRunStatus(&ov, task, status)
+	r.applyRunStatus(&ov, task, status, outlines)
+	ov.Pages = phasePages(pageInput{
+		dir: dir, task: task, ov: ov, run: r.runStatus, action: action,
+		outlines: outlines, totalText: totalText, commits: commits,
+	})
 	r.worktree = ov.Worktree.Path
 	return ov
 }
 
 // applyRunStatus puts a running, failed or interrupted session over the
 // state that the artifacts give.
-func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task, status pipeline.Status) {
+func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task, status pipeline.Status, outlines map[artifact.Phase]outline.Outline) {
 	run := r.runStatus
 	switch {
 	case run.Running:
@@ -355,7 +363,7 @@ func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task, status
 		case run.HasPhase:
 			ov.State = string(run.Phase) + " running"
 			ov.Current = run.Phase
-			setOverviewPhase(ov.Phases, task, status, run.Phase, pipeline.StateRunning)
+			setOverviewPhase(ov.Phases, task, status, outlines, run.Phase, pipeline.StateRunning)
 			if run.Phase == artifact.PhaseImplement && task.Implement != nil && task.Implement.StepsTotal > 0 {
 				ov.Detail = fmt.Sprintf("%d of %d steps", task.Implement.StepsDone, task.Implement.StepsTotal)
 			}
@@ -367,7 +375,7 @@ func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task, status
 		if run.HasPhase {
 			ov.State = failedState(run.Phase, true, run.Reason)
 			ov.Current = run.Phase
-			setOverviewPhase(ov.Phases, task, status, run.Phase, pipeline.StateFailed)
+			setOverviewPhase(ov.Phases, task, status, outlines, run.Phase, pipeline.StateFailed)
 		} else {
 			ov.State = failedState("", false, run.Reason)
 		}
@@ -392,13 +400,14 @@ func failedState(phase artifact.Phase, hasPhase bool, reason string) string {
 }
 
 // setOverviewPhase changes the state and result of one phase in the overview.
-func setOverviewPhase(phases []PhaseResult, task artifact.Task, status pipeline.Status, phase artifact.Phase, state pipeline.State) {
+func setOverviewPhase(phases []PhaseResult, task artifact.Task, status pipeline.Status,
+	outlines map[artifact.Phase]outline.Outline, phase artifact.Phase, state pipeline.State) {
 	for i := range phases {
 		if phases[i].Phase == phase {
 			ps := phases[i].PhaseStatus
 			ps.State = state
 			phases[i].PhaseStatus = ps
-			phases[i].Result = phaseResultText(task, status, ps)
+			phases[i].Result = phaseResultText(task, status, ps, outlines)
 			return
 		}
 	}
@@ -433,8 +442,9 @@ func readWorktree(root, dir string) Worktree {
 }
 
 // brokenOverview returns the overview of a task with an unreadable artifact.
-func (r *OverviewReader) brokenOverview(dir string, fileErr *artifact.FileError) Overview {
+func (r *OverviewReader) brokenOverview(dir string, fileErrs []*artifact.FileError) Overview {
 	docs, _ := artifact.ReadDocuments(dir)
+	fileErr := fileErrs[0]
 	reason := brokenReason(fileErr.File, fileErr.Err)
 	state := "cannot read " + fileErr.File
 	if reason != "" {
@@ -447,6 +457,7 @@ func (r *OverviewReader) brokenOverview(dir string, fileErr *artifact.FileError)
 		Symbol: pipeline.StateFailed,
 		Broken: fileErr.File,
 		Spec:   readSpec(r.root, dir, docs, r.runStatus.Spec),
+		Pages:  brokenPhasePages(dir, docs, fileErrs),
 	}
 }
 
@@ -532,21 +543,30 @@ func gateState(task artifact.Task, next pipeline.Action) (string, pipeline.State
 	}
 }
 
-// overviewDetail returns the result of the phase that the gate is about.
-func overviewDetail(phases []PhaseResult, action pipeline.Action) string {
+// gatePhase returns the phase that the gate of an action is about.
+func gatePhase(action pipeline.Action) artifact.Phase {
 	if action.Gate == "" {
 		return ""
 	}
-	phase := artifact.PhaseVerify
 	switch action.Gate {
 	case pipeline.GateQuestions:
-		phase = action.Phase
+		return action.Phase
 	case pipeline.GatePlanReview:
-		phase = artifact.PhasePlan
+		return artifact.PhasePlan
 	case pipeline.GateFailed:
-		phase = artifact.PhaseImplement
+		return artifact.PhaseImplement
 	case pipeline.GatePRFailed, pipeline.GatePRReview, pipeline.GateOpenFailed:
-		phase = artifact.PhasePR
+		return artifact.PhasePR
+	default:
+		return artifact.PhaseVerify
+	}
+}
+
+// overviewDetail returns the result of the phase that the gate is about.
+func overviewDetail(phases []PhaseResult, action pipeline.Action) string {
+	phase := gatePhase(action)
+	if phase == "" {
+		return ""
 	}
 	for _, p := range phases {
 		if p.Phase == phase {

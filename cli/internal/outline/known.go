@@ -37,6 +37,7 @@ type knownSection struct {
 	heading     string
 	title       string
 	titleColumn string
+	sideColumn  string
 	condition   func(artifact.Item) bool
 	needsMe     bool
 	startsOpen  bool
@@ -68,10 +69,12 @@ var knownSections = [...]knownSection{
 	{
 		phase: artifact.PhaseIngest, heading: headingAcceptanceCriteria,
 		title: "Acceptance criteria", titleColumn: "Criterion (verbatim)",
+		sideColumn: artifact.ColumnStatus,
 	},
 	{
 		phase: artifact.PhaseIngest, heading: "Assumptions",
 		title: "Assumptions", titleColumn: artifact.ColumnAssumption,
+		sideColumn: artifact.ColumnRiskIfWrong,
 	},
 	{
 		phase: artifact.PhaseIngest, heading: "Scope",
@@ -116,7 +119,7 @@ var knownSections = [...]knownSection{
 	},
 	{
 		phase: artifact.PhaseResearch, heading: titleRisks,
-		title: titleRisks, titleColumn: "Risk",
+		title: titleRisks, titleColumn: "Risk", sideColumn: "Impact",
 	},
 	{
 		phase: artifact.PhaseResearch, heading: "Acceptance criteria map",
@@ -189,14 +192,14 @@ var knownSections = [...]knownSection{
 	{
 		phase: artifact.PhaseImplement, heading: headingGate,
 		title: titleChecksFailed, titleColumn: artifact.ColumnResult,
-		condition: gateFailed,
-		needsMe:   true,
+		sideColumn: artifact.ColumnResult, condition: gateFailed,
+		needsMe: true,
 	},
 	{
 		phase: artifact.PhaseImplement, heading: headingPhaseVerification,
 		title: titleChecksFailed, titleColumn: artifact.ColumnResult,
-		condition: phaseVerificationFailed,
-		needsMe:   true,
+		sideColumn: artifact.ColumnResult, condition: phaseVerificationFailed,
+		needsMe: true,
 	},
 	{
 		phase: artifact.PhaseImplement, heading: titleDeviations,
@@ -210,10 +213,12 @@ var knownSections = [...]knownSection{
 	{
 		phase: artifact.PhaseImplement, heading: headingPhaseVerification,
 		title: "Plan phase verification", titleColumn: artifact.ColumnResult,
+		sideColumn: artifact.ColumnResult,
 	},
 	{
 		phase: artifact.PhaseImplement, heading: headingGate,
 		title: titleGate, titleColumn: artifact.ColumnResult,
+		sideColumn: artifact.ColumnResult,
 	},
 	{
 		phase: artifact.PhaseImplement, heading: "Tests: red to green",
@@ -221,7 +226,7 @@ var knownSections = [...]knownSection{
 	},
 	{
 		phase: artifact.PhaseImplement, heading: "Changed files vs plan",
-		title: "Changed files", titleColumn: "File",
+		title: "Changed files", titleColumn: "File", sideColumn: "In plan",
 	},
 
 	{
@@ -249,6 +254,7 @@ var knownSections = [...]knownSection{
 	{
 		phase: artifact.PhaseVerify, heading: "Gate (re-run)",
 		title: "Gate, run again", titleColumn: artifact.ColumnCheck,
+		sideColumn: artifact.ColumnResult,
 	},
 	{
 		phase: artifact.PhaseVerify, heading: "Plan adherence",
@@ -403,7 +409,7 @@ func assignItems(section Section, phase artifact.Phase, heading string) map[int]
 		if !item.None && item.Key.Name != "" {
 			target = conditionRow(indexes, item, unconditional)
 		}
-		retitleItem(&item, knownSections[target].titleColumn)
+		retitleItem(&item, knownSections[target].titleColumn, knownSections[target].sideColumn)
 		assigned[target] = append(assigned[target], item)
 	}
 	return assigned

@@ -1,0 +1,24 @@
+ pear   pear-asdlc › M11 › plan                        ◆ 5 need you  ✗ 1 failed
+ 0 task  1✓ingest 2✓research 3◆plan 4✓implement 5◆verify 6✓pr
+────╭─ IDs ────────────────────────────────────────────────────────────────╮────
+    │                                                                      │
+ ◆ p│› AC-2    ingest      Retry works for AC-2.                           │6  ┃
+   A│  AC-2    verify      met                                             │   ┃
+    │                                                                      │   ┃
+   a╰─ enter go   esc close ───────────────────────────────────────────────╯   ┃
+   You decide with pear run for now.                                           ┃
+                                                                               ┃
+   <All text in ASD-STE100.>                                                   ┃
+                                                                               ┃
+   goldmark replaces the parser in cli/internal/markdown. The API of the       ┃
+   package stays almost the same, so most callers do not change.               ┃
+                                                                               ┃
+ ▾ Open decisions  5                                                           ┃
+›  ▸ DR-1  What does pear show for a table without rows? (Q-2)                 ┃
+   ▸ DR-2  Do you accept the differences of the task?                          ┃
+   ▸ DR-3  Do you accept the differences that the task does not list?          ┃
+   ▸ DR-4  What occurs if the title in pr.md is not exactly one code span?
+   ▸ DR-5  How does the baseline check run? (Q-1, RQ-2)
+
+────────────────────────────────────────────────────────────────────────────────
+ enter expand   z expand all   / search   g IDs   o editor   1-6 phase   esc ba…

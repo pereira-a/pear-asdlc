@@ -101,13 +101,20 @@ continue.
 
 | Command | What it does |
 |---------|--------------|
-| `pear` | Opens the list of tasks. Open a task to see its state, its changes and its spec |
+| `pear` | Opens the list of tasks. Open a task to see its state, its changes, its phases and its spec |
 | `pear run <task-id> <spec>` | Starts or continues a task |
 | `pear status <task-id>` | Shows the state of each phase and what comes next |
 | `pear show <task-id> <phase>` | Shows the result of one phase. `--full` shows all of it |
 | `pear feedback <task-id> <phase>` | Sends feedback to one phase, except `pr` |
 
 Run `pear <command> --help` for all options.
+
+### The TUI
+
+`pear` without a command opens the task list. Open a task to see its state, its phases, its
+changes and its spec. Press `1` to `6` to read a phase. `enter` opens and closes a row, `z`
+opens or closes all, `/` searches the phase, and `g` lists the IDs that the cursor row names.
+`o` opens the artifact in your editor. `esc` goes back. `?` shows all keys.
 
 Good to know:
 
@@ -199,7 +206,6 @@ npx skills add "pereira-a/pear-asdlc#v2.0.0" -g -a pi
 - Ledger
 - PR comment and reviews reactive
 - More pipelines (operational, pr-review, vulnerability remediation, etc)
-- TUI
 - ...
 
 ## Development

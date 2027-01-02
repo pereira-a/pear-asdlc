@@ -21,4 +21,4 @@
    ✓  research   v2  done
    ◆  plan       v1  7 open decisions · 5 phases · 26 steps
 ────────────────────────────────────────────────────────────────────────────────
- ↑↓ move   esc tasks   w next that needs you   ? keys
+ ↑↓ move   enter open   1-6 phase   esc tasks   w next that needs you   ? keys

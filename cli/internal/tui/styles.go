@@ -40,6 +40,8 @@ type styles struct {
 	filterText      lipgloss.Style
 	filterPrompt    lipgloss.Style
 	filterCursor    lipgloss.Style
+	match           lipgloss.Style
+	agent           lipgloss.Style
 }
 
 // newStyles returns the TUI styles with or without color.
@@ -59,6 +61,8 @@ func newStyles(color bool) styles {
 		sidebarFaint:    lipgloss.NewStyle().Faint(true),
 	}
 	if color {
+		s.match = lipgloss.NewStyle().Foreground(lipgloss.Yellow).Bold(true)
+		s.agent = lipgloss.NewStyle().Foreground(lipgloss.Magenta)
 		s.pear = s.pear.Foreground(lipgloss.Black).Background(lipgloss.Yellow)
 		s.badge = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 		s.badgeCyan = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
@@ -79,6 +83,7 @@ func newStyles(color bool) styles {
 		s.removed = lipgloss.NewStyle().Foreground(lipgloss.Red)
 	} else {
 		s.cursorRow = lipgloss.NewStyle().Reverse(true)
+		s.match = lipgloss.NewStyle().Reverse(true)
 	}
 	s.filterCursor = lipgloss.NewStyle().Reverse(true)
 	return s

@@ -305,3 +305,86 @@ func TestProgramOpensEditor(t *testing.T) {
 		t.Fatal("program did not quit")
 	}
 }
+
+func TestProgramOpensEditorInPhase(t *testing.T) {
+	root := t.TempDir()
+	runGitTui(t, root, "init", "-b", "main")
+	commitTuiFile(t, root, "base.txt", "base")
+	dir := filepath.Join(root, ".agents", "work", "task-one")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	plan := `---
+task_id: task-one
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+decisions_for_review: 2
+phases: 0
+steps: 0
+task_title: "Task task-one"
+---
+
+## Summary
+
+Plan summary.
+
+## Decisions for review
+
+| ID | Decision | Proposal | Reason |
+|----|----------|----------|--------|
+| DR-1 | Decision one | Proposal one. | Reason one. |
+| DR-2 | Decision two | Proposal two. | Reason two. |
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ingest.md"), []byte(
+		"---\ntask_id: task-one\nphase: ingest\nversion: 1\nstatus: complete\ngate: pass\nopen_questions: 0\nblocking_questions: 0\nassumptions: 0\ntask_title: \"Task task-one\"\n---\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "research.md"), []byte(
+		"---\ntask_id: task-one\nphase: research\nversion: 1\nbased_on_ingest_version: 1\nstatus: complete\ngate: pass\nblocking_questions: 0\ncontradicted_assumptions: 0\n---\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "plan.md"), []byte(plan), 0o644))
+
+	bin := t.TempDir()
+	nvim := filepath.Join(bin, "nvim")
+	require.NoError(t, os.WriteFile(nvim, []byte("#!/bin/sh\nsed -i 's/Proposal one./Proposal changed by editor./' \"$1\"\n"), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+
+	inReader, inWriter, err := os.Pipe()
+	require.NoError(t, err)
+	defer func() { _ = inReader.Close() }()
+	defer func() { _ = inWriter.Close() }()
+	var out lockedBuffer
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(context.Background(), root, inReader, &out, tea.WithWindowSize(120, 34))
+	}()
+	waitFor := func(text string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			return strings.Contains(out.String(), text)
+		}, 4*time.Second, 10*time.Millisecond)
+	}
+	waitFor("Task task-one")
+	_, err = io.WriteString(inWriter, "\r")
+	require.NoError(t, err)
+	waitFor("plan needs your review")
+	_, err = io.WriteString(inWriter, "3")
+	require.NoError(t, err)
+	waitFor("Open decisions")
+	_, err = io.WriteString(inWriter, "j\r")
+	require.NoError(t, err)
+	waitFor("Proposal one.")
+	_, err = io.WriteString(inWriter, "o")
+	require.NoError(t, err)
+	waitFor("Proposal changed by editor.")
+
+	_, err = io.WriteString(inWriter, "\x03")
+	require.NoError(t, err)
+	select {
+	case runErr := <-done:
+		require.NoError(t, runErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("program did not quit")
+	}
+}

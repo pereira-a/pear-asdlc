@@ -156,9 +156,9 @@ func TestOverviewRunningScreenParts(t *testing.T) {
 	assert.NotContains(t, body, "What needs you")
 	assert.NotContains(t, body, "needs your review")
 	screen := newTestOverviewScreen(80, 24, ov, false)
-	assert.Contains(t, screen.phaseLine(), "4●implement")
+	assert.Contains(t, screen.phaseLine(overviewSelected), "4●implement")
 	screen120 := newTestOverviewScreen(120, 34, ov, false)
-	sidebar := strings.Join(screen120.sidebarLines(), "\n")
+	sidebar := strings.Join(screen120.sidebarLines(overviewSelected), "\n")
 	assert.Contains(t, sidebar, "● implement")
 }
 

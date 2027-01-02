@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 )
 
@@ -96,9 +98,15 @@ func (m *rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case openTaskMsg:
 		return m, m.openTask(msg.id)
+	case openPhaseMsg:
+		return m, m.openPhase(msg)
+	case dialogMsg:
+		m.dlg = msg.dialog
+		return m, nil
 	case openSpecMsg:
 		return m, m.openSpec(msg)
-	case overviewMsg:
+	case overviewMsg, worktreeSizeMsg:
+		// The overview can be below another screen when its results arrive.
 		return m, m.broadcast(msg)
 	case editorMsg:
 		if msg.err != nil {
@@ -120,6 +128,37 @@ func (m *rootModel) openTask(id string) tea.Cmd {
 	size := s.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 	tasks := s.update(tasksMsg{tasks: m.tasks, now: m.now})
 	return batchCmds(size, tasks)
+}
+
+// openPhase puts the phase screen of the current task on the stack.
+func (m *rootModel) openPhase(msg openPhaseMsg) tea.Cmd {
+	var overview *overviewScreen
+	for _, entry := range slices.Backward(m.screens) {
+		if ov, ok := entry.(*overviewScreen); ok {
+			overview = ov
+			break
+		}
+	}
+	if overview == nil {
+		return noticeCmd("Open a task first.")
+	}
+	page := phasePageFromOverview(overview.ov, msg.phase)
+	if !page.Exists && page.Problem == "" {
+		return noticeCmd(absentNotice(page, "has not started yet."))
+	}
+	phase := overview.phaseScreen(msg.phase)
+	size := phase.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	if msg.allNeeds {
+		phase.openNeeds()
+	}
+	if msg.key != "" {
+		phase.focusNodeKey(msg.key)
+	} else if msg.item != "" {
+		phase.focusItem(msg.item)
+	}
+	list := m.screens[0]
+	m.screens = []screen{list, overview, phase}
+	return size
 }
 
 // openSpec puts the spec screen of one task on the stack.
@@ -185,10 +224,7 @@ func (m *rootModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	m.notice = ""
 	if m.dlg != nil {
-		if text == keyEsc {
-			m.dlg = nil
-		}
-		return m, nil
+		return m, m.handleDialogKey(text)
 	}
 	top := m.topScreen()
 	if text == "?" && !top.typing() {
@@ -196,10 +232,84 @@ func (m *rootModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if text == keyEsc && !top.typing() && len(m.screens) > 1 {
-		m.screens = m.screens[:len(m.screens)-1]
+		m.handleBack(top)
 		return m, nil
 	}
+	if cmd, ok := m.navKey(text, top); ok {
+		return m, cmd
+	}
 	return m, top.update(msg)
+}
+
+// handleDialogKey handles one key while a dialog is open.
+func (m *rootModel) handleDialogKey(text string) tea.Cmd {
+	if text == keyEsc {
+		m.dlg = nil
+		return nil
+	}
+	if m.dlg.onEnter == nil {
+		return nil
+	}
+	switch text {
+	case "up", "k":
+		m.dlg.move(-1, m.height)
+	case keyDown, "j":
+		m.dlg.move(1, m.height)
+	case keyPgUp:
+		m.dlg.move(-max(m.height-4, 1), m.height)
+	case keyPgDown:
+		m.dlg.move(max(m.height-4, 1), m.height)
+	case keyEnter:
+		index := m.dlg.cursor
+		enter := m.dlg.onEnter
+		m.dlg = nil
+		return enter(index)
+	}
+	return nil
+}
+
+// handleBack gives the top screen a chance to handle esc first, or removes it.
+func (m *rootModel) handleBack(top screen) {
+	if back, ok := top.(interface{ handleBack() (bool, screen) }); ok {
+		if handled, next := back.handleBack(); handled {
+			if next != nil {
+				m.screens[len(m.screens)-1] = next
+			}
+			return
+		}
+	}
+	m.screens = m.screens[:len(m.screens)-1]
+}
+
+// navKey handles the keys 0 to 6 for the task screens.
+func (m *rootModel) navKey(text string, top screen) (tea.Cmd, bool) {
+	if top.typing() || len(text) != 1 || text[0] < '0' || text[0] > '6' {
+		return nil, false
+	}
+	switch s := top.(type) {
+	case *listScreen:
+		return noticeCmd("Open a task first."), true
+	case *overviewScreen:
+		s.trail = nil
+		if text == "0" {
+			return nil, true
+		}
+		return openPhaseCmd(phaseForDigit(text), ""), true
+	case *phaseScreen:
+		s.overview.trail = nil
+		if text == "0" {
+			m.screens = m.screens[:len(m.screens)-1]
+			return nil, true
+		}
+		return openPhaseCmd(phaseForDigit(text), ""), true
+	}
+	return nil, false
+}
+
+// phaseForDigit returns the phase of a digit from 1 to 6.
+func phaseForDigit(text string) artifact.Phase {
+	n := int(text[0] - '0')
+	return artifact.Phases()[n-1]
 }
 
 // View renders the whole frame of the task list.
@@ -302,7 +412,7 @@ func (m *rootModel) topLine(h header) string {
 		var b strings.Builder
 		b.WriteString(" ")
 		b.WriteString(m.styles.pear.Render("pear"))
-		b.WriteString("   ")
+		b.WriteString(threeSpaces)
 		if h.task != "" {
 			b.WriteString(m.styles.id.Render(h.task))
 			b.WriteString(" › ")
@@ -327,7 +437,11 @@ func (m *rootModel) topLine(h header) string {
 	if task != "" {
 		taskWidth = 3 + ansi.StringWidth(task)
 	}
-	prefixWidth := 8 + ansi.StringWidth(project) + taskWidth
+	phaseWidth := 0
+	if h.phase != "" {
+		phaseWidth = 3 + ansi.StringWidth(h.phase)
+	}
+	prefixWidth := 8 + ansi.StringWidth(project) + taskWidth + phaseWidth
 	title := h.title
 	if title != "" {
 		space := leftLimit - prefixWidth
@@ -342,24 +456,28 @@ func (m *rootModel) topLine(h header) string {
 		titleWidth = 2 + ansi.StringWidth(title)
 	}
 	if prefixWidth+titleWidth > leftLimit {
-		available := leftLimit - titleWidth - 8 - taskWidth
+		available := leftLimit - titleWidth - 8 - taskWidth - phaseWidth
 		project = truncateCell(project, max(available, 0))
-		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth
+		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth + phaseWidth
 	}
 	if prefixWidth+titleWidth > leftLimit && task != "" {
-		available := leftLimit - titleWidth - 8 - ansi.StringWidth(project) - 3
+		available := leftLimit - titleWidth - 8 - ansi.StringWidth(project) - phaseWidth - 3
 		task = truncateCell(task, max(available, 0))
 		taskWidth = 3 + ansi.StringWidth(task)
-		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth
+		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth + phaseWidth
 	}
 	var b strings.Builder
 	b.WriteString(" ")
 	b.WriteString(m.styles.pear.Render("pear"))
-	b.WriteString("   ")
+	b.WriteString(threeSpaces)
 	b.WriteString(project)
 	if task != "" {
 		b.WriteString(" › ")
 		b.WriteString(m.styles.id.Render(task))
+	}
+	if h.phase != "" {
+		b.WriteString(" › ")
+		b.WriteString(cleanText(h.phase))
 	}
 	if title != "" {
 		b.WriteString("  ")
@@ -415,26 +533,26 @@ func (m *rootModel) lastLine() string {
 	text := " "
 	switch {
 	case prompt != "" && keys != "":
-		text += prompt + "   " + keys
+		text += prompt + threeSpaces + keys
 	case prompt != "":
 		text += prompt
 	default:
 		text += keys
 	}
-	return ansi.Truncate(text, m.width, "")
+	return ansi.Truncate(text, m.width, "…")
 }
 
 // shortHelp renders the key bindings with three spaces between them.
 func (m *rootModel) shortHelp(bindings []key.Binding) string {
 	h := help.New()
-	h.ShortSeparator = "   "
+	h.ShortSeparator = threeSpaces
 	h.Styles = help.Styles{}
 	return h.ShortHelpView(bindings)
 }
 
 // composeDialog draws the dialog over the frame in the center from row 3.
 func (m *rootModel) composeDialog(lines []string) string {
-	dialogLines := m.dlg.view(m.width)
+	dialogLines := m.dlg.view(m.width, m.height)
 	dialogWidth := m.dlg.width(m.width)
 	padded := make([]string, len(lines))
 	for i, line := range lines {

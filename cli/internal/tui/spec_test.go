@@ -93,7 +93,8 @@ func TestSpecScreen(t *testing.T) {
 			s.handleKey(keyCode(tea.KeyDown))
 		}
 		for _, line := range s.lines {
-			assert.True(t, visible[strings.TrimRight(line, " ")], "line %q was not visible", line)
+			plain := ansi.Strip(line)
+			assert.True(t, visible[strings.TrimRight(plain, " ")], "line %q was not visible", line)
 		}
 	})
 
@@ -107,6 +108,17 @@ func TestSpecScreen(t *testing.T) {
 		last := strings.Split(s.view(80, s.bodyHeight()), "\n")
 		assert.False(t, strings.Contains(last[0], "┃"), "bar leaves the top")
 		assert.True(t, strings.HasSuffix(last[len(last)-1], "┃"), "bar reaches the bottom")
+	})
+
+	t.Run("frontmatter stays as a code block", func(t *testing.T) {
+		ov := specOverview()
+		ov.Spec.Text = "---\nstatus: open\ndescription: Retry\n---\n\n# Title\n\nText."
+		s := newTestSpecScreen(80, 24, ov, false)
+		body := ansi.Strip(s.view(80, s.bodyHeight()))
+		assert.Contains(t, body, "status: open")
+		assert.Contains(t, body, "description: Retry")
+		assert.Contains(t, body, "Title")
+		assert.Contains(t, body, "Text.")
 	})
 
 	t.Run("no escape code and no U+009B", func(t *testing.T) {

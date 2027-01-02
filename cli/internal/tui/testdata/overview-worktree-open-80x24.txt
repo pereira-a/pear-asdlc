@@ -21,4 +21,4 @@
                                                                                ┃
  Spec  specs/M9.md                                                             ┃
 ────────────────────────────────────────────────────────────────────────────────
- ↑↓ move   enter open   o editor   esc tasks   w next that needs you   ? keys
+ ↑↓ move   enter open   o editor   1-6 phase   esc tasks   w next that needs yo…

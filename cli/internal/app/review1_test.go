@@ -198,9 +198,9 @@ func TestTaskListChangeTimeFromRecord(t *testing.T) {
 func phaseArtifactForTest(phase artifact.Phase) string {
 	switch phase {
 	case artifact.PhaseIngest:
-		return "---\ntask_id: task-one\nphase: ingest\nversion: 1\nstatus: complete\ngate: pass\nopen_questions: 1\nblocking_questions: 0\nassumptions: 2\n---\n"
+		return "---\ntask_id: task-one\nphase: ingest\nversion: 1\nstatus: complete\ngate: pass\nopen_questions: 1\nblocking_questions: 0\nassumptions: 2\n---\n\n## Open questions\n\n| ID | Question | Blocking | Who can answer |\n|----|----------|----------|----------------|\n| Q-1 | Why? | no | PO |\n\n## Assumptions\n\n| ID | Assumption | Why | Risk if wrong |\n|----|------------|-----|---------------|\n| A-1 | One | a | low |\n| A-2 | Two | b | low |\n"
 	case artifact.PhaseResearch:
-		return "---\ntask_id: task-one\nphase: research\nversion: 1\nbased_on_ingest_version: 1\nstatus: complete\ngate: pass\nblocking_questions: 1\ncontradicted_assumptions: 1\n---\n"
+		return "---\ntask_id: task-one\nphase: research\nversion: 1\nbased_on_ingest_version: 1\nstatus: complete\ngate: pass\nblocking_questions: 1\ncontradicted_assumptions: 1\n---\n\n## Open questions\n\n| ID | Question | Blocking | Who can answer |\n|----|----------|----------|----------------|\n| RQ-1 | Why? | yes | PO |\n\n## Assumptions check\n\n| Ingest ID | Status | Evidence |\n|-----------|--------|----------|\n| A-1 | contradicted | a.go |\n"
 	case artifact.PhasePlan:
 		return "---\ntask_id: task-one\nphase: plan\nversion: 1\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: approved\ndecisions_for_review: 1\nphases: 2\nsteps: 3\n---\n"
 	case artifact.PhaseImplement:

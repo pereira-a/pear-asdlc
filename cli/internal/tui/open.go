@@ -6,12 +6,37 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/browser"
 	"github.com/pereira-a/pear-asdlc/cli/internal/editor"
 )
 
 // openTaskMsg asks the root to open the overview of a task.
 type openTaskMsg struct{ id string }
+
+// openPhaseMsg asks the root to open the phase screen of a task.
+type openPhaseMsg struct {
+	phase    artifact.Phase
+	item     string
+	key      string
+	allNeeds bool
+}
+
+// openPhaseCmd returns a command that opens one phase of the current task.
+func openPhaseCmd(phase artifact.Phase, item string) tea.Cmd {
+	return func() tea.Msg { return openPhaseMsg{phase: phase, item: item} }
+}
+
+// openPhaseNodeCmd returns a command that opens a phase at one node key.
+func openPhaseNodeCmd(phase artifact.Phase, key string) tea.Cmd {
+	return func() tea.Msg { return openPhaseMsg{phase: phase, key: key} }
+}
+
+// openPhaseNeedsCmd returns a command that opens a phase with its sections
+// that need the user open.
+func openPhaseNeedsCmd(phase artifact.Phase) tea.Cmd {
+	return func() tea.Msg { return openPhaseMsg{phase: phase, allNeeds: true} }
+}
 
 // openSpecMsg asks the root to open the spec screen of a task.
 type openSpecMsg struct {

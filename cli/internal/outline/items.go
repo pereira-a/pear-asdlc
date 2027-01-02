@@ -133,14 +133,46 @@ func tableItemTitle(item Item, titleColumn string) string {
 	return ""
 }
 
-// retitleItem sets the title of every table item for a title column.
-func retitleItem(item *Item, titleColumn string) {
+// retitleItem sets the title and side remark of every table item for the title
+// and side columns.
+func retitleItem(item *Item, titleColumn, sideColumn string) {
 	if item.Key.Name != "" {
 		item.Title = tableItemTitle(*item, titleColumn)
+		item.Side = itemColumnValue(*item, sideColumn)
 	}
 	for i := range item.Items {
-		retitleItem(&item.Items[i], titleColumn)
+		retitleItem(&item.Items[i], titleColumn, sideColumn)
 	}
+}
+
+// itemColumnValue returns the value of a column of a table item.
+func itemColumnValue(item Item, column string) string {
+	if column == "" {
+		return ""
+	}
+	if item.Key.Name == column {
+		return item.Key.Value
+	}
+	for _, field := range item.Fields {
+		if field.Name == column {
+			return field.Value
+		}
+	}
+	return ""
+}
+
+// Refs returns the distinct item IDs that text names, in the order of the text.
+func Refs(text string) []string {
+	seen := map[string]bool{}
+	var refs []string
+	for _, match := range refPattern.FindAllString(text, -1) {
+		if seen[match] {
+			continue
+		}
+		seen[match] = true
+		refs = append(refs, match)
+	}
+	return refs
 }
 
 // itemRefs returns the distinct IDs that the cells, title and text of an item
@@ -157,7 +189,7 @@ func itemRefs(item Item) []string {
 	}
 	var refs []string
 	for _, part := range parts {
-		for _, match := range refPattern.FindAllString(part, -1) {
+		for _, match := range Refs(part) {
 			if seen[match] {
 				continue
 			}

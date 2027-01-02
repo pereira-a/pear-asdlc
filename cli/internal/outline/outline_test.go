@@ -809,3 +809,57 @@ func findSectionByTitle(out outline.Outline, title string) *outline.Section {
 	}
 	return nil
 }
+
+func TestReadSideRemarks(t *testing.T) {
+	cases := []struct {
+		name    string
+		doc     *artifact.Document
+		section string
+		index   int
+		want    string
+	}{
+		{"ingest assumptions", templateDoc(t, artifact.PhaseIngest), "Assumptions", 0, "low / medium / high"},
+		{"ingest criteria", templateDoc(t, artifact.PhaseIngest), "Acceptance criteria", 0, "active"},
+		{"research risks", templateDoc(t, artifact.PhaseResearch), "Risks", 0, "low / medium / high"},
+		{"implement gate", templateDoc(t, artifact.PhaseImplement), "Gate", 0, "no changes"},
+		{"implement phase verification", templateDoc(t, artifact.PhaseImplement), "Plan phase verification", 0, "pass"},
+		{"implement changed files", templateDoc(t, artifact.PhaseImplement), "Changed files", 0, "yes (S-2, NEW)"},
+		{"verify gate rerun", templateDoc(t, artifact.PhaseVerify), "Gate, run again", 0, "no issues"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out := outline.Read(tc.doc)
+			section := findSectionByTitle(out, tc.section)
+			require.NotNil(t, section)
+			require.Greater(t, len(section.Items), tc.index)
+			assert.Equal(t, tc.want, section.Items[tc.index].Side)
+		})
+	}
+
+	t.Run("field stays in fields", func(t *testing.T) {
+		out := outline.Read(templateDoc(t, artifact.PhaseIngest))
+		section := findSectionByTitle(out, "Assumptions")
+		require.NotNil(t, section)
+		require.NotEmpty(t, section.Items)
+		var found bool
+		for _, field := range section.Items[0].Fields {
+			if field.Name == "Risk if wrong" {
+				found = true
+			}
+		}
+		assert.True(t, found)
+	})
+
+	t.Run("no side for other sections", func(t *testing.T) {
+		out := outline.Read(templateDoc(t, artifact.PhasePlan))
+		section := findSectionByTitle(out, "Test plan")
+		require.NotNil(t, section)
+		require.NotEmpty(t, section.Items)
+		assert.Empty(t, section.Items[0].Side)
+	})
+}
+
+func TestRefs(t *testing.T) {
+	assert.Equal(t, []string{"AC-2", "S-4"}, outline.Refs("See AC-2 and S-4, also AC-2."))
+	assert.Empty(t, outline.Refs("no ids here"))
+}

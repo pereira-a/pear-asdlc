@@ -27,7 +27,7 @@ func TestOverviewShowsWorktreeFolder(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
 	folder := filepath.Join(home, ".local", "share", "pear", "worktrees", "repo-12345678", "task-one")
 	require.NoError(t, os.MkdirAll(folder, 0o755))
-	dir := listWrite(t, root, "task-one", map[string]string{"ingest.md": ovIngest(0, 0)})
+	dir := listWrite(t, root, "task-one", map[string]string{"ingest.md": ovIngest()})
 	require.NoError(t, worktree.Write(dir, worktree.Info{
 		Path: folder, StartCommit: "a1b2c3d", ReadyAt: time.Now().UTC(),
 	}))
@@ -62,8 +62,8 @@ func TestOverviewShowsWorktreeFolder(t *testing.T) {
 func TestOverviewUsesBaseBranch(t *testing.T) {
 	root, base, _ := ovRepoBranch(t)
 	files := map[string]string{
-		"ingest.md":    ovIngest(0, 0),
-		"research.md":  ovResearch(0, 0),
+		"ingest.md":    ovIngest(),
+		"research.md":  ovResearch(),
 		"plan.md":      ovPlan("approved", 0, 0, 0, ""),
 		"implement.md": ovImplement("complete", "pass", "feat/task-one", base, 1, 1, nil),
 	}
@@ -117,7 +117,7 @@ func TestOverviewFollowsWorktreeFolderExistence(t *testing.T) {
 	root := listRepo(t)
 	folder := filepath.Join(t.TempDir(), "M9")
 	require.NoError(t, os.MkdirAll(folder, 0o755))
-	dir := listWrite(t, root, "task-one", map[string]string{"ingest.md": ovIngest(0, 0)})
+	dir := listWrite(t, root, "task-one", map[string]string{"ingest.md": ovIngest()})
 	require.NoError(t, worktree.Write(dir, worktree.Info{
 		Path: folder, StartCommit: "a1b2c3d", ReadyAt: time.Now().UTC(),
 	}))
@@ -143,8 +143,8 @@ func TestListCompleteInterruptedReadsWorktreeReflog(t *testing.T) {
 	commitFile(t, root, "base.txt", "one")
 	dir := listWrite(t, root, "task-one", map[string]string{
 		"spec.md":     "spec\n",
-		"ingest.md":   ovIngest(0, 0),
-		"research.md": ovResearch(0, 0),
+		"ingest.md":   ovIngest(),
+		"research.md": ovResearch(),
 		"plan.md":     ovPlan("pending", 0, 0, 0, ""),
 	})
 	folder, err := worktree.Ensure(context.Background(), worktree.Options{

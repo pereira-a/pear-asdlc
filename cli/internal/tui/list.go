@@ -127,7 +127,7 @@ func (m *listScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		if task, ok := m.cursorTask(); ok {
 			return openTaskCmd(task.ID)
 		}
-	case "left", "h":
+	case keyLeft, "h":
 		if m.filterText == "" && (m.onDoneHeading() || m.cursorInDoneTask()) {
 			m.doneOpen = false
 			m.cursorID = doneCursorID

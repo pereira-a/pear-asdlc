@@ -3,12 +3,14 @@ package app
 import (
 	"strings"
 
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/gateview"
 	"github.com/pereira-a/pear-asdlc/cli/internal/markdown"
 )
 
 // needAccumulator builds the What needs you list one group at a time.
 type needAccumulator struct {
+	phase          artifact.Phase
 	needs          []NeedItem
 	title          string
 	total          int
@@ -22,8 +24,8 @@ type needAccumulator struct {
 }
 
 // buildNeeds turns the Needs groups of a gate view into the overview list.
-func buildNeeds(view gateview.View) (needs []NeedItem, title string, total, more int, totalText string) {
-	acc := needAccumulator{title: "What needs you", allFromCommits: true}
+func buildNeeds(view gateview.View, phase artifact.Phase) (needs []NeedItem, title string, total, more int, totalText string) {
+	acc := needAccumulator{phase: phase, title: "What needs you", allFromCommits: true}
 	for _, group := range view.Needs {
 		acc.addGroup(group)
 	}
@@ -40,6 +42,7 @@ func (a *needAccumulator) addGroup(group gateview.Group) {
 		a.hasProblem = true
 		a.needs = append(a.needs, NeedItem{
 			ID: group.Title, Text: oneLineText(group.Problem), Problem: true,
+			Phase: a.phase, Lookup: group.Title,
 		})
 		return
 	}
@@ -59,6 +62,10 @@ func (a *needAccumulator) addGroup(group gateview.Group) {
 	}
 	for _, item := range items {
 		a.total++
+		item.Phase = a.phase
+		if item.Lookup == "" {
+			item.Lookup = EntryLookup(item.ID)
+		}
 		if a.shown < 5 {
 			a.needs = append(a.needs, item)
 			a.shown++
@@ -100,14 +107,24 @@ func groupNeedItems(group gateview.Group) []NeedItem {
 	if len(group.Entries) > 0 {
 		items := make([]NeedItem, 0, len(group.Entries))
 		for _, entry := range group.Entries {
-			items = append(items, NeedItem{ID: entry.ID, Text: text(entry.Text)})
+			items = append(items, NeedItem{
+				ID: entry.ID, Text: text(entry.Text), Lookup: EntryLookup(entry.ID),
+			})
 		}
 		return items
 	}
 	if strings.TrimSpace(group.Text) == "" {
 		return nil
 	}
-	return []NeedItem{{ID: group.Title, Text: text(group.Text)}}
+	return []NeedItem{{ID: group.Title, Text: text(group.Text), Lookup: group.Title}}
+}
+
+// EntryLookup returns the ID of a gate entry without its remark.
+func EntryLookup(id string) string {
+	if before, _, ok := strings.Cut(id, " ("); ok && strings.TrimSpace(before) != "" {
+		return strings.TrimSpace(before)
+	}
+	return strings.TrimSpace(id)
 }
 
 // oneLineText puts text on one line with single spaces.

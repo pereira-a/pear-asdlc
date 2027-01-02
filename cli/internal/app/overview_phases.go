@@ -2,26 +2,37 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/outline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
+// outlineQuestionOpen reports whether an outline question item is open.
+func outlineQuestionOpen(item outline.Item) bool {
+	fields := make(map[string]string, len(item.Fields))
+	for _, field := range item.Fields {
+		fields[field.Name] = field.Value
+	}
+	return !artifact.Item{ID: item.ID, Remark: item.Remark, Fields: fields}.Resolved()
+}
+
 // phaseResults returns the six phase states with their result texts.
-func phaseResults(task artifact.Task, status pipeline.Status) []PhaseResult {
+func phaseResults(task artifact.Task, status pipeline.Status, outlines map[artifact.Phase]outline.Outline) []PhaseResult {
 	results := make([]PhaseResult, 0, len(status.Phases))
 	for _, phase := range status.Phases {
 		results = append(results, PhaseResult{
 			PhaseStatus: phase,
-			Result:      phaseResultText(task, status, phase),
+			Result:      phaseResultText(task, status, phase, outlines),
 		})
 	}
 	return results
 }
 
 // phaseResultText returns the result text of one phase.
-func phaseResultText(task artifact.Task, status pipeline.Status, phase pipeline.PhaseStatus) string {
+func phaseResultText(task artifact.Task, status pipeline.Status, phase pipeline.PhaseStatus, outlines map[artifact.Phase]outline.Outline) string {
 	if phase.State == pipeline.StateOutOfDate {
 		return "out of date: " + phase.Reason
 	}
@@ -34,13 +45,19 @@ func phaseResultText(task artifact.Task, status pipeline.Status, phase pipeline.
 	var parts []string
 	switch phase.Phase {
 	case artifact.PhaseIngest:
-		doc := task.Documents[artifact.PhaseIngest]
-		parts = appendCountField(parts, doc, "open_questions", "open question")
-		parts = appendCountField(parts, doc, "assumptions", "assumption")
+		out := outlines[artifact.PhaseIngest]
+		parts = appendOutlineCount(parts, out, "criteria", "criterion", "criteria", nil, "Acceptance criteria")
+		parts = appendOutlineCount(parts, out, "open_questions", "open question", "open questions",
+			outlineQuestionOpen, "Blocking questions", "Other questions")
+		parts = appendOutlineCount(parts, out, "assumptions", "assumption", "assumptions", nil, "Assumptions")
 	case artifact.PhaseResearch:
-		doc := task.Documents[artifact.PhaseResearch]
-		parts = appendCountField(parts, doc, "blocking_questions", "blocking question")
-		parts = appendCountField(parts, doc, "contradicted_assumptions", "contradicted assumption")
+		out := outlines[artifact.PhaseResearch]
+		parts = appendOutlineCount(parts, out, "blocking_questions", "blocking question", "blocking questions",
+			outlineQuestionOpen, "Blocking questions")
+		parts = appendOutlineCount(parts, out, "contradicted_assumptions", "contradicted assumption",
+			"contradicted assumptions", nil, "Contradicted assumptions")
+		parts = appendOutlineCount(parts, out, "constraints", "constraint", "constraints", nil, "Constraints")
+		parts = appendOutlineCount(parts, out, "risks", "risk", "risks", nil, "Risks")
 	case artifact.PhasePlan:
 		parts = appendPlanParts(parts, task)
 	case artifact.PhaseImplement:
@@ -63,6 +80,47 @@ func phaseResultText(task artifact.Task, status pipeline.Status, phase pipeline.
 		return string(phase.State)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// appendOutlineCount adds the count of the items that are not None and match
+// keep in the sections with the given titles. A section or count that cannot
+// be read gives the old cannot read message.
+func appendOutlineCount(parts []string, out outline.Outline, field, singular, plural string,
+	keep func(outline.Item) bool, titles ...string) []string {
+	total := 0
+	for _, section := range out.Sections {
+		if !slices.Contains(titles, section.Title) {
+			continue
+		}
+		if sectionProblemNamesField(section.Problem, field) {
+			return append(parts, "cannot read "+field)
+		}
+		for _, item := range section.Items {
+			if item.None || keep != nil && !keep(item) {
+				continue
+			}
+			total++
+		}
+	}
+	if total == 0 {
+		return parts
+	}
+	if total == 1 {
+		return append(parts, "1 "+singular)
+	}
+	return append(parts, fmt.Sprintf("%d %s", total, plural))
+}
+
+// sectionProblemNamesField reports whether a section problem is about field or
+// makes the whole section unreadable.
+func sectionProblemNamesField(problem error, field string) bool {
+	if problem == nil {
+		return false
+	}
+	if !strings.Contains(problem.Error(), `field "`) {
+		return true
+	}
+	return strings.Contains(problem.Error(), `field "`+field+`"`)
 }
 
 // appendCountField adds a count phrase, or a read problem, when it is not zero.

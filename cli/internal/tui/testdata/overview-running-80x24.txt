@@ -21,4 +21,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────
- ↑↓ move   esc tasks   w next that needs you   ? keys
+ ↑↓ move   enter open   1-6 phase   esc tasks   w next that needs you   ? keys

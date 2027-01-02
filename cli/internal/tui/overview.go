@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
 
@@ -36,6 +36,8 @@ type overviewScreen struct {
 	cursorID     string
 	cursorPos    int
 	worktreeOpen bool
+	phases       map[artifact.Phase]*phaseScreen
+	trail        []phaseTrailEntry
 
 	worktreeCounting  bool
 	worktreeRecount   bool
@@ -53,6 +55,7 @@ func newOverviewScreen(ctx context.Context, root, id string, st styles) *overvie
 		styles: st, ctx: ctx, root: root, id: id,
 		reader: reader, read: reader.Read,
 		width: 80, height: 24,
+		phases: map[artifact.Phase]*phaseScreen{},
 	}
 }
 
@@ -115,6 +118,12 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return openLink(m.ctx, m.ov.Link)
 		case actionSpec:
 			return m.openSpec()
+		case actionPhase:
+			return openPhaseCmd(row.phase, "")
+		case actionItem:
+			return openPhaseCmd(row.phase, row.item)
+		case actionMore:
+			return openPhaseNeedsCmd(row.phase)
 		case actionWorktree:
 			if msg.String() == keyEnter {
 				m.worktreeOpen = !m.worktreeOpen
@@ -332,28 +341,8 @@ func (m *overviewScreen) header(width int) header {
 		return h
 	}
 	h.title = cleanText(m.ov.Title)
-	h.phases = m.phaseLine()
+	h.phases = m.phaseLine(overviewSelected)
 	return h
-}
-
-// phaseLine returns the one-line sidebar of the header.
-func (m *overviewScreen) phaseLine() string {
-	if m.ov.Broken != "" || len(m.ov.Phases) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(" 0 task  ")
-	for i, phase := range m.ov.Phases {
-		if i > 0 {
-			b.WriteString(" ")
-		}
-		state := displayState(m.ov.Gate, phase.Phase, phase.State)
-		symbol, symbolStyle := m.styles.symbolFor(state)
-		b.WriteString(strconv.Itoa(i + 1))
-		b.WriteString(symbolStyle.Render(symbol))
-		b.WriteString(cleanText(string(phase.Phase)))
-	}
-	return b.String()
 }
 
 // keys returns the key bindings of the last row.
@@ -369,6 +358,7 @@ func (m *overviewScreen) keys() []key.Binding {
 		bindings = append(bindings, key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "editor")))
 	}
 	bindings = append(bindings,
+		key.NewBinding(key.WithKeys("1", "2", "3", "4", "5", "6"), key.WithHelp("1-6", "phase")),
 		key.NewBinding(key.WithKeys(keyEsc), key.WithHelp(keyEsc, "tasks")),
 		key.NewBinding(key.WithKeys("w"), key.WithHelp("w", "next that needs you")),
 		key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keys")),

@@ -19,10 +19,18 @@ const (
 	keyLeft          = "left"
 	actionLink       = "link"
 	actionSpec       = "spec"
+	actionPhase      = "phase"
+	actionItem       = "item"
+	actionMore       = "more"
 	actionWorktree   = "worktree"
 	idWorktree       = "worktree"
 	idWorktreeFolder = "worktree-folder"
 	noticeNoTask     = "No task needs you."
+
+	// overviewSelected names the overview row in a sidebar or header line.
+	overviewSelected = "overview"
+	// threeSpaces separates parts of a line with a wider gap.
+	threeSpaces = "   "
 )
 
 // header holds the texts of the first lines of a screen.
@@ -30,6 +38,7 @@ type header struct {
 	task   string
 	title  string
 	file   string
+	phase  string
 	phases string
 	gap    string
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
+	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
 	"github.com/pereira-a/pear-asdlc/cli/internal/ui"
 	"github.com/pereira-a/pear-asdlc/cli/internal/worktree"
 )
@@ -18,6 +19,8 @@ type ovRow struct {
 	id    string
 	enter string
 	open  string
+	phase artifact.Phase
+	item  string
 }
 
 // ovSpan is one styled text part of a line.
@@ -28,9 +31,13 @@ type ovSpan struct {
 
 // ovLine is one display line of the overview.
 type ovLine struct {
-	spans []ovSpan
-	row   int
-	first bool
+	spans  []ovSpan
+	row    int
+	first  bool
+	search bool
+	// head marks a line of the header of a row. The phase screen highlights
+	// only these lines of the cursor row, not the content of an open row.
+	head bool
 }
 
 // ovBuilder collects the lines and rows of the overview.
@@ -70,7 +77,8 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 		b.addNonRow(styled(" ✗ "+cleanText(m.lastErr.Error()), m.styles.errorStyle))
 	}
 	if m.ov.Broken != "" {
-		b.addRow(ovRow{id: "state", open: "broken"}, m.stateLines(limit))
+		brokenPhase, _ := artifact.ParsePhase(strings.TrimSuffix(m.ov.Broken, ".md"))
+		b.addRow(ovRow{id: "state", enter: actionPhase, open: "broken", phase: brokenPhase}, m.stateLines(limit))
 		b.addNonRow()
 		b.addRow(ovRow{id: actionSpec, enter: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
 		return b.lines, b.rows
@@ -83,7 +91,9 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 		b.addNonRow()
 		b.addNonRow(plain(" Phases"))
 		for _, phase := range m.ov.Phases {
-			b.addRow(ovRow{id: "phase:" + string(phase.Phase)}, m.phaseLines(phase, limit))
+			b.addRow(ovRow{
+				id: "phase:" + string(phase.Phase), enter: actionPhase, phase: phase.Phase,
+			}, m.phaseLines(phase, limit))
 		}
 	}
 	m.addChanges(b, limit)
@@ -101,7 +111,12 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 
 // addTopRows adds the rows from the state to the choices.
 func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
-	b.addRow(ovRow{id: "state"}, m.stateLines(limit))
+	stateRow := ovRow{id: "state"}
+	if m.ov.Current != "" {
+		stateRow.enter = actionPhase
+		stateRow.phase = m.ov.Current
+	}
+	b.addRow(stateRow, m.stateLines(limit))
 	if m.ov.Log != "" {
 		b.addRow(ovRow{id: "log"}, wrapRowLines("  Log  ", cleanText(m.ov.Log), lipgloss.NewStyle(), limit))
 	}
@@ -123,7 +138,7 @@ func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
 		return
 	}
 	b.addNonRow()
-	choiceLines := wrapChoices(m.ov.Choices, limit-1)
+	choiceLines := wrapChoicesWithPrefix(m.ov.Choices, "  ", limit-1)
 	spans := make([][]ovSpan, 0, len(choiceLines))
 	for _, line := range choiceLines {
 		spans = append(spans, []ovSpan{plain(line)})
@@ -209,10 +224,26 @@ func (m *overviewScreen) addNeeds(b *ovBuilder, limit int) {
 		} else {
 			spans = append(spans, plain(text))
 		}
-		b.addRow(ovRow{id: "item:" + item.ID}, [][]ovSpan{spans})
+		phase := item.Phase
+		if phase == "" {
+			phase = m.ov.Current
+		}
+		lookup := item.Lookup
+		if lookup == "" {
+			lookup = app.EntryLookup(item.ID)
+		}
+		b.addRow(ovRow{
+			id: "item:" + item.ID, enter: actionItem, phase: phase, item: lookup,
+		}, [][]ovSpan{spans})
 	}
 	if m.ov.More > 0 {
-		b.addRow(ovRow{id: "more"}, [][]ovSpan{{
+		phase := m.ov.Current
+		if len(m.ov.Needs) > 0 && m.ov.Needs[0].Phase != "" {
+			phase = m.ov.Needs[0].Phase
+		}
+		b.addRow(ovRow{
+			id: "more", enter: actionMore, phase: phase,
+		}, [][]ovSpan{{
 			styled("  "+strconv.Itoa(m.ov.More)+" more", m.styles.needFaint),
 		}})
 	}
@@ -377,22 +408,35 @@ func wrapPathText(text string, width int) []string {
 	return lines
 }
 
-// wrapChoices joins choices with three spaces and breaks only between choices.
-func wrapChoices(choices []string, limit int) []string {
+// wrapChoicesWithPrefix joins choices with three spaces and breaks only
+// between choices, with the prefix at the start of each line. A choice wider
+// than the line is wrapped inside itself.
+func wrapChoicesWithPrefix(choices []string, prefix string, limit int) []string {
 	lines := make([]string, 0, len(choices))
-	current := "  "
+	current := prefix
+	choiceWidth := max(limit-ansiWidth(prefix), 1)
 	for _, raw := range choices {
-		choice := cleanText(raw)
-		candidate := current + choice
-		if current != "  " {
-			candidate = current + "   " + choice
+		parts := wrapPlain(cleanText(raw), choiceWidth)
+		if len(parts) == 0 {
+			parts = []string{""}
 		}
-		if current != "  " && ansiWidth(candidate) > limit {
+		for i, part := range parts {
+			if i == 0 {
+				if current != prefix && ansiWidth(current+threeSpaces+part) > limit {
+					lines = append(lines, current)
+					current = prefix + part
+					continue
+				}
+				if current == prefix {
+					current += part
+				} else {
+					current += threeSpaces + part
+				}
+				continue
+			}
 			lines = append(lines, current)
-			current = "  " + choice
-			continue
+			current = prefix + part
 		}
-		current = candidate
 	}
 	lines = append(lines, current)
 	return lines
@@ -425,7 +469,7 @@ func (m *overviewScreen) view(width, height int) string {
 	barStart, barEnd := scrollBarBounds(len(lines), height, offset)
 	var sidebar []string
 	if width >= 110 {
-		sidebar = m.sidebarLines()
+		sidebar = m.sidebarLines(overviewSelected)
 	}
 	out := make([]string, 0, height)
 	for i := range height {

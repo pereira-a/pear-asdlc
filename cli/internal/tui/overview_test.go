@@ -322,7 +322,7 @@ func TestOverviewSidebarStays(t *testing.T) {
 	assert.Contains(t, body, " Markdown with goldmark")
 	assert.Contains(t, body, " 0 Overview")
 	assert.Contains(t, body, " 1 ✓ ingest")
-	for _, line := range s.sidebarLines() {
+	for _, line := range s.sidebarLines("overview") {
 		if strings.Contains(line, "0 Overview") {
 			assert.Contains(t, line, "\x1b[7m")
 		}
@@ -415,13 +415,20 @@ func TestOverviewKeys(t *testing.T) {
 	t.Run("enter and o on each kind of row", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
 		s := newTestOverviewScreen(80, 24, overviewFull(), false)
-		noEnter := []string{"state", "detail", "notice", "choices", "decide", "item:DR-1", "more",
-			"phase:ingest", "changes", "commits", "size", "problem", "notcompared"}
+		noEnter := []string{"detail", "notice", "choices", "decide",
+			"changes", "commits", "size", "problem", "notcompared"}
 		for _, id := range noEnter {
 			selectOverviewRow(t, s, id)
 			assert.Equal(t, "There is nothing to open here yet.", noticeText(t, s.handleKey(keyCode(tea.KeyEnter))), id)
 		}
-		noFile := append([]string{"link"}, noEnter...)
+		for _, id := range []string{"state", "item:DR-1", "more", "phase:ingest"} {
+			selectOverviewRow(t, s, id)
+			cmd := s.handleKey(keyCode(tea.KeyEnter))
+			require.NotNil(t, cmd, id)
+			_, ok := cmd().(openPhaseMsg)
+			assert.True(t, ok, id)
+		}
+		noFile := append([]string{"link", "state", "item:DR-1", "more", "phase:ingest"}, noEnter...)
 		for _, id := range noFile {
 			selectOverviewRow(t, s, id)
 			assert.Equal(t, "There is no file to open here.", noticeText(t, s.handleKey(keyText('o'))), id)
