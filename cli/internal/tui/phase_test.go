@@ -429,6 +429,17 @@ func TestPhaseAllTextEscapes(t *testing.T) {
 	assert.Contains(t, ansi.Strip(brokenOut), "task_id: M11")
 }
 
+func TestPhaseEscapeInChildColumnName(t *testing.T) {
+	content := "---\ntask_id: M11\nphase: plan\nversion: 1\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: pending\ndecisions_for_review: 0\nphases: 0\nsteps: 0\n---\n\n## Custom\n\n### Group\n\n| Na\x1b[31mme | Value |\n|----|----|\n| speedrow | x |\n"
+	page := pageFromContent(t, artifact.PhasePlan, content, "plan done", pipeline.StateDone)
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+	s.handleKey(keyText('z'))
+	out := s.view(120, s.bodyHeight())
+	assert.NotContains(t, out, "\x1b[31m")
+	assert.Contains(t, ansi.Strip(out), "name")
+}
+
 func TestPhaseBrokenAndMissingArtifact(t *testing.T) {
 	t.Run("broken artifact shows reason and raw text", func(t *testing.T) {
 		content := "---\ntask_id: M11\n"

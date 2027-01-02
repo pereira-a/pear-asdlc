@@ -388,7 +388,7 @@ func childrenCount(children []*phaseNode) string {
 
 // countColumn returns a count with the singular or plural column name.
 func countColumn(n int, name string) string {
-	name = strings.ToLower(strings.TrimSpace(name))
+	name = strings.ToLower(strings.TrimSpace(cleanText(name)))
 	if name == "" {
 		name = itemNoun
 	}

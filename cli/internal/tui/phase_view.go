@@ -266,7 +266,7 @@ func (b *layoutBuilder) addSectionHeader(node *phaseNode, row, indent int, op bo
 		styled(cleanText(node.title), titleStyle),
 	}
 	if node.count != "" {
-		spans = append(spans, plain("  "), styled(node.count, b.styles.count))
+		spans = append(spans, plain("  "), styled(cleanText(node.count), b.styles.count))
 	}
 	if side := b.nodeSide(node); side != "" {
 		spans = append(spans, plain("  "), styled(side, b.styles.needFaint))
