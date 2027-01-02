@@ -87,17 +87,13 @@ func (l *Lock) Release() error {
 	}
 	file := l.file
 	l.file = nil
-	var unlockErr error
-	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-		if errors.Is(err, syscall.EINTR) {
-			continue
-		}
-		unlockErr = err
-		break
+	unlockErr := unlock(file, LockFile)
+	closeErr := file.Close()
+	if unlockErr != nil {
+		return unlockErr
 	}
-	if err := errors.Join(unlockErr, file.Close()); err != nil {
-		return fmt.Errorf("unlock %s: %w", LockFile, err)
+	if closeErr != nil {
+		return fmt.Errorf("unlock %s: %w", LockFile, closeErr)
 	}
 	return nil
 }
