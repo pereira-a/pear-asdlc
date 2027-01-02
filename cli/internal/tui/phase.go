@@ -470,7 +470,19 @@ func (m *phaseScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // missingNotice returns the notice of a phase without an artifact.
 func (m *phaseScreen) missingNotice() string {
-	return string(m.phase) + " has no artifact now."
+	return absentNotice(m.page, "has no artifact now.")
+}
+
+// absentNotice says why a phase without a readable artifact shows nothing.
+// idle ends the text when no agent writes the file.
+func absentNotice(page app.PhasePage, idle string) string {
+	switch {
+	case page.Unread:
+		return "pear cannot read " + page.Phase.File() + " yet, because the task runs."
+	case page.Symbol == pipeline.StateRunning:
+		return string(page.Phase) + " is running and has no artifact yet."
+	}
+	return string(page.Phase) + " " + idle
 }
 
 // phaseNodeExpandable reports whether a row opens. Every row of the tree does,

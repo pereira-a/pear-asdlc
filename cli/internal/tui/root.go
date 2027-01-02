@@ -105,7 +105,8 @@ func (m *rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case openSpecMsg:
 		return m, m.openSpec(msg)
-	case overviewMsg:
+	case overviewMsg, worktreeSizeMsg:
+		// The overview can be below another screen when its results arrive.
 		return m, m.broadcast(msg)
 	case editorMsg:
 		if msg.err != nil {
@@ -141,17 +142,9 @@ func (m *rootModel) openPhase(msg openPhaseMsg) tea.Cmd {
 	if overview == nil {
 		return noticeCmd("Open a task first.")
 	}
-	found := false
-	var page app.PhasePage
-	for _, p := range overview.ov.Pages {
-		if p.Phase == msg.phase {
-			page = p
-			found = true
-			break
-		}
-	}
-	if !found || (!page.Exists && page.Problem == "") {
-		return noticeCmd(string(msg.phase) + " has not started yet.")
+	page := phasePageFromOverview(overview.ov, msg.phase)
+	if !page.Exists && page.Problem == "" {
+		return noticeCmd(absentNotice(page, "has not started yet."))
 	}
 	phase := overview.phaseScreen(msg.phase)
 	size := phase.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})

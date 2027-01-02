@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -52,7 +51,7 @@ func (m *phaseScreen) buildLinesForce(contentWidth int, forceOpen bool) phaseLay
 		forceOpen: forceOpen,
 	}
 	if m.missing() {
-		b.addLine(-1, false, plain(" "), styled(fmt.Sprintf("%s has no artifact now.", m.phase), b.styles.id))
+		b.addLine(-1, false, plain(" "), styled(m.missingNotice(), b.styles.id))
 		return b.layout
 	}
 	m.addStateLines(b)
