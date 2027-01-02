@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
@@ -24,22 +25,29 @@ type phaseLayout struct {
 
 // layoutBuilder collects the lines and rows of a phase page.
 type layoutBuilder struct {
-	layout   phaseLayout
-	prose    *prose
-	styles   styles
-	page     app.PhasePage
-	open     map[string]bool
-	width    int
-	limit    int
-	contentW int
+	layout    phaseLayout
+	prose     *prose
+	styles    styles
+	page      app.PhasePage
+	open      map[string]bool
+	forceOpen bool
+	width     int
+	limit     int
+	contentW  int
 }
 
 // buildLines builds the display lines and cursorable rows of the phase screen.
 func (m *phaseScreen) buildLines(contentWidth int) phaseLayout {
+	return m.buildLinesForce(contentWidth, false)
+}
+
+// buildLinesForce builds the lines, optionally with every node open.
+func (m *phaseScreen) buildLinesForce(contentWidth int, forceOpen bool) phaseLayout {
 	b := &layoutBuilder{
 		prose: m.prose, styles: m.styles, page: m.page,
 		open: m.open, width: m.width, contentW: contentWidth,
-		limit: min(maxProseWidth, max(contentWidth-1, 1)),
+		limit:     min(maxProseWidth, max(contentWidth-1, 1)),
+		forceOpen: forceOpen,
 	}
 	m.addStateLines(b)
 	if m.page.Problem != "" && m.page.Raw != "" || m.page.Problem != "" && len(m.tree.sections) == 0 {
@@ -53,7 +61,7 @@ func (m *phaseScreen) buildLines(contentWidth int) phaseLayout {
 			if i > 0 {
 				b.addBlank()
 			}
-			b.addNode(node, 0, m.isOpen(node), 0)
+			b.addNode(node, 0, b.isOpen(node), 0)
 		}
 	}
 	return b.layout
@@ -219,6 +227,9 @@ func (b *layoutBuilder) addNode(node *phaseNode, indent int, op bool, idWidth in
 
 // isOpen reports whether a node is open from the open map or its default.
 func (b *layoutBuilder) isOpen(node *phaseNode) bool {
+	if b.forceOpen {
+		return true
+	}
 	if value, ok := b.open[node.key]; ok {
 		return value
 	}
@@ -468,22 +479,27 @@ func (m *phaseScreen) view(width, height int) string {
 	if width >= 110 {
 		sidebar = m.overview.sidebarLines(string(m.phase))
 	}
+	highlights := m.currentHighlights(layout)
 	out := make([]string, 0, height)
 	for i := range height {
 		bar := i >= barStart && i < barEnd
-		out = append(out, m.bodyRow(layout.lines, sidebar, offset+i, i, bar, contentWidth, width))
+		var ranges []lipgloss.Range
+		if highlights != nil {
+			ranges = highlights[offset+i]
+		}
+		out = append(out, m.bodyRow(layout.lines, sidebar, offset+i, i, bar, contentWidth, width, ranges))
 	}
 	return strings.Join(out, "\n")
 }
 
 // bodyRow renders one body row with its sidebar and scroll bar.
-func (m *phaseScreen) bodyRow(lines []ovLine, sidebar []string, index, screenRow int, bar bool, contentWidth, width int) string {
+func (m *phaseScreen) bodyRow(lines []ovLine, sidebar []string, index, screenRow int, bar bool, contentWidth, width int, ranges []lipgloss.Range) string {
 	line := ovLine{row: -1}
 	if index >= 0 && index < len(lines) {
 		line = lines[index]
 	}
 	selected := line.row >= 0 && line.row == m.cursorPos
-	content := m.renderLine(line, selected, contentWidth, bar)
+	content := m.renderLine(line, selected, contentWidth, bar, ranges)
 	if width < 110 {
 		return content
 	}
@@ -495,7 +511,7 @@ func (m *phaseScreen) bodyRow(lines []ovLine, sidebar []string, index, screenRow
 }
 
 // renderLine renders one body line with cursor, padding and scroll bar.
-func (m *phaseScreen) renderLine(line ovLine, selected bool, contentWidth int, bar bool) string {
+func (m *phaseScreen) renderLine(line ovLine, selected bool, contentWidth int, bar bool, ranges []lipgloss.Range) string {
 	target := contentWidth
 	if bar {
 		target = max(contentWidth-1, 0)
@@ -520,6 +536,9 @@ func (m *phaseScreen) renderLine(line ovLine, selected bool, contentWidth int, b
 		b.WriteString(span.style.Render(span.text))
 	}
 	text := b.String()
+	if len(ranges) > 0 {
+		text = lipgloss.StyleRanges(text, ranges...)
+	}
 	if selected || bar {
 		text = truncateANSI(text, target)
 		if width := lipglossWidth(text); width < target {

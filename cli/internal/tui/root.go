@@ -237,27 +237,44 @@ func (m *rootModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if text == keyEsc && !top.typing() && len(m.screens) > 1 {
-		m.screens = m.screens[:len(m.screens)-1]
+		m.handleBack(top)
 		return m, nil
 	}
-	if !top.typing() && len(text) == 1 && text[0] >= '0' && text[0] <= '6' {
-		switch top.(type) {
-		case *listScreen:
-			return m, noticeCmd("Open a task first.")
-		case *overviewScreen:
-			if text == "0" {
-				return m, nil
-			}
-			return m, openPhaseCmd(phaseForDigit(text), "")
-		case *phaseScreen:
-			if text == "0" {
-				m.screens = m.screens[:len(m.screens)-1]
-				return m, nil
-			}
-			return m, openPhaseCmd(phaseForDigit(text), "")
-		}
+	if cmd, ok := m.navKey(text, top); ok {
+		return m, cmd
 	}
 	return m, top.update(msg)
+}
+
+// handleBack gives the top screen a chance to handle esc first, or removes it.
+func (m *rootModel) handleBack(top screen) {
+	if back, ok := top.(interface{ handleBack() bool }); ok && back.handleBack() {
+		return
+	}
+	m.screens = m.screens[:len(m.screens)-1]
+}
+
+// navKey handles the keys 0 to 6 for the task screens.
+func (m *rootModel) navKey(text string, top screen) (tea.Cmd, bool) {
+	if top.typing() || len(text) != 1 || text[0] < '0' || text[0] > '6' {
+		return nil, false
+	}
+	switch top.(type) {
+	case *listScreen:
+		return noticeCmd("Open a task first."), true
+	case *overviewScreen:
+		if text == "0" {
+			return nil, true
+		}
+		return openPhaseCmd(phaseForDigit(text), ""), true
+	case *phaseScreen:
+		if text == "0" {
+			m.screens = m.screens[:len(m.screens)-1]
+			return nil, true
+		}
+		return openPhaseCmd(phaseForDigit(text), ""), true
+	}
+	return nil, false
 }
 
 // phaseForDigit returns the phase of a digit from 1 to 6.

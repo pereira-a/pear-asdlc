@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
@@ -27,6 +28,13 @@ type phaseScreen struct {
 	cursorKey string
 	cursorPos int
 	open      map[string]bool
+
+	searchInput  textinput.Model
+	searching    bool
+	searchActive bool
+	searchQuery  string
+	matches      []phaseMatch
+	matchIndex   int
 }
 
 // phaseScreen returns the remembered phase screen of one phase.
@@ -56,7 +64,7 @@ func newPhaseScreen(ov *overviewScreen, phase artifact.Phase) *phaseScreen {
 	m := &phaseScreen{
 		styles: ov.styles, overview: ov, phase: phase,
 		prose: newProse(ov.styles.color), width: width, height: height,
-		open: map[string]bool{},
+		open: map[string]bool{}, searchInput: newSearchInput(ov.styles),
 	}
 	m.syncPage()
 	return m
@@ -175,7 +183,11 @@ func (m *phaseScreen) update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		before := m.takeAnchor(m.cursorKey)
 		m.width, m.height = msg.Width, msg.Height
+		m.searchInput.SetWidth(max(m.width-12, 1))
 		m.restoreAnchor(before)
+		if m.searchActive {
+			m.redoSearch()
+		}
 		return nil
 	case overviewMsg:
 		if msg.owner != m.overview {
@@ -184,6 +196,7 @@ func (m *phaseScreen) update(msg tea.Msg) tea.Cmd {
 		before := m.takeAnchor(m.cursorKey)
 		m.syncPage()
 		m.restoreAnchor(before)
+		m.redoSearch()
 		return nil
 	case tasksMsg:
 		return nil
@@ -205,6 +218,9 @@ func (m *phaseScreen) missing() bool {
 func (m *phaseScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.missing() {
 		return noticeCmd(m.missingNotice())
+	}
+	if m.searching {
+		return m.handleSearchKey(msg)
 	}
 	switch msg.String() {
 	case "up", "k":
@@ -233,10 +249,20 @@ func (m *phaseScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return openTaskCmd(task.ID)
 	case "q":
 		return noticeCmd("This key works only in the task list.")
-	case "n", "p":
-		return noticeCmd("Search first, with /.")
 	case "/":
-		return nil
+		return m.startSearch()
+	case "n":
+		if m.searchActive && len(m.matches) > 0 {
+			m.nextMatch()
+			return nil
+		}
+		return noticeCmd("Search first, with /.")
+	case "p":
+		if m.searchActive && len(m.matches) > 0 {
+			m.previousMatch()
+			return nil
+		}
+		return noticeCmd("Search first, with /.")
 	case "g":
 		return nil
 	}
@@ -543,6 +569,9 @@ func (m *phaseScreen) keys() []key.Binding {
 	if m.missing() {
 		return nil
 	}
+	if m.searching || m.searchActive {
+		return m.searchKeys()
+	}
 	enterHelp := "expand"
 	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && m.isOpen(row.node) {
 		enterHelp = "collapse"
@@ -564,16 +593,16 @@ func (m *phaseScreen) keys() []key.Binding {
 	return bindings
 }
 
-// prompt returns the missing notice before the keys in the last row.
+// prompt returns the notice or search text before the keys in the last row.
 func (m *phaseScreen) prompt() string {
 	if m.missing() {
 		return m.missingNotice()
 	}
-	return ""
+	return m.searchPrompt()
 }
 
-// typing reports that the phase screen has no text input.
-func (m *phaseScreen) typing() bool { return false }
+// typing reports whether the search text is being written.
+func (m *phaseScreen) typing() bool { return m.searching }
 
 // bodyHeight returns the number of rows in the body.
 func (m *phaseScreen) bodyHeight() int {

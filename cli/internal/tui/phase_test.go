@@ -664,3 +664,133 @@ Verify summary.
 		assert.Equal(t, artifact.PhaseVerify, phase.phase)
 	})
 }
+
+func typeSearch(t *testing.T, s *phaseScreen, text string) {
+	t.Helper()
+	s.handleKey(keyText('/'))
+	require.True(t, s.typing())
+	assert.Contains(t, s.prompt(), "Search: ")
+	for _, r := range text {
+		s.handleKey(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	s.handleKey(keyCode(tea.KeyEnter))
+}
+
+func TestPhaseSearch(t *testing.T) {
+	t.Run("no match", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		typeSearch(t, s, "zzz")
+		assert.Contains(t, s.prompt(), `No match for "zzz".`)
+	})
+
+	t.Run("match in a closed section opens it", func(t *testing.T) {
+		content := strings.Replace(planFiveDecisions(), "## Phases and steps", "## Approach\n\nUniqueApproachWord is here.\n\n## Phases and steps", 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		typeSearch(t, s, "uniqueapproachword")
+		assert.Contains(t, s.prompt(), `"uniqueapproachword" 1 of 1`)
+		var approach *phaseNode
+		for _, node := range s.tree.sections {
+			if node.title == "Approach" {
+				approach = node
+			}
+		}
+		require.NotNil(t, approach)
+		assert.True(t, s.isOpen(approach))
+		assert.Contains(t, phaseBody(s, 120, s.bodyHeight()), "UniqueApproachWord")
+	})
+
+	t.Run("match at line 30 of an item scrolls to it", func(t *testing.T) {
+		var reason strings.Builder
+		for i := 1; i <= 40; i++ {
+			if i > 1 {
+				reason.WriteString("<br>")
+			}
+			reason.WriteString("line-")
+			reason.WriteString(strconv.Itoa(i))
+		}
+		content := strings.Replace(planFiveDecisions(), "Reason three explains why.", reason.String(), 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(80, 24, ov, artifact.PhasePlan, false)
+		typeSearch(t, s, "line-30")
+		assert.Contains(t, s.prompt(), `"line-30" 1 of 1`)
+		require.NotNil(t, s.currentRowNode())
+		assert.Equal(t, "DR-3", s.currentRowNode().id)
+		assert.True(t, s.isOpen(s.currentRowNode()))
+		assert.Contains(t, phaseBody(s, 80, s.bodyHeight()), "line-30")
+		highlights := s.currentHighlights(s.currentLayout())
+		assert.NotEmpty(t, highlights)
+	})
+
+	t.Run("next and previous wrap around", func(t *testing.T) {
+		content := strings.Replace(planFiveDecisions(), "## Decisions for review", "## Approach\n\nneedle one and needle two.\n\n## Decisions for review", 1)
+		content = strings.Replace(content, "Proposal five.", "Proposal needle five.", 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, true)
+		typeSearch(t, s, "needle")
+		assert.Contains(t, s.prompt(), `"needle" 1 of 3`)
+		s.handleKey(keyText('n'))
+		assert.Contains(t, s.prompt(), `"needle" 2 of 3`)
+		s.handleKey(keyText('n'))
+		assert.Contains(t, s.prompt(), `"needle" 3 of 3`)
+		s.handleKey(keyText('n'))
+		assert.Contains(t, s.prompt(), `"needle" 1 of 3`)
+		s.handleKey(keyText('p'))
+		assert.Contains(t, s.prompt(), `"needle" 3 of 3`)
+		body := phaseBody(s, 120, s.bodyHeight())
+		assert.Contains(t, body, "needle")
+	})
+
+	t.Run("match across two lines and after a hyphen", func(t *testing.T) {
+		matches := matchText("node", []string{strings.Repeat("x ", 35) + "alpha", "beta"}, "alpha beta")
+		require.Len(t, matches, 1)
+		assert.Len(t, matches[0].segments, 2)
+		hyphen := matchText("node", []string{"See AC-", "7 for details"}, "ac-7")
+		require.Len(t, hyphen, 1)
+		assert.Len(t, hyphen[0].segments, 2)
+	})
+
+	t.Run("search again with new data keeps the place", func(t *testing.T) {
+		content := strings.Replace(planFiveDecisions(), "Proposal one.", "Proposal alpha one.", 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		typeSearch(t, s, "alpha")
+		assert.Contains(t, s.prompt(), `"alpha" 1 of 1`)
+		updated := strings.Replace(planFiveDecisions(), "Proposal one.", "Proposal alpha one.", 1)
+		updated = strings.Replace(updated, "Proposal five.", "Proposal alpha five.", 1)
+		nextPage := pageFromContent(t, artifact.PhasePlan, updated, "plan needs your review", pipeline.StateNeedsReview)
+		next := overviewForPages("Markdown with goldmark", nextPage)
+		s.overview.ov = next
+		s.update(overviewMsg{owner: s.overview, ov: next})
+		assert.Contains(t, s.prompt(), `"alpha" 1 of 2`)
+	})
+
+	t.Run("esc ends search before it goes back", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		root := newTestPhaseRoot(t, 120, 34, ov, artifact.PhasePlan, newStyles(false))
+		phase := root.topScreen().(*phaseScreen)
+		typeSearch(t, phase, "goldmark")
+		assert.True(t, phase.searchActive)
+		root.Update(keyCode(tea.KeyEsc))
+		assert.Len(t, root.screens, 3)
+		assert.False(t, phase.searchActive)
+		root.Update(keyCode(tea.KeyEsc))
+		assert.Len(t, root.screens, 2)
+		assert.IsType(t, &overviewScreen{}, root.topScreen())
+	})
+
+	t.Run("n and p without search say to search first", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		assert.Equal(t, "Search first, with /.", noticeText(t, s.handleKey(keyText('n'))))
+		assert.Equal(t, "Search first, with /.", noticeText(t, s.handleKey(keyText('p'))))
+	})
+}
