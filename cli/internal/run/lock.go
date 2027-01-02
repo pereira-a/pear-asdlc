@@ -136,8 +136,11 @@ func (r *Runner) work(ctx context.Context, fn func(context.Context) error) error
 
 // finishRun writes the end of the run before the lock is freed.
 func (r *Runner) finishRun(rec *activeRun, previous runstate.State, hadPrevious, stopped bool, runErr error) error {
-	if runErr == nil && !rec.session && !stopped {
-		return r.restoreRecord(previous, hadPrevious)
+	if !rec.session && (stopped || runErr == nil) {
+		if err := r.restoreRecord(previous, hadPrevious); err != nil {
+			return err
+		}
+		return runErr
 	}
 	state := rec.state
 	state.EndedAt = time.Now().UTC()

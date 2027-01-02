@@ -133,6 +133,7 @@ func assertNoTemporaryFiles(t *testing.T, dir string) {
 
 func TestRunHoldsLockAndRecordsSession(t *testing.T) {
 	root, dir, specPath := setupPlanRunTask(t)
+	writeArtifact(t, filepath.Join(dir, "plan.md"), "---\ntask_id: task-one\nphase: plan\nversion: 1\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: draft\n---\n")
 	stateDir := t.TempDir()
 	holding := filepath.Join(stateDir, "holding")
 	release := filepath.Join(stateDir, "release")

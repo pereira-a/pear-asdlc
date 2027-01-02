@@ -84,6 +84,24 @@ func CompareSource(dir, root string, task *artifact.Task) string {
 	return ""
 }
 
+// PrepareFeedback checks the skills and reads the state while holding the lock
+// and the record, as for a gate. When nothing fails, the old record comes back.
+func (r *Runner) PrepareFeedback(ctx context.Context) (artifact.Task, error) {
+	var task artifact.Task
+	err := r.work(ctx, func(ctx context.Context) error {
+		if err := r.CheckSkills(ctx); err != nil {
+			return err
+		}
+		var err error
+		task, _, err = ReadState(ctx, r.Root, r.Dir, r.Spec)
+		return err
+	})
+	if err != nil {
+		return artifact.Task{}, err
+	}
+	return task, nil
+}
+
 // Evaluate returns the status of task with the tip of its task branch.
 func Evaluate(ctx context.Context, root string, task artifact.Task) (pipeline.Status, error) {
 	_, status, err := evaluate(ctx, root, task)

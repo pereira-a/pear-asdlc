@@ -57,29 +57,18 @@ func (a *App) State(ctx context.Context) (artifact.Task, pipeline.Status, string
 	return run.ReadSourceState(ctx, a.runner.Root, a.runner.Dir)
 }
 
-// PrepareFeedback checks the phase name, its artifact file and the skills, then reads the state.
+// PrepareFeedback checks the phase name and its artifact file, then checks the
+// skills and reads the state with the lock and the record.
 func (a *App) PrepareFeedback(ctx context.Context, phase artifact.Phase) (artifact.Task, error) {
-	var task artifact.Task
-	err := a.runner.WithLock(ctx, func() error {
-		switch phase {
-		case artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan, artifact.PhaseImplement, artifact.PhaseVerify:
-		default:
-			return fmt.Errorf("unknown feedback phase %q, want ingest, research, plan, implement or verify", phase)
-		}
-		if _, err := a.ArtifactPath(phase); err != nil {
-			return err
-		}
-		if err := a.runner.CheckSkills(ctx); err != nil {
-			return err
-		}
-		var err error
-		task, _, err = run.ReadState(ctx, a.runner.Root, a.runner.Dir, a.runner.Spec)
-		return err
-	})
-	if err != nil {
+	switch phase {
+	case artifact.PhaseIngest, artifact.PhaseResearch, artifact.PhasePlan, artifact.PhaseImplement, artifact.PhaseVerify:
+	default:
+		return artifact.Task{}, fmt.Errorf("unknown feedback phase %q, want ingest, research, plan, implement or verify", phase)
+	}
+	if _, err := a.ArtifactPath(phase); err != nil {
 		return artifact.Task{}, err
 	}
-	return task, nil
+	return a.runner.PrepareFeedback(ctx)
 }
 
 // SendFeedback sends the feedback text of the user to one phase.

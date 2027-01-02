@@ -1,13 +1,17 @@
 package run
 
 import (
+	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
 func TestFormatTime(t *testing.T) {
@@ -48,4 +52,37 @@ func TestFailureReason(t *testing.T) {
 	phaseErr := &PhaseError{Phase: artifact.PhaseImplement, Cause: cause, LogPath: "/tmp/log"}
 	assert.Equal(t, "pi did not change implement.md", failureReason(phaseErr))
 	assert.Equal(t, "pi: model failed", failureReason(errors.New("pi: model\nfailed")))
+}
+
+func TestWorkStopWithoutSessionRestoresRecord(t *testing.T) {
+	dir := t.TempDir()
+	old := runstate.State{
+		Phase: "plan", PID: 99, StartedAt: time.Now().Add(-time.Hour).UTC(),
+		EndedAt: time.Now().Add(-time.Minute).UTC(), Result: runstate.ResultEnded,
+	}
+	require.NoError(t, runstate.Write(dir, old))
+	r := &Runner{Dir: dir, TaskID: "M9"}
+	ctx, cancel := context.WithCancel(context.Background())
+	err := r.work(ctx, func(ctx context.Context) error {
+		cancel()
+		return ctx.Err()
+	})
+	require.Error(t, err)
+	got, ok, readErr := runstate.Read(dir)
+	require.NoError(t, readErr)
+	require.True(t, ok)
+	assert.Equal(t, old, got)
+}
+
+func TestWorkStopWithoutSessionRemovesNewRecord(t *testing.T) {
+	dir := t.TempDir()
+	r := &Runner{Dir: dir, TaskID: "M9"}
+	ctx, cancel := context.WithCancel(context.Background())
+	err := r.work(ctx, func(ctx context.Context) error {
+		cancel()
+		return ctx.Err()
+	})
+	require.Error(t, err)
+	_, err = os.Stat(runstate.StatePath(dir))
+	assert.ErrorIs(t, err, os.ErrNotExist)
 }
