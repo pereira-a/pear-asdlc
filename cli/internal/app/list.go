@@ -210,25 +210,31 @@ func (l *TaskList) loadForRun(dir string, entry *listEntry) error {
 
 // applyTask stores one loaded task and records its source file.
 func (l *TaskList) applyTask(dir string, entry *listEntry, task artifact.Task) {
+	source := ""
+	if task.Ingest != nil {
+		if path, problem := run.SourceFile(l.root, task.Ingest); problem == "" {
+			source = path
+		}
+	}
+	if entry.source != "" && entry.source != source {
+		delete(entry.files, entry.source)
+	}
+	if source != "" && source != entry.source {
+		if stamp, ok := statFile(source); ok {
+			entry.files[source] = stamp
+		}
+	}
 	run.CompareSource(dir, l.root, &task)
 	entry.loaded = true
 	entry.task = task
 	entry.failFile = ""
 	entry.failPhase = ""
-	entry.source = ""
+	entry.source = source
 	entry.branch = ""
 	id := filepath.Base(dir)
 	entry.title = documentTitle(task, id)
 	if task.Implement != nil {
 		entry.branch = task.Implement.Branch
-	}
-	if task.Ingest != nil {
-		if path, problem := run.SourceFile(l.root, task.Ingest); problem == "" {
-			entry.source = path
-			if stamp, ok := statFile(path); ok {
-				entry.files[path] = stamp
-			}
-		}
 	}
 }
 

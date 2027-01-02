@@ -152,6 +152,7 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 	if r.loaded && r.sameInputs(stamps) && r.runStatus == r.lastRunStatus && (!r.stale || r.runStatus.Running) {
 		return r.last, nil
 	}
+	r.files = maps.Clone(stamps)
 	if err := r.recordFiles(ctx, dir); err != nil {
 		r.forget()
 		return Overview{}, err
@@ -209,19 +210,29 @@ func (r *OverviewReader) recordFiles(ctx context.Context, dir string) error {
 			r.source = ""
 			r.branches = nil
 			r.branchFiles = nil
-			r.files = snapshot(dir, "")
 		}
 		return nil
 	}
-	return r.saveTaskFiles(ctx, dir, task)
+	return r.saveTaskFiles(ctx, task)
 }
 
 // saveTaskFiles records the source and branch of a loaded task.
-func (r *OverviewReader) saveTaskFiles(ctx context.Context, dir string, task artifact.Task) error {
+func (r *OverviewReader) saveTaskFiles(ctx context.Context, task artifact.Task) error {
 	source := ""
 	if src := ingestSource(task.Documents); src != "" {
 		if path, problem := run.SourceFile(r.root, &artifact.Ingest{Source: src}); problem == "" {
 			source = path
+		}
+	}
+	oldSource := r.source
+	if oldSource != "" && oldSource != source {
+		delete(r.files, oldSource)
+	}
+	if source != "" {
+		if _, ok := r.files[source]; !ok {
+			if stamp, ok := statFile(source); ok {
+				r.files[source] = stamp
+			}
 		}
 	}
 	branches := taskBranches(task)
@@ -234,7 +245,6 @@ func (r *OverviewReader) saveTaskFiles(ctx context.Context, dir string, task art
 	}
 	r.source = source
 	r.branches = branches
-	r.files = snapshot(dir, source)
 	if len(branches) == 0 {
 		r.branchFiles = nil
 		return nil
@@ -250,26 +260,25 @@ func (r *OverviewReader) handleFileError(ctx context.Context, dir string, fileEr
 		return r.brokenOverview(dir, fileErr), nil
 	}
 	if r.loaded {
+		var branch map[string]fileStamp
+		if len(r.branches) > 0 {
+			branch = branchStamps(r.commonDir, r.branches)
+		}
 		ov := r.buildOverview(ctx, dir, r.task, r.status, r.notCompared)
 		r.last = ov
 		r.stale = true
 		r.lastRunStatus = r.runStatus
-		r.files = snapshot(dir, r.source)
-		if len(r.branches) > 0 {
-			r.branchFiles = branchStamps(r.commonDir, r.branches)
-		} else {
-			r.branchFiles = nil
-		}
+		r.branchFiles = branch
 		return ov, nil
 	}
 	task := artifact.LoadPartial(dir)
-	notCompared := run.CompareSource(dir, r.root, &task)
-	status, err := run.Evaluate(ctx, r.root, task)
-	if err != nil {
+	if err := r.saveTaskFiles(ctx, task); err != nil {
 		r.forget()
 		return Overview{}, err
 	}
-	if err := r.saveTaskFiles(ctx, dir, task); err != nil {
+	notCompared := run.CompareSource(dir, r.root, &task)
+	status, err := run.Evaluate(ctx, r.root, task)
+	if err != nil {
 		r.forget()
 		return Overview{}, err
 	}
