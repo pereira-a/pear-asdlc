@@ -1,6 +1,7 @@
 package command_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -483,4 +484,79 @@ func verifySkippedFor(id string, version int) string {
 
 func implementForBranch(id, branch string) string {
 	return fmt.Sprintf("---\ntask_id: %s\nphase: implement\nversion: 1\nbased_on_plan_version: 1\nstatus: complete\ngate: pass\nbranch: %s\nbase_commit: a1b2c3d\ncommits: []\nsteps_total: 1\nsteps_done: 1\ndeviations: 0\n---\n", id, branch)
+}
+
+func commitInWorktree(t *testing.T, dir, file, content, message string) string {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644))
+	cmd := exec.Command("git", "-C", dir, "add", file)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	cmd = exec.Command("git", "-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", message)
+	cmd.Env = append(os.Environ(), "GIT_REFLOG_ACTION=pear-agent")
+	out, err = cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	return runGit(t, dir, "rev-parse", "HEAD")
+}
+
+func TestSessionCommitsReadFromWorktreeReflog(t *testing.T) {
+	root := setupRunRepo(t)
+	commitRunFile(t, root, "base.txt", "one")
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	hashes := filepath.Join(t.TempDir(), "hashes")
+	script := `echo work > agent.txt
+git add agent.txt
+git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -m "agent work" >/dev/null
+git rev-parse HEAD > ` + hashes + `
+` + writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	newFakePi(t, settledEvents+script)
+
+	_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	hashData, err := os.ReadFile(hashes)
+	require.NoError(t, err)
+	hash := strings.TrimSpace(string(hashData))
+	sessions, err := runstate.Sessions(dir)
+	require.NoError(t, err)
+	require.Len(t, sessions, 1)
+	require.Len(t, sessions[0].Commits, 1)
+	assert.Equal(t, hash, sessions[0].Commits[0].Hash)
+	assert.True(t, sessions[0].Commits[0].Agent)
+}
+
+func TestWorkCompleteInterruptedReadsWorktreeReflog(t *testing.T) {
+	root := setupRunRepo(t)
+	commitRunFile(t, root, "base.txt", "one")
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1))
+	folder, err := worktree.Ensure(context.Background(), worktree.Options{
+		Root: root, Dir: dir, TaskID: runTaskID,
+	})
+	require.NoError(t, err)
+	logPath := filepath.Join(dir, "logs", "plan-20270102T080000.000Z.jsonl")
+	require.NoError(t, runstate.WriteSession(runstate.SessionPath(logPath), runstate.Session{
+		Phase: "plan", StartedAt: time.Now().Add(-time.Minute).UTC(),
+	}))
+	hash := commitInWorktree(t, folder, "agent.txt", "work\n", "agent work")
+	newFakePi(t)
+
+	_, _, err = runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	session, ok, err := runstate.ReadSession(runstate.SessionPath(logPath))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Len(t, session.Commits, 1)
+	assert.Equal(t, hash, session.Commits[0].Hash)
+	assert.True(t, session.Commits[0].Agent)
 }

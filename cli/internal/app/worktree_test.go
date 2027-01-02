@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -135,4 +136,46 @@ func TestOverviewFollowsWorktreeFolderExistence(t *testing.T) {
 	ov, err = reader.Read(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, folder, ov.Worktree.Path)
+}
+
+func TestListCompleteInterruptedReadsWorktreeReflog(t *testing.T) {
+	root := listRepo(t)
+	commitFile(t, root, "base.txt", "one")
+	dir := listWrite(t, root, "task-one", map[string]string{
+		"spec.md":     "spec\n",
+		"ingest.md":   ovIngest(0, 0),
+		"research.md": ovResearch(0, 0),
+		"plan.md":     ovPlan("pending", 0, 0, 0, ""),
+	})
+	folder, err := worktree.Ensure(context.Background(), worktree.Options{
+		Root: root, Dir: dir, TaskID: "task-one",
+	})
+	require.NoError(t, err)
+	logPath := filepath.Join(dir, "logs", "plan-20270102T080000.000Z.jsonl")
+	require.NoError(t, runstate.WriteSession(runstate.SessionPath(logPath), runstate.Session{
+		Phase: "plan", StartedAt: time.Now().Add(-time.Minute).UTC(),
+	}))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "agent.txt"), []byte("work\n"), 0o644))
+	cmd := exec.Command("git", "-C", folder, "add", "agent.txt")
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	cmd = exec.Command("git", "-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", "agent work")
+	cmd.Env = append(os.Environ(), "GIT_REFLOG_ACTION=pear-agent")
+	out, err = cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	hash := runGit(t, folder, "rev-parse", "HEAD")
+	require.NoError(t, runstate.Write(dir, runstate.State{
+		PID: 99, StartedAt: time.Now().Add(-time.Minute).UTC(),
+	}))
+
+	_, err = app.NewTaskList(root).Read(context.Background())
+	require.NoError(t, err)
+
+	session, ok, err := runstate.ReadSession(runstate.SessionPath(logPath))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Len(t, session.Commits, 1)
+	assert.Equal(t, hash, session.Commits[0].Hash)
+	assert.True(t, session.Commits[0].Agent)
 }
