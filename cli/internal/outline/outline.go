@@ -101,7 +101,7 @@ func knownOutline(phase artifact.Phase, candidates []*candidate) []Section {
 		if row.phase != phase {
 			continue
 		}
-		if c := byHeading[row.heading]; c != nil {
+		for _, c := range byHeading[row.heading] {
 			out = append(out, c.rowSections(i, row, phase)...)
 		}
 	}
@@ -114,16 +114,13 @@ func knownOutline(phase artifact.Phase, candidates []*candidate) []Section {
 }
 
 // prepareCandidates collects the known candidates and assigns their items.
-func prepareCandidates(phase artifact.Phase, candidates []*candidate) map[string]*candidate {
-	byHeading := map[string]*candidate{}
+func prepareCandidates(phase artifact.Phase, candidates []*candidate) map[string][]*candidate {
+	byHeading := map[string][]*candidate{}
 	for _, c := range candidates {
 		if !isKnownHeading(phase, c.section.Heading) {
 			continue
 		}
-		if _, ok := byHeading[c.section.Heading]; ok {
-			continue
-		}
-		byHeading[c.section.Heading] = c
+		byHeading[c.section.Heading] = append(byHeading[c.section.Heading], c)
 		c.prepare(phase)
 	}
 	return byHeading

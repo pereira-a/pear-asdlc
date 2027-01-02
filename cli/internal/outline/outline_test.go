@@ -508,6 +508,38 @@ func TestReadItems(t *testing.T) {
 	})
 }
 
+func TestReadKeepsRepeatedSections(t *testing.T) {
+	t.Run("repeated known text section", func(t *testing.T) {
+		doc := writeDoc(t, artifact.PhasePlan, "---\ntask_id: task\nphase: plan\n---\n\n# Plan: task\n\n"+
+			"## Approach\n\nFirst.\n\n## Approach\n\nSECOND TEXT.\n")
+		out := outline.Read(doc)
+		require.Len(t, out.Sections, 2)
+		assert.Equal(t, "Approach", out.Sections[0].Heading)
+		assert.Equal(t, "First.", out.Sections[0].Text)
+		assert.Equal(t, "Approach", out.Sections[1].Heading)
+		assert.Equal(t, "SECOND TEXT.", out.Sections[1].Text)
+	})
+
+	t.Run("open decision in a repeated known section", func(t *testing.T) {
+		doc := writeDoc(t, artifact.PhasePlan, "---\ntask_id: task\nphase: plan\ndecisions_for_review: 0\n---\n\n# Plan: task\n\n"+
+			"## Decisions for review\n\n| ID | Decision | Proposal | Reason |\n"+
+			"|----|----------|----------|--------|\n"+
+			"| DR-1 (decided) | Done? | Yes. | It is settled. |\n\n"+
+			"## Decisions for review\n\n| ID | Decision | Proposal | Reason |\n"+
+			"|----|----------|----------|--------|\n"+
+			"| DR-2 | Which one? | This one. | It is short. |\n")
+		out := outline.Read(doc)
+		open := findSectionByTitle(out, "Open decisions")
+		require.NotNil(t, open)
+		require.Len(t, open.Items, 1)
+		assert.Equal(t, "DR-2", open.Items[0].ID)
+		decided := findSectionByTitle(out, "Decisions already made")
+		require.NotNil(t, decided)
+		require.Len(t, decided.Items, 1)
+		assert.Equal(t, "DR-1", decided.Items[0].ID)
+	})
+}
+
 // findSection returns the first section of an outline with the heading.
 func findSection(out outline.Outline, heading string) *outline.Section {
 	for i := range out.Sections {
