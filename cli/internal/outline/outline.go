@@ -46,6 +46,7 @@ type Item struct {
 	ID     string
 	Remark string
 	Title  string
+	Side   string
 	Key    artifact.Field
 	Fields []artifact.Field
 	Text   string
