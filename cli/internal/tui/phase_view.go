@@ -81,10 +81,12 @@ func (m *phaseScreen) addStateLines(b *layoutBuilder) {
 			width := max(b.limit-5, 1)
 			for _, line := range b.prose.block(m.change, width) {
 				b.addLine(-1, false, plain(threeSpaces), styled("┃ ", b.styles.agent), plain(line))
+				b.markLastSearch()
 			}
 		} else {
 			for _, line := range wrapPlain(m.change, max(b.limit-3, 1)) {
 				b.addLine(-1, false, plain(threeSpaces), styled(line, b.styles.needFaint))
+				b.markLastSearch()
 			}
 		}
 	}
@@ -95,6 +97,7 @@ func (m *phaseScreen) addStateLines(b *layoutBuilder) {
 	}
 	for _, fact := range m.page.Facts {
 		b.addLine(-1, false, plain(threeSpaces), styled(cleanText(fact), m.styles.needFaint))
+		b.markLastSearch()
 	}
 	if m.page.GateLine != "" {
 		for _, line := range wrapPlain(m.page.GateLine, max(b.limit-3, 1)) {
@@ -199,6 +202,7 @@ func (m *phaseScreen) addTextLines(b *layoutBuilder, tree *phaseTree, withSummar
 		if lines := b.prose.block(text, max(b.limit-3, 1)); len(lines) > 0 {
 			for _, line := range lines {
 				b.addLine(-1, false, plain(threeSpaces+line))
+				b.markLastSearch()
 			}
 			hadText = true
 			b.addBlank()
@@ -209,6 +213,7 @@ func (m *phaseScreen) addTextLines(b *layoutBuilder, tree *phaseTree, withSummar
 	}
 	for _, line := range b.prose.block(tree.summary, max(b.limit-3, 1)) {
 		b.addLine(-1, false, plain(threeSpaces+line))
+		b.markLastSearch()
 	}
 	if hadText || len(tree.sections) > 0 {
 		b.addBlank()
@@ -218,6 +223,13 @@ func (m *phaseScreen) addTextLines(b *layoutBuilder, tree *phaseTree, withSummar
 // addLine adds one line that belongs to row.
 func (b *layoutBuilder) addLine(row int, first bool, spans ...ovSpan) {
 	b.layout.lines = append(b.layout.lines, ovLine{spans: spans, row: row, first: first})
+}
+
+// markLastSearch marks the last added line as searchable text above sections.
+func (b *layoutBuilder) markLastSearch() {
+	if n := len(b.layout.lines); n > 0 {
+		b.layout.lines[n-1].search = true
+	}
 }
 
 // addBlank adds one empty line when the last line is not empty.

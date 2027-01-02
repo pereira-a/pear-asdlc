@@ -31,9 +31,10 @@ type ovSpan struct {
 
 // ovLine is one display line of the overview.
 type ovLine struct {
-	spans []ovSpan
-	row   int
-	first bool
+	spans  []ovSpan
+	row    int
+	first  bool
+	search bool
 }
 
 // ovBuilder collects the lines and rows of the overview.

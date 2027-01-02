@@ -22,6 +22,7 @@ type searchSegment struct {
 // phaseMatch is one occurrence of the search text in a node.
 type phaseMatch struct {
 	nodeKey  string
+	absolute bool // segment.line is a layout line index, not a line in the node
 	segments []searchSegment
 }
 
@@ -102,7 +103,17 @@ func (m *phaseScreen) bodyWidth() int {
 	return bodyWidth(m.width)
 }
 
-// findMatches searches the complete lines of every node with everything open.
+// searchGroup is one block of lines that the search joins.
+type searchGroup struct {
+	key       string
+	absolute  bool
+	texts     []string
+	lineIndex []int
+}
+
+// findMatches searches the complete lines that the screen shows when every
+// node is open, and the text above the sections. The matches are in screen
+// order.
 func (m *phaseScreen) findMatches(contentWidth int, query string) []phaseMatch {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -110,23 +121,63 @@ func (m *phaseScreen) findMatches(contentWidth int, query string) []phaseMatch {
 	}
 	layout := m.buildLinesForce(contentWidth, true)
 	var matches []phaseMatch
-	for rowIndex, row := range layout.rows {
-		if row.node == nil {
-			continue
+	var group searchGroup
+	active := false
+	flush := func() {
+		if !active || len(group.texts) == 0 {
+			active = false
+			return
 		}
-		var texts []string
-		for _, line := range layout.lines {
-			if line.row != rowIndex {
-				continue
-			}
-			texts = append(texts, spanText(line.spans))
-		}
-		if len(texts) == 0 {
-			continue
-		}
-		matches = append(matches, matchText(row.key, texts, query)...)
+		matches = appendSearchMatches(matches, group, query)
+		active = false
 	}
+	for lineIndex, line := range layout.lines {
+		key, absolute, ok := searchLineGroup(layout, line)
+		if !ok {
+			flush()
+			continue
+		}
+		if !active || group.absolute != absolute || group.key != key {
+			flush()
+			active = true
+			group = searchGroup{key: key, absolute: absolute}
+		}
+		group.texts = append(group.texts, spanText(line.spans))
+		group.lineIndex = append(group.lineIndex, lineIndex)
+	}
+	flush()
 	return matches
+}
+
+// searchLineGroup returns the group key and kind of one layout line.
+func searchLineGroup(layout phaseLayout, line ovLine) (string, bool, bool) {
+	if line.row >= 0 {
+		if line.row >= len(layout.rows) {
+			return "", false, false
+		}
+		return layout.rows[line.row].key, false, true
+	}
+	if line.search && len(line.spans) > 0 {
+		return "", true, true
+	}
+	return "", false, false
+}
+
+// appendSearchMatches adds the matches of one group, with layout line indexes
+// for the absolute groups.
+func appendSearchMatches(matches []phaseMatch, group searchGroup, query string) []phaseMatch {
+	found := matchText(group.key, group.texts, query)
+	for i := range found {
+		found[i].absolute = group.absolute
+		if group.absolute {
+			for j := range found[i].segments {
+				if index := found[i].segments[j].line; index >= 0 && index < len(group.lineIndex) {
+					found[i].segments[j].line = group.lineIndex[index]
+				}
+			}
+		}
+	}
+	return append(matches, found...)
 }
 
 // spanText returns the plain text of a line.
@@ -249,34 +300,42 @@ func (m *phaseScreen) gotoMatch(index int) {
 	}
 	m.matchIndex = index
 	match := m.matches[index]
-	node := m.nodeByKey(match.nodeKey)
-	if node == nil {
-		return
-	}
-	m.openPath(node)
-	m.cursorKey = node.key
-	layout := m.currentLayout()
-	m.keepCursorIn(layout.rows)
 	if len(match.segments) == 0 {
 		return
 	}
-	line := -1
-	if rowIndex := m.rowIndex(layout, node.key); rowIndex >= 0 {
-		var own []int
-		for i, line := range layout.lines {
-			if line.row == rowIndex {
-				own = append(own, i)
-			}
-		}
-		segmentLine := match.segments[0].line
-		if segmentLine < len(own) {
-			line = own[segmentLine]
-		}
+	layout := m.currentLayout()
+	if match.absolute {
+		m.scrollToLine(layout, match.segments[0].line)
+		return
 	}
-	if line < 0 {
+	node := m.nodeByKey(match.nodeKey)
+	if node != nil {
+		m.openPath(node)
+	}
+	m.cursorKey = match.nodeKey
+	layout = m.currentLayout()
+	m.keepCursorIn(layout.rows)
+	rowIndex := m.rowIndex(layout, match.nodeKey)
+	if rowIndex < 0 {
 		m.revealCursor()
 		return
 	}
+	var own []int
+	for i, line := range layout.lines {
+		if line.row == rowIndex {
+			own = append(own, i)
+		}
+	}
+	segmentLine := match.segments[0].line
+	if segmentLine < 0 || segmentLine >= len(own) {
+		m.revealCursor()
+		return
+	}
+	m.scrollToLine(layout, own[segmentLine])
+}
+
+// scrollToLine scrolls until line is on the screen.
+func (m *phaseScreen) scrollToLine(layout phaseLayout, line int) {
 	height := m.bodyHeight()
 	maxOffset := max(len(layout.lines)-height, 0)
 	if line < m.offset {
@@ -368,6 +427,17 @@ func (m *phaseScreen) currentHighlights(layout phaseLayout) map[int][]lipgloss.R
 		return nil
 	}
 	match := m.matches[m.matchIndex]
+	highlights := map[int][]lipgloss.Range{}
+	if match.absolute {
+		for _, segment := range match.segments {
+			if segment.line < 0 || segment.line >= len(layout.lines) {
+				continue
+			}
+			highlights[segment.line] = append(highlights[segment.line],
+				lipgloss.NewRange(segment.start, segment.end, m.styles.match))
+		}
+		return highlights
+	}
 	rowIndex := m.rowIndex(layout, match.nodeKey)
 	if rowIndex < 0 {
 		return nil
@@ -378,14 +448,17 @@ func (m *phaseScreen) currentHighlights(layout phaseLayout) map[int][]lipgloss.R
 			own = append(own, i)
 		}
 	}
-	highlights := map[int][]lipgloss.Range{}
 	for _, segment := range match.segments {
 		if segment.line < 0 || segment.line >= len(own) {
 			continue
 		}
 		lineIndex := own[segment.line]
+		offset := 0
+		if layout.lines[lineIndex].row >= 0 {
+			offset = 1
+		}
 		highlights[lineIndex] = append(highlights[lineIndex],
-			lipgloss.NewRange(segment.start+1, segment.end+1, m.styles.match))
+			lipgloss.NewRange(segment.start+offset, segment.end+offset, m.styles.match))
 	}
 	return highlights
 }

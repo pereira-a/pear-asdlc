@@ -825,6 +825,53 @@ func TestPhaseSearch(t *testing.T) {
 		assert.Contains(t, s.prompt(), `""hello""`)
 	})
 
+	t.Run("finds text above the sections", func(t *testing.T) {
+		content := strings.Replace(planFiveDecisions(), "goldmark replaces the parser", "uniqueSummaryWord calls callers", 1)
+		content = strings.Replace(content, "| 1 | Initial plan |", "| 1 | UniqueChangeWord |", 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		page.Facts = []string{"UniqueFactWord  value"}
+		ov := overviewForPages("Markdown with goldmark", page)
+		for _, query := range []string{"uniqueSummaryWord", "calls", "UniqueFactWord", "UniqueChangeWord"} {
+			s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+			typeSearch(t, s, query)
+			assert.Contains(t, s.prompt(), "1 of 1", query)
+			assert.NotEmpty(t, s.currentHighlights(s.currentLayout()), query)
+		}
+	})
+
+	t.Run("finds the original text of a broken file and scrolls to it", func(t *testing.T) {
+		var raw strings.Builder
+		for i := 1; i <= 60; i++ {
+			fmt.Fprintf(&raw, "raw line %02d\n", i)
+		}
+		raw.WriteString("rawneedle at the bottom\n")
+		page := app.PhasePage{
+			Phase: artifact.PhasePlan, Exists: true, Path: "/project/plan.md",
+			State: "plan", Problem: `no frontmatter between two "---" lines`, Raw: raw.String(),
+		}
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(80, 24, ov, artifact.PhasePlan, false)
+		typeSearch(t, s, "rawneedle")
+		assert.Contains(t, s.prompt(), `"rawneedle" 1 of 1`)
+		assert.Contains(t, phaseBody(s, 80, s.bodyHeight()), "rawneedle at the bottom")
+	})
+
+	t.Run("matches are in screen order", func(t *testing.T) {
+		content := strings.Replace(planFiveDecisions(), "goldmark replaces the parser", "orderword in the summary", 1)
+		content = strings.Replace(content, "Reason one.", "Reason one orderword.", 1)
+		content = strings.Replace(content, "| 1 | Initial plan |", "| 1 | orderword change |", 1)
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 40, ov, artifact.PhasePlan, false)
+		typeSearch(t, s, "orderword")
+		assert.Contains(t, s.prompt(), `"orderword" 1 of 3`)
+		assert.True(t, s.matches[0].absolute)
+		assert.False(t, s.matches[1].absolute)
+		assert.False(t, s.matches[2].absolute)
+		s.handleKey(keyText('n'))
+		assert.Contains(t, s.prompt(), `"orderword" 2 of 3`)
+	})
+
 	t.Run("n and p without search say to search first", func(t *testing.T) {
 		page := pageFromContent(t, artifact.PhasePlan, planFiveDecisions(), "plan needs your review", pipeline.StateNeedsReview)
 		ov := overviewForPages("Markdown with goldmark", page)
