@@ -158,7 +158,9 @@ var escapeCellLine = regexp.MustCompile(
 		`|^[ \t]{0,3}(-{3,})[ \t]*$` + // thematic break
 		`|^[ \t]{0,3}(\*{3,})[ \t]*$` +
 		`|^[ \t]{0,3}(_{3,})[ \t]*$` +
-		`|^[ \t]{0,3}(\[[^\]]+\]:)`) // link definition
+		`|^[ \t]{0,3}(\[[^\]]+\]:)` + // link definition
+		"|^[ \t]{0,3}(~{3,})" + // code fence
+		"|^[ \t]{0,3}(`{3,})[^`]*$")
 
 // EscapeCell puts a backslash before a start that Markdown would read as a
 // block in a table cell.
@@ -185,7 +187,7 @@ func escapeCellStart(line string) string {
 
 // escapeIndex returns the byte index of the character to escape in a match.
 func escapeIndex(m []int) int {
-	for group := 1; group <= 8; group++ {
+	for group := 1; group < len(m)/2; group++ {
 		if start := m[2*group]; start >= 0 {
 			return start
 		}
@@ -193,32 +195,36 @@ func escapeIndex(m []int) int {
 	return -1
 }
 
-// EscapeCellPipes puts a backslash before each pipe that is part of the text of
-// a table cell, such as one in a code span. pear reads it as text, but Glamour
-// would start a new cell there and drop the last cells of the row.
-func EscapeCellPipes(text string) string {
-	root, source := parse(text)
+// KeepTableCells rewrites the rows of every table so that Glamour shows all of
+// their text. A pipe that pear reads as text, such as one in a code span, gets a
+// backslash, and the cells that a row has too many become part of its last cell.
+// Without this, Glamour drops the end of such a row.
+func KeepTableCells(text string) string {
+	// The same parser as for the HTML: unlike parse, it reads tables in quotes.
+	source := []byte(text)
+	root := htmlParser.Parser().Parse(gtext.NewReader(source))
 	var b strings.Builder
 	cursor := 0
-	for node := range children(root) {
-		table, ok := node.(*east.Table)
-		if !ok {
-			continue
+	_ = ast.Walk(root, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		row, ok := node.(*east.TableRow)
+		if !entering || !ok {
+			return ast.WalkContinue, nil
 		}
-		for row := range children(table) {
-			if row.Kind() == east.KindTableHeader {
-				continue
-			}
-			start, end := lineStart(source, row.Pos()), lineEnd(source, row.Pos())
-			cells := rowCells(source[start:end])
-			for i, cell := range cells {
-				cells[i] = strings.ReplaceAll(cell, "|", `\|`)
-			}
-			b.Write(source[cursor:start])
-			b.WriteString("| " + strings.Join(cells, " | ") + " |")
-			cursor = end
+		// The position of a row is after the markers of its list or quote.
+		start, end := row.Pos(), lineEnd(source, row.Pos())
+		cells := rowCells(source[start:end])
+		if columns := len(row.Alignments); len(cells) > columns {
+			cells[columns-1] = strings.Join(cells[columns-1:], " | ")
+			cells = cells[:columns]
 		}
-	}
+		for i, cell := range cells {
+			cells[i] = strings.ReplaceAll(cell, "|", `\|`)
+		}
+		b.Write(source[cursor:start])
+		b.WriteString("| " + strings.Join(cells, " | ") + " |")
+		cursor = end
+		return ast.WalkSkipChildren, nil
+	})
 	b.Write(source[cursor:])
 	return b.String()
 }

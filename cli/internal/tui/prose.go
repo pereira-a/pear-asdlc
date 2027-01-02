@@ -64,7 +64,7 @@ func (p *prose) render(text string, width int, cell bool) []string {
 	if cell {
 		text = markdown.EscapeCell(text)
 	} else {
-		text = markdown.EscapeCellPipes(text)
+		text = markdown.KeepTableCells(text)
 	}
 	text = markdown.EscapeLinkDefinitions(text)
 	text = markdown.EscapeHTML(text)

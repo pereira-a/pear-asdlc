@@ -481,6 +481,8 @@ func absentNotice(page app.PhasePage, idle string) string {
 		return "pear cannot read " + page.Phase.File() + " yet, because the task runs."
 	case page.Symbol == pipeline.StateRunning:
 		return string(page.Phase) + " is running and has no artifact yet."
+	case page.Symbol == pipeline.StateFailed:
+		return string(page.Phase) + " failed and has no artifact."
 	}
 	return string(page.Phase) + " " + idle
 }
@@ -574,6 +576,14 @@ func (m *phaseScreen) restoreAnchor(anchor phaseAnchor) {
 		return
 	}
 	m.offset = clampOffset(line-anchor.screenY, maxOffset)
+	// A row that was on the screen stays there, also when closing it removed
+	// the lines that were visible.
+	if anchor.screenY < height {
+		pos := rowIndex(layout.rows, m.cursorKey)
+		if m.offset > rowLastLine(layout, pos) || m.offset+height <= line {
+			m.offset = clampOffset(line, maxOffset)
+		}
+	}
 }
 
 // rowFirstLine returns the first line index of a row, or -1.

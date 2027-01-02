@@ -284,3 +284,13 @@ func TestSidebarsKeepTheColorOfTheSymbols(t *testing.T) {
 		assert.Contains(t, strings.Join(s.sidebarLines(selected), "\n"), colored, "sidebar, %s selected", selected)
 	}
 }
+
+func TestPhaseThatFailedWithoutAnArtifactSaysSo(t *testing.T) {
+	p := newProjectTask(t)
+	require.NoError(t, runstate.Write(p.dir, runstate.State{
+		Phase: "implement", StartedAt: time.Now().UTC(), EndedAt: time.Now().Add(time.Second).UTC(),
+		Result: runstate.ResultFailed, Reason: "boom",
+	}))
+	p.open()
+	assert.Equal(t, "implement failed and has no artifact.", p.notice('4'))
+}

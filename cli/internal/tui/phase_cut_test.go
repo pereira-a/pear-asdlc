@@ -155,3 +155,49 @@ func TestProseKeepsATableRowWithAPipeInCode(t *testing.T) {
 	assert.Contains(t, lines, "TestRoot")
 	assert.NotContains(t, lines, `\|`)
 }
+
+func TestProseLosesNoTableText(t *testing.T) {
+	head := "| Aaa | Bbb |\n|---|---|\n"
+	cases := map[string]string{
+		"too many cells":   head + "| a || b | LOSTCELL |\n",
+		"table in a list":  "- item\n\n  | Aaa | Bbb |\n  |---|---|\n  | `x|y` | LOSTCELL |\n",
+		"table in a quote": "> | Aaa | Bbb |\n> |---|---|\n> | `x|y` | LOSTCELL |\n",
+		"tilde fence cell": head + "| ~~~LOSTCELL | x |\n",
+		"tick fence cell":  head + "| ```LOSTCELL | x |\n",
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			lines := newProse(false).block(text, 80)
+			assert.Contains(t, ansi.Strip(strings.Join(lines, "\n")), "LOSTCELL")
+		})
+	}
+	for _, cell := range []string{"~~~LOSTCELL", "```LOSTCELL"} {
+		t.Run("one cell "+cell, func(t *testing.T) {
+			lines := newProse(false).cell(cell, 80)
+			assert.Contains(t, ansi.Strip(strings.Join(lines, "\n")), "LOSTCELL")
+		})
+	}
+}
+
+func TestPhaseClosingATallItemKeepsTheCursorOnTheScreen(t *testing.T) {
+	content := strings.Replace(sevenDecisionsPlan(), "Reason 3 is here.", strings.Repeat("long ", 500), 1)
+	keys := map[string]tea.KeyPressMsg{"enter": keyCode(tea.KeyEnter), "h": keyText('h'), "z": keyText('z')}
+	for name, closeKey := range keys {
+		t.Run(name, func(t *testing.T) {
+			page := pageFromContent(t, artifact.PhasePlan, content, "plan", pipeline.StateDone)
+			s := newTestPhaseScreen(80, 24, overviewForPages("T", page), artifact.PhasePlan, false)
+			selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+			if name == "z" {
+				s.handleKey(keyText('z'))
+			} else {
+				s.handleKey(keyCode(tea.KeyEnter))
+			}
+			for range 15 {
+				s.handleKey(keyText('j'))
+			}
+			require.Equal(t, "DR-3", s.currentRowNode().id)
+			s.handleKey(closeKey)
+			assert.Contains(t, phaseBody(s, 80, s.bodyHeight()), "›")
+		})
+	}
+}
