@@ -294,6 +294,10 @@ func renderBadges(badges []topBadge) string {
 // topLine returns the first row from the screen header.
 func (m *rootModel) topLine(h header) string {
 	badges := m.badges()
+	reserve := 0
+	if len(badges) > 0 {
+		reserve = 2
+	}
 	if h.file != "" {
 		var b strings.Builder
 		b.WriteString(" ")
@@ -310,37 +314,42 @@ func (m *rootModel) topLine(h header) string {
 			return ansi.Truncate(left, m.width, "")
 		}
 		maxLeft := max(m.width-1-width, 1)
-		left = ansi.Truncate(left, maxLeft, "")
+		left = ansi.Truncate(left, max(maxLeft-reserve, 1), "")
 		gap := max(maxLeft-ansi.StringWidth(left), 0)
 		return left + strings.Repeat(" ", gap) + renderBadges(badges)
 	}
 	project := m.project
 	badgeWidth := badgesWidth(badges)
 	maxLeft := m.width - 1 - badgeWidth
+	leftLimit := maxLeft - reserve
+	task := h.task
 	taskWidth := 0
-	if h.task != "" {
-		taskWidth = 3 + ansi.StringWidth(h.task)
+	if task != "" {
+		taskWidth = 3 + ansi.StringWidth(task)
 	}
 	prefixWidth := 8 + ansi.StringWidth(project) + taskWidth
 	title := h.title
 	if title != "" {
-		reserve := 0
-		if len(badges) > 0 {
-			reserve = 2
-		}
-		space := maxLeft - prefixWidth
-		if space <= 2+reserve {
+		space := leftLimit - prefixWidth
+		if space <= 2 {
 			title = ""
 		} else {
-			title = truncateCell(title, space-2-reserve)
+			title = truncateCell(title, space-2)
 		}
 	}
 	titleWidth := 0
 	if title != "" {
 		titleWidth = 2 + ansi.StringWidth(title)
 	}
-	if prefixWidth+titleWidth > maxLeft {
-		project = truncateCell(project, max(maxLeft-8-taskWidth, 0))
+	if prefixWidth+titleWidth > leftLimit {
+		available := leftLimit - titleWidth - 8 - taskWidth
+		project = truncateCell(project, max(available, 0))
+		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth
+	}
+	if prefixWidth+titleWidth > leftLimit && task != "" {
+		available := leftLimit - titleWidth - 8 - ansi.StringWidth(project) - 3
+		task = truncateCell(task, max(available, 0))
+		taskWidth = 3 + ansi.StringWidth(task)
 		prefixWidth = 8 + ansi.StringWidth(project) + taskWidth
 	}
 	var b strings.Builder
@@ -348,17 +357,17 @@ func (m *rootModel) topLine(h header) string {
 	b.WriteString(m.styles.pear.Render("pear"))
 	b.WriteString("   ")
 	b.WriteString(project)
-	if h.task != "" {
+	if task != "" {
 		b.WriteString(" › ")
-		b.WriteString(m.styles.id.Render(h.task))
+		b.WriteString(m.styles.id.Render(task))
 	}
 	if title != "" {
 		b.WriteString("  ")
 		b.WriteString(m.styles.needFaint.Render(title))
 	}
 	if len(badges) > 0 {
-		gap := maxLeft - prefixWidth - titleWidth
-		b.WriteString(strings.Repeat(" ", max(gap, 0)))
+		gap := max(leftLimit-prefixWidth-titleWidth, 0) + reserve
+		b.WriteString(strings.Repeat(" ", gap))
 		b.WriteString(renderBadges(badges))
 	}
 	return b.String()

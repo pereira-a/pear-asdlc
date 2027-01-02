@@ -203,3 +203,16 @@ func TestOverviewFailedLogAlignsWithDetail(t *testing.T) {
 		assert.Equal(t, detailCol, logCol, "width %d", width)
 	}
 }
+
+func TestTopLineKeepsGapBeforeCounts(t *testing.T) {
+	m := newTestRoot(t, 80, 24, runStateListTasks(testNow), testNow)
+	m.screens = []screen{&stubScreen{h: header{task: "add-order-retry-database"}}}
+	line, _, _ := strings.Cut(ansi.Strip(m.View().Content), "\n")
+	assert.Regexp(t, `  ◆ 5 need you  ● 1 running  ✗ 1 failed$`, line)
+	assert.LessOrEqual(t, ansi.StringWidth(line), 80)
+
+	m.screens = []screen{&stubScreen{h: header{task: "M9", file: "specs/" + strings.Repeat("very-long-", 8) + "spec.md"}}}
+	line, _, _ = strings.Cut(ansi.Strip(m.View().Content), "\n")
+	assert.Regexp(t, `  ◆ 5 need you  ● 1 running  ✗ 1 failed$`, line)
+	assert.LessOrEqual(t, ansi.StringWidth(line), 80)
+}
