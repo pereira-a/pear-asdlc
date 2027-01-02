@@ -134,6 +134,8 @@ func (m *listScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.filter.Reset()
 			m.keepCursor()
 		}
+	case "o":
+		return noticeCmd("Open a task first.")
 	case "q":
 		return tea.Quit
 	}
@@ -212,6 +214,9 @@ func (m *listScreen) hasMatch() bool {
 	}
 	return false
 }
+
+// header returns an empty header for the list.
+func (m *listScreen) header(int) header { return header{} }
 
 // keys returns the key bindings of the last row.
 func (m *listScreen) keys() []key.Binding {

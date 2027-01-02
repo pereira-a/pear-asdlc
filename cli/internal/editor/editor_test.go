@@ -154,3 +154,87 @@ func assertNotCreated(t *testing.T, path string) {
 	require.Error(t, err)
 	assert.True(t, os.IsNotExist(err))
 }
+
+func TestCommand(t *testing.T) {
+	cases := []struct {
+		name     string
+		editors  []string
+		visual   string
+		editor   string
+		wantName string
+		wantArgs []string
+	}{
+		{
+			name:     "nvim before VISUAL",
+			editors:  []string{"nvim", "visual", "editor"},
+			visual:   "visual",
+			editor:   "editor",
+			wantName: "nvim",
+		},
+		{
+			name:     "VISUAL before EDITOR",
+			editors:  []string{"visual", "editor"},
+			visual:   "visual",
+			editor:   "editor",
+			wantName: "visual",
+		},
+		{
+			name:     "only EDITOR",
+			editors:  []string{"editor"},
+			editor:   "editor",
+			wantName: "editor",
+		},
+		{
+			name:     "VISUAL with an argument",
+			editors:  []string{"visual"},
+			visual:   "visual --wait",
+			wantName: "visual",
+			wantArgs: []string{"--wait"},
+		},
+		{
+			name:     "VISUAL with a missing program",
+			editors:  []string{"editor"},
+			visual:   "missing-editor --wait",
+			editor:   "editor",
+			wantName: "editor",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			for _, name := range tc.editors {
+				writeFakeEditor(t, bin, name, 0)
+			}
+			t.Setenv("PATH", bin)
+			t.Setenv("VISUAL", tc.visual)
+			t.Setenv("EDITOR", tc.editor)
+			path := artifactPath(t)
+
+			cmd, err := editor.Command(context.Background(), path)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantName, filepath.Base(cmd.Path))
+			wantTail := append(append([]string{}, tc.wantArgs...), path)
+			assert.Equal(t, wantTail, cmd.Args[1:])
+			assert.Nil(t, cmd.Stdin)
+			assert.Nil(t, cmd.Stdout)
+			assert.Nil(t, cmd.Stderr)
+		})
+	}
+
+	t.Run("no editor", func(t *testing.T) {
+		bin := t.TempDir()
+		t.Setenv("PATH", bin)
+		t.Setenv("VISUAL", "missing-visual-secret --flag")
+		t.Setenv("EDITOR", "missing-editor-secret")
+		path := artifactPath(t)
+
+		cmd, err := editor.Command(context.Background(), path)
+
+		require.Error(t, err)
+		assert.Nil(t, cmd)
+		assert.Contains(t, err.Error(), "no editor is available")
+		assert.NotContains(t, err.Error(), "missing-visual-secret")
+		assert.NotContains(t, err.Error(), "missing-editor-secret")
+	})
+}

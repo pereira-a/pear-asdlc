@@ -14,11 +14,20 @@ import (
 // noEditor is the error text when no editor is available.
 const noEditor = "no editor is available: install nvim, or set $VISUAL or $EDITOR to a command in your PATH"
 
-// Open runs the editor of the user on path and waits until the editor closes.
-func Open(ctx context.Context, path string) error {
+// Command returns the editor command for path without its streams.
+func Command(ctx context.Context, path string) (*exec.Cmd, error) {
 	program, args, ok := findEditor()
 	if !ok {
-		return errors.New(noEditor)
+		return nil, errors.New(noEditor)
+	}
+	return exec.CommandContext(ctx, program, append(args, path)...), nil
+}
+
+// Open runs the editor of the user on path and waits until the editor closes.
+func Open(ctx context.Context, path string) error {
+	cmd, err := Command(ctx, path)
+	if err != nil {
+		return err
 	}
 
 	// The editor reacts to SIGINT itself. pear catches SIGINT and does nothing.
@@ -26,7 +35,6 @@ func Open(ctx context.Context, path string) error {
 	signal.Notify(sig, os.Interrupt)
 	defer signal.Stop(sig)
 
-	cmd := exec.CommandContext(ctx, program, append(args, path)...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

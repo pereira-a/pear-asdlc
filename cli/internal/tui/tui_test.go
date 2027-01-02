@@ -173,6 +173,7 @@ func (p *panicScreen) view(int, int) string {
 	}
 	return "stub"
 }
+func (*panicScreen) header(int) header   { return header{} }
 func (*panicScreen) keys() []key.Binding { return nil }
 func (*panicScreen) prompt() string      { return "" }
 func (*panicScreen) typing() bool        { return false }
