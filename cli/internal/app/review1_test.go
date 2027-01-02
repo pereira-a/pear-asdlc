@@ -15,6 +15,7 @@ import (
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
@@ -191,4 +192,100 @@ func TestTaskListChangeTimeFromRecord(t *testing.T) {
 
 		assert.Equal(t, ended, got.Changed)
 	})
+}
+
+func phaseArtifactForTest(phase artifact.Phase) string {
+	switch phase {
+	case artifact.PhaseIngest:
+		return "---\ntask_id: task-one\nphase: ingest\nversion: 1\nstatus: complete\ngate: pass\nopen_questions: 1\nblocking_questions: 0\nassumptions: 2\n---\n"
+	case artifact.PhaseResearch:
+		return "---\ntask_id: task-one\nphase: research\nversion: 1\nbased_on_ingest_version: 1\nstatus: complete\ngate: pass\nblocking_questions: 1\ncontradicted_assumptions: 1\n---\n"
+	case artifact.PhasePlan:
+		return "---\ntask_id: task-one\nphase: plan\nversion: 1\nbased_on_ingest_version: 1\nbased_on_research_version: 1\nstatus: complete\nreview: approved\ndecisions_for_review: 1\nphases: 2\nsteps: 3\n---\n"
+	case artifact.PhaseImplement:
+		return "---\ntask_id: task-one\nphase: implement\nversion: 1\nbased_on_plan_version: 1\nstatus: in_progress\ngate: not_run\nbranch: feat/task-one\nbase_commit: a1b2c3d\ncommits: []\nsteps_total: 14\nsteps_done: 9\ndeviations: 0\n---\n"
+	case artifact.PhaseVerify:
+		return "---\ntask_id: task-one\nphase: verify\nversion: 1\nbased_on_plan_version: 1\nbased_on_implement_version: 1\nstatus: complete\nverdict: GO\nblockers: 0\nnotes: 0\nverified_commit: a1b2c3d\n---\n\n## Acceptance criteria\n\n| AC | Verdict | Notes |\n|----|---------|-------|\n| AC-1 | met | ok |\n\n## Findings\n\nNone.\n"
+	case artifact.PhasePR:
+		return "---\ntask_id: task-one\nphase: pr\nversion: 1\nbased_on_verify_version: 1\nstatus: prepared\nreview: pending\napproval:\nhead_commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nbase: main\nhead: feat/task-one\nstate: draft\nlabels: []\nreviewers: []\npr_url:\npr_number:\nfailure:\n---\n\n## Title\n\n`feat: test (task-one)`\n\n## Description\n\nThe description.\n"
+	}
+	return ""
+}
+
+type phaseResultCase struct {
+	phase        artifact.Phase
+	withArtifact bool
+	failed       bool
+	wantState    pipeline.State
+	wantResult   string
+}
+
+func phaseResultCases() []phaseResultCase {
+	normal := map[artifact.Phase]string{
+		artifact.PhaseIngest:    "1 open question · 2 assumptions",
+		artifact.PhaseResearch:  "1 blocking question · 1 contradicted assumption",
+		artifact.PhasePlan:      "approved · 2 phases · 3 steps",
+		artifact.PhaseImplement: "9 of 14 steps · gate not run",
+		artifact.PhaseVerify:    "GO · 1 of 1 criteria met",
+		artifact.PhasePR:        "prepared, not open yet",
+	}
+	defaultState := map[bool]pipeline.State{false: pipeline.StateRunning, true: pipeline.StateFailed}
+	defaultResult := map[bool]string{false: "running", true: "failed"}
+	var cases []phaseResultCase
+	for _, phase := range artifact.Phases() {
+		for _, failed := range []bool{false, true} {
+			for _, withArtifact := range []bool{false, true} {
+				want := defaultResult[failed]
+				if withArtifact {
+					want = normal[phase]
+				}
+				cases = append(cases, phaseResultCase{
+					phase: phase, withArtifact: withArtifact, failed: failed,
+					wantState: defaultState[failed], wantResult: want,
+				})
+			}
+		}
+	}
+	return cases
+}
+
+func runPhaseResultCase(t *testing.T, tc phaseResultCase) {
+	t.Helper()
+	root := listRepo(t)
+	dir := filepath.Join(root, ".agents", "work", taskID)
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	if tc.withArtifact {
+		path := filepath.Join(dir, tc.phase.File())
+		require.NoError(t, os.WriteFile(path, []byte(phaseArtifactForTest(tc.phase)), 0o644))
+		old := time.Date(2020, 1, 1, 10, 0, 0, 0, time.UTC)
+		require.NoError(t, os.Chtimes(path, old, old))
+	}
+	now := time.Now().UTC()
+	state := runstate.State{Phase: string(tc.phase), StartedAt: now.Add(-time.Minute)}
+	if tc.failed {
+		state.EndedAt = now
+		state.Result = runstate.ResultFailed
+		state.Reason = "boom"
+	}
+	writeRunState(t, dir, state)
+	var lock *runstate.Lock
+	if !tc.failed {
+		lock = lockTask(t, dir)
+	}
+	ov := ovRead(t, root)
+	got := ovPhase(t, ov, tc.phase)
+	assert.Equal(t, tc.wantState, got.State)
+	assert.Equal(t, tc.wantResult, got.Result)
+	if lock != nil {
+		require.NoError(t, lock.Release())
+	}
+}
+
+func TestOverviewPhaseResultForRun(t *testing.T) {
+	for _, tc := range phaseResultCases() {
+		name := fmt.Sprintf("%s/artifact=%v/failed=%v", tc.phase, tc.withArtifact, tc.failed)
+		t.Run(name, func(t *testing.T) {
+			runPhaseResultCase(t, tc)
+		})
+	}
 }

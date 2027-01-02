@@ -343,13 +343,13 @@ func (r *OverviewReader) buildOverview(ctx context.Context, dir string, task art
 	ov.State, ov.Symbol = overviewState(task, status, ov.State)
 	ov.Detail = overviewDetail(phases, action)
 	ov.Current = overviewCurrent(action)
-	r.applyRunStatus(&ov, task)
+	r.applyRunStatus(&ov, task, status)
 	return ov
 }
 
 // applyRunStatus puts a running, failed or interrupted session over the
 // state that the artifacts give.
-func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task) {
+func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task, status pipeline.Status) {
 	run := r.runStatus
 	switch {
 	case run.Running:
@@ -367,7 +367,7 @@ func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task) {
 		case run.HasPhase:
 			ov.State = string(run.Phase) + " running"
 			ov.Current = run.Phase
-			setOverviewPhase(ov.Phases, run.Phase, pipeline.StateRunning)
+			setOverviewPhase(ov.Phases, task, status, run.Phase, pipeline.StateRunning)
 			if run.Phase == artifact.PhaseImplement && task.Implement != nil && task.Implement.StepsTotal > 0 {
 				ov.Detail = fmt.Sprintf("%d of %d steps", task.Implement.StepsDone, task.Implement.StepsTotal)
 			}
@@ -379,7 +379,7 @@ func (r *OverviewReader) applyRunStatus(ov *Overview, task artifact.Task) {
 		if run.HasPhase {
 			ov.State = failedState(run.Phase, true, run.Reason)
 			ov.Current = run.Phase
-			setOverviewPhase(ov.Phases, run.Phase, pipeline.StateFailed)
+			setOverviewPhase(ov.Phases, task, status, run.Phase, pipeline.StateFailed)
 		} else {
 			ov.State = failedState("", false, run.Reason)
 		}
@@ -403,11 +403,14 @@ func failedState(phase artifact.Phase, hasPhase bool, reason string) string {
 	return text + ": " + reason
 }
 
-// setOverviewPhase changes the state of one phase in the overview.
-func setOverviewPhase(phases []PhaseResult, phase artifact.Phase, state pipeline.State) {
+// setOverviewPhase changes the state and result of one phase in the overview.
+func setOverviewPhase(phases []PhaseResult, task artifact.Task, status pipeline.Status, phase artifact.Phase, state pipeline.State) {
 	for i := range phases {
 		if phases[i].Phase == phase {
-			phases[i].State = state
+			ps := phases[i].PhaseStatus
+			ps.State = state
+			phases[i].PhaseStatus = ps
+			phases[i].Result = phaseResultText(task, status, ps)
 			return
 		}
 	}
