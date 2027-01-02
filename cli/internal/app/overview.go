@@ -89,7 +89,6 @@ type OverviewReader struct {
 	task          artifact.Task
 	status        pipeline.Status
 	notCompared   string
-	stale         bool
 	files         map[string]fileStamp
 	source        string
 	branches      []string
@@ -112,7 +111,6 @@ func (r *OverviewReader) forget() {
 	r.task = artifact.Task{}
 	r.status = pipeline.Status{}
 	r.notCompared = ""
-	r.stale = false
 	r.files = nil
 	r.source = ""
 	r.branches = nil
@@ -142,7 +140,7 @@ func (r *OverviewReader) Read(ctx context.Context) (Overview, error) {
 	}
 	stamps := snapshot(dir, r.source)
 	r.refreshRun(dir, held, stamps)
-	if r.loaded && r.sameInputs(stamps) && r.runStatus == r.lastRunStatus && (!r.stale || r.runStatus.Running) {
+	if r.loaded && r.sameInputs(stamps) && r.runStatus == r.lastRunStatus {
 		return r.last, nil
 	}
 	r.files = maps.Clone(stamps)
@@ -244,7 +242,6 @@ func (r *OverviewReader) handleFileError(ctx context.Context, dir string, fileEr
 		}
 		ov := r.buildOverview(ctx, dir, r.task, r.status, r.notCompared)
 		r.last = ov
-		r.stale = true
 		r.lastRunStatus = r.runStatus
 		r.branchFiles = branch
 		return ov, nil
@@ -266,7 +263,6 @@ func (r *OverviewReader) handleFileError(ctx context.Context, dir string, fileEr
 	r.notCompared = notCompared
 	r.last = ov
 	r.loaded = true
-	r.stale = true
 	r.lastRunStatus = r.runStatus
 	return ov, nil
 }
@@ -283,7 +279,6 @@ func (r *OverviewReader) finishBuild(ctx context.Context, dir string, task artif
 	}
 	r.last = ov
 	r.loaded = true
-	r.stale = false
 	r.lastRunStatus = r.runStatus
 	return ov, nil
 }
