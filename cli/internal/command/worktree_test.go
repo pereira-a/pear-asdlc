@@ -593,3 +593,28 @@ fi
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(dir, "run.lock"), strings.TrimSpace(string(data)))
 }
+
+func TestImplementPromptUsesRecordedStartAfterCheckoutChanges(t *testing.T) {
+	root := setupRunRepo(t)
+	commitRunFile(t, root, "base.txt", "one")
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	newFakePi(t, settledEvents+writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1)))
+	_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+	require.Error(t, err)
+	writeArtifact(t, filepath.Join(dir, "plan.md"), planApproved(runTaskID, 1, 1))
+	runGit(t, root, "checkout", "-b", "other")
+	fake := newFakePi(t, settledEvents)
+
+	_, _, err = runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	require.Equal(t, 1, fake.sessionCount())
+	args := fake.args(1)
+	promptText := args[len(args)-1]
+	assert.Contains(t, promptText, "The task started from the branch main. Write it as base_branch in implement.md.")
+	assert.NotContains(t, promptText, "The task started from the branch other.")
+}
