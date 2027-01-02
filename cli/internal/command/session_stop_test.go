@@ -28,7 +28,13 @@ func TestStoppedSessionKeepsAgentCommit(t *testing.T) {
 			stateDir := t.TempDir()
 			hashFile := filepath.Join(stateDir, "hash")
 			ready := filepath.Join(stateDir, "ready")
-			script := `trap 'exit 0' TERM INT HUP
+			script := `cat <<'EVENTS'
+{"type":"session","version":3,"id":"s1","cwd":"/tmp"}
+{"type":"agent_start"}
+{"type":"tool_execution_start","toolCallId":"t1","toolName":"bash","args":{"command":"git commit"}}
+{"type":"tool_execution_update","toolCallId":"t1","toolName":"bash","partialResult":"working"}
+EVENTS
+trap 'exit 0' TERM INT HUP
 echo work > work.txt
 git add work.txt
 git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -m "agent: work"
@@ -39,6 +45,10 @@ while true; do sleep 0.05; done
 			newFakePi(t, script)
 			p := startPearProcess(t, root, "", "run", runTaskID, specPath)
 			waitForFile(t, ready)
+			require.Eventually(t, func() bool {
+				matches, err := filepath.Glob(filepath.Join(dir, "logs", "*.live.json"))
+				return err == nil && len(matches) == 1
+			}, 3*time.Second, 10*time.Millisecond)
 			require.NoError(t, p.cmd.Process.Signal(tc.sig))
 			_ = p.wait(t, 10*time.Second)
 			require.Eventually(t, func() bool {
@@ -57,6 +67,47 @@ while true; do sleep 0.05; done
 			require.Len(t, got.Commits, 1)
 			assert.Equal(t, hash, got.Commits[0].Hash)
 			assert.True(t, got.Commits[0].Agent)
+			live, err := filepath.Glob(filepath.Join(dir, "logs", "*.live.json"))
+			require.NoError(t, err)
+			assert.Empty(t, live)
 		})
 	}
+}
+
+func TestFailedSessionKeepsAgentCommitAndRemovesLiveOutput(t *testing.T) {
+	root, dir, specPath := setupPlanRunTask(t)
+	hashFile := filepath.Join(t.TempDir(), "hash")
+	script := `cat <<'EVENTS'
+{"type":"session","version":3,"id":"s1","cwd":"/tmp"}
+{"type":"agent_start"}
+{"type":"tool_execution_start","toolCallId":"t1","toolName":"bash","args":{"command":"git commit"}}
+{"type":"tool_execution_update","toolCallId":"t1","toolName":"bash","partialResult":"working"}
+EVENTS
+echo work > work.txt
+git add work.txt
+git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -m "agent: work"
+git rev-parse HEAD > ` + hashFile + `
+exit 1
+`
+	newFakePi(t, script)
+
+	_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	hashData, err := os.ReadFile(hashFile)
+	require.NoError(t, err)
+	hash := strings.TrimSpace(string(hashData))
+	sessions, err := runstate.Sessions(dir)
+	require.NoError(t, err)
+	require.Len(t, sessions, 1)
+	got := sessions[0]
+	assert.Equal(t, runstate.SessionFailed, got.Result)
+	assert.Contains(t, got.Reason, "exit status 1")
+	require.Len(t, got.Commits, 1)
+	assert.Equal(t, hash, got.Commits[0].Hash)
+	assert.True(t, got.Commits[0].Agent)
+	live, err := filepath.Glob(filepath.Join(dir, "logs", "*.live.json"))
+	require.NoError(t, err)
+	assert.Empty(t, live)
+	_ = root
 }

@@ -1145,6 +1145,9 @@ func TestRunFeedbackStartsNewSession(t *testing.T) {
 		assert.Equal(t, "feedback text", secondSession.Feedback)
 		assert.Equal(t, runstate.SessionFinished, secondSession.Result)
 		assert.Empty(t, secondSession.Reason)
+		live, err := filepath.Glob(filepath.Join(dir, "logs", "*.live.json"))
+		require.NoError(t, err)
+		assert.Empty(t, live)
 	})
 }
 

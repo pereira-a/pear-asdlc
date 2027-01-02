@@ -11,6 +11,7 @@ import (
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
 type noticeRecorder struct {
@@ -75,6 +76,37 @@ func TestRunGoesOnWhenSessionFilesCannotBeWritten(t *testing.T) {
 			assert.Less(t, ended, notice, "the notice comes after SessionEnded")
 		})
 	}
+}
+
+func TestSessionRecordsFailureWhenPiIsNotInPath(t *testing.T) {
+	root, dir, specPath := setupPlanTask(t)
+	bin := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = "--mode" ] && [ "$2" = "rpc" ]; then
+  /bin/cat >/dev/null
+  printf '%s\n' '{"id":"1","type":"response","command":"get_commands","success":true,"data":{"commands":[{"name":"skill:pear-ingest","source":"skill"},{"name":"skill:pear-research","source":"skill"},{"name":"skill:pear-plan","source":"skill"},{"name":"skill:pear-implement","source":"skill"},{"name":"skill:pear-verify","source":"skill"},{"name":"skill:pear-pr","source":"skill"}]}}'
+  /bin/rm -- "$0"
+  exit 0
+fi
+exit 99
+`
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "pi"), []byte(script), 0o755))
+	t.Setenv("PATH", bin)
+	rec := &noticeRecorder{recorder: &recorder{}}
+	a := app.New(newRunner(t, root, dir, specPath, rec))
+
+	gate, err := a.Run(context.Background())
+
+	require.Error(t, err)
+	assert.Nil(t, gate)
+	sessions, err := runstate.Sessions(dir)
+	require.NoError(t, err)
+	require.Len(t, sessions, 1)
+	assert.Equal(t, runstate.SessionFailed, sessions[0].Result)
+	assert.Contains(t, sessions[0].Reason, "executable file not found")
+	live, err := filepath.Glob(filepath.Join(dir, "logs", "*.live.json"))
+	require.NoError(t, err)
+	assert.Empty(t, live)
 }
 
 func TestRunHasNoNoticeWhenLogCannotBeOpened(t *testing.T) {
