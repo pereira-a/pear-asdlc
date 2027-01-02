@@ -136,6 +136,112 @@ func BranchTip(ctx context.Context, dir, branch string) (string, error) {
 	return strings.TrimSpace(string(stdout)), nil
 }
 
+// WorktreeAdd adds a worktree at path. When branch is not empty it checks
+// out that branch. Otherwise it checks out commit detached.
+func WorktreeAdd(ctx context.Context, dir, path, branch, commit string) error {
+	args := []string{"-C", dir, "worktree", "add"}
+	if branch != "" {
+		args = append(args, path, branch)
+	} else {
+		args = append(args, "--detach", path, commit)
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	if _, err := cmd.Output(); err != nil {
+		return gitError("git worktree add "+path, err)
+	}
+	return nil
+}
+
+// WorktreeRemove removes the worktree at path, also with changes that are not
+// committed.
+func WorktreeRemove(ctx context.Context, dir, path string) error {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "worktree", "remove", "--force", path)
+	if _, err := cmd.Output(); err != nil {
+		return gitError("git worktree remove "+path, err)
+	}
+	return nil
+}
+
+// WorktreePrune removes the records of worktrees whose folder is gone.
+func WorktreePrune(ctx context.Context, dir string) error {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "worktree", "prune")
+	if _, err := cmd.Output(); err != nil {
+		return gitError("git worktree prune", err)
+	}
+	return nil
+}
+
+// IgnoredFiles returns the ignored files and folders of dir as git lists them
+// with --directory. A folder entry ends with a slash.
+func IgnoredFiles(ctx context.Context, dir string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "ls-files",
+		"--others", "--ignored", "--exclude-standard", "--directory", "-z")
+	stdout, err := cmd.Output()
+	if err != nil {
+		return nil, gitError("git ls-files --others --ignored --exclude-standard --directory", err)
+	}
+	var files []string
+	for item := range bytes.SplitSeq(stdout, []byte{0}) {
+		if len(item) > 0 {
+			files = append(files, string(item))
+		}
+	}
+	return files, nil
+}
+
+// CheckIgnore reports whether path in dir is ignored by git.
+func CheckIgnore(ctx context.Context, dir, path string) (bool, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "check-ignore", "-q", "--", path)
+	err := cmd.Run()
+	if err == nil {
+		return true, nil
+	}
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, gitError("git check-ignore "+path, err)
+}
+
+// HeadCommit returns the commit hash at HEAD of dir, or "" without a commit.
+func HeadCommit(ctx context.Context, dir string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD")
+	stdout, err := cmd.Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(exitErr.Stderr) == 0 {
+		return "", nil
+	}
+	if err != nil {
+		return "", gitError("git rev-parse HEAD", err)
+	}
+	return strings.TrimSpace(string(stdout)), nil
+}
+
+// CurrentBranch returns the checked out branch of dir, or "" when detached.
+func CurrentBranch(ctx context.Context, dir string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	stdout, err := cmd.Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(exitErr.Stderr) == 0 {
+		return "", nil
+	}
+	if err != nil {
+		return "", gitError("git symbolic-ref HEAD", err)
+	}
+	return strings.TrimSpace(string(stdout)), nil
+}
+
+// GitPath returns the path of name in the git folder of dir.
+func GitPath(ctx context.Context, dir, name string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--git-path", name)
+	stdout, err := cmd.Output()
+	if err != nil {
+		return "", gitError("git rev-parse --git-path "+name, err)
+	}
+	path := strings.TrimSpace(string(stdout))
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	return filepath.Clean(path), nil
+}
+
 // gitError names the command and gives its stderr text, or err without one.
 func gitError(command string, err error) error {
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(bytes.TrimSpace(exitErr.Stderr)) > 0 {
