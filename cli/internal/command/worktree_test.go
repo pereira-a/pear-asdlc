@@ -560,3 +560,36 @@ func TestWorkCompleteInterruptedReadsWorktreeReflog(t *testing.T) {
 	assert.Equal(t, hash, session.Commits[0].Hash)
 	assert.True(t, session.Commits[0].Agent)
 }
+
+func TestPearRunGivesLockFileToSetup(t *testing.T) {
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("needs /proc/self/fd")
+	}
+	root := setupRunRepo(t)
+	script := `#!/bin/sh
+if [ -e /proc/self/fd/3 ]; then
+  readlink /proc/self/fd/3 > fd3.txt
+fi
+`
+	writeExecutable(t, filepath.Join(root, "setup.sh"), script)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "pear.yaml"), []byte("worktree:\n  setup: ./setup.sh\n"), 0o644))
+	runGit(t, root, "add", "setup.sh", "pear.yaml")
+	runGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", "setup")
+	specPath := writeSpec(t)
+	dir := runTaskDir(root)
+	writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
+	writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestDone(runTaskID, 1))
+	writeArtifact(t, filepath.Join(dir, "research.md"), researchDone(runTaskID, 1))
+	newFakePi(t, settledEvents+writeScript(filepath.Join(dir, "plan.md"), planPending(runTaskID, 1, 1)))
+
+	_, _, err := runPear(t, "q\n", "run", runTaskID, specPath)
+
+	require.Error(t, err)
+	info, ok, err := worktree.Read(dir)
+	require.NoError(t, err)
+	require.True(t, ok)
+	data, err := os.ReadFile(filepath.Join(info.Path, "fd3.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "run.lock"), strings.TrimSpace(string(data)))
+}
