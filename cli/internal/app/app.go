@@ -21,6 +21,14 @@ type App struct{ runner *run.Runner }
 // need only Root and Dir.
 func New(runner *run.Runner) *App { return &App{runner: runner} }
 
+// TaskID returns the ID of the task.
+func (a *App) TaskID() string {
+	if a.runner.TaskID != "" {
+		return a.runner.TaskID
+	}
+	return filepath.Base(a.runner.Dir)
+}
+
 // Run runs the phases until a gate, a failure or the end of the task.
 func (a *App) Run(ctx context.Context) (*run.Gate, error) {
 	return a.runner.Run(ctx)

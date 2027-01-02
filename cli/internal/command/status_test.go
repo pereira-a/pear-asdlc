@@ -535,3 +535,27 @@ func TestStatusIgnoresRunJSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
 }
+
+func TestStatusPrintsTaskAndRunLineBeforeError(t *testing.T) {
+	_, dir := setupStatusTask(t, "---\nstatus: open\n---\n# Task\n")
+	lock, err := runstate.Acquire(context.Background(), dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Release() })
+	started := time.Now().Truncate(time.Minute)
+	require.NoError(t, runstate.Write(dir, runstate.State{
+		Phase: "implement", PID: 4242, StartedAt: started,
+	}))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "plan.md"), []byte("---\ntask_id: task-one\n"), 0o644))
+
+	stdout, stderr, err := run(t, "status", runTaskID)
+
+	require.Error(t, err)
+	assert.Equal(t, "Task: task-one\nRuns:   implement, since "+started.Local().Format("15:04")+"\n", stdout)
+	assert.Contains(t, stderr, "plan.md")
+
+	require.NoError(t, lock.Release())
+	stdout, stderr, err = run(t, "status", runTaskID)
+	require.Error(t, err)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "plan.md")
+}
