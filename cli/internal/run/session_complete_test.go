@@ -55,10 +55,14 @@ func TestCompleteInterruptedWritesOnlyCommits(t *testing.T) {
 		Fingerprints: map[string]string{"plan.md": "sha256:x"},
 	}
 	require.NoError(t, runstate.WriteSession(sessionPath, record))
+	livePath := filepath.Join(taskDir, "logs", "implement-20270102T090000.000Z.live.json")
+	require.NoError(t, os.WriteFile(livePath, []byte("running\n"), 0o644))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0o755))
 	hash := agentCommit(t, root, "src/a.txt", "one", "feat: one")
 
 	require.NoError(t, CompleteInterrupted(context.Background(), root, taskDir))
+	_, err := os.Stat(livePath)
+	assert.ErrorIs(t, err, os.ErrNotExist)
 
 	got, ok, err := runstate.ReadSession(sessionPath)
 	require.NoError(t, err)
@@ -94,6 +98,8 @@ func TestCompleteInterruptedWritesOnlyCommits(t *testing.T) {
 		done.Phase = "research"
 		done.Commits = []runstate.SessionCommit{}
 		require.NoError(t, runstate.WriteSession(donePath, done))
+		doneLive := filepath.Join(taskDir, "logs", "research-1.live.json")
+		require.NoError(t, os.WriteFile(doneLive, []byte("running\n"), 0o644))
 		before, err := os.ReadFile(donePath)
 		require.NoError(t, err)
 
@@ -102,6 +108,8 @@ func TestCompleteInterruptedWritesOnlyCommits(t *testing.T) {
 		after, err := os.ReadFile(donePath)
 		require.NoError(t, err)
 		assert.Equal(t, before, after)
+		_, err = os.Stat(doneLive)
+		assert.ErrorIs(t, err, os.ErrNotExist)
 	})
 }
 

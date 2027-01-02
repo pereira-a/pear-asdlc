@@ -232,6 +232,12 @@ func CompleteInterrupted(ctx context.Context, folder, dir string) error {
 		if err != nil || !ok {
 			continue
 		}
+		if session.EndedAt.IsZero() {
+			livePath := strings.TrimSuffix(path, ".json") + ".live.json"
+			if err := os.Remove(livePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("remove live file %s: %w", livePath, err)
+			}
+		}
 		if !session.EndedAt.IsZero() || session.Commits != nil {
 			continue
 		}
