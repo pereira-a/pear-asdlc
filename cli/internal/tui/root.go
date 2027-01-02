@@ -96,6 +96,8 @@ func (m *rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case openTaskMsg:
 		return m, m.openTask(msg.id)
+	case openSpecMsg:
+		return m, m.openSpec(msg)
 	case overviewMsg:
 		return m, m.broadcast(msg)
 	case editorMsg:
@@ -116,6 +118,21 @@ func (m *rootModel) openTask(id string) tea.Cmd {
 	s := newOverviewScreen(m.ctx, m.root, id, m.styles)
 	m.screens = append(m.screens, s)
 	size := s.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	tasks := s.update(tasksMsg{tasks: m.tasks, now: m.now})
+	return batchCmds(size, tasks)
+}
+
+// openSpec puts the spec screen of one task on the stack.
+func (m *rootModel) openSpec(msg openSpecMsg) tea.Cmd {
+	s := newSpecScreen(m.ctx, m.root, msg.id, m.styles)
+	m.screens = append(m.screens, s)
+	size := s.update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	s.overview.tasks = m.tasks
+	s.overview.now = m.now
+	if msg.ov.ID != "" {
+		s.overview.update(overviewMsg{owner: s.overview, ov: msg.ov})
+		s.refresh()
+	}
 	tasks := s.update(tasksMsg{tasks: m.tasks, now: m.now})
 	return batchCmds(size, tasks)
 }

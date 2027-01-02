@@ -98,7 +98,7 @@ func activityRows(a activity.Activity, width, contentWidth int, p *Printer) []st
 
 // markerRows wraps text and puts a marker before each non-empty line.
 func markerRows(text, first, rest string, width int) []string {
-	wrapped := wrapLines(text, width)
+	wrapped := WrapLines(text, width)
 	var lines []string
 	for line := range strings.SplitSeq(wrapped, "\n") {
 		if line == "" {

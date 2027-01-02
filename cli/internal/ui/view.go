@@ -82,7 +82,7 @@ func (p *Printer) renderGroup(g gateview.Group, inNeeds bool, contentWidth int) 
 		if g.Raw != "" {
 			lines = append(lines, "  The original text:")
 			for _, rawLine := range splitLines(Clean(g.Raw)) {
-				wrapped := wrapLines(rawLine, contentWidth)
+				wrapped := WrapLines(rawLine, contentWidth)
 				for _, line := range splitLines(wrapped) {
 					lines = append(lines, p.agentBase()+line)
 				}

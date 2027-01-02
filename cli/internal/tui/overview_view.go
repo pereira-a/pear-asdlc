@@ -71,7 +71,7 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 	if m.ov.Broken != "" {
 		b.addRow(ovRow{id: "state", open: "broken"}, [][]ovSpan{m.stateSpans()})
 		b.addNonRow()
-		b.addRow(ovRow{id: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
+		b.addRow(ovRow{id: actionSpec, enter: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
 		return b.lines, b.rows
 	}
 	m.addTopRows(b, limit)
@@ -87,7 +87,7 @@ func (m *overviewScreen) buildRows(contentWidth int) ([]ovLine, []ovRow) {
 	}
 	m.addChanges(b)
 	b.addNonRow()
-	b.addRow(ovRow{id: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
+	b.addRow(ovRow{id: actionSpec, enter: actionSpec, open: actionSpec}, [][]ovSpan{m.specSpans()})
 	if m.ov.NotCompared != "" {
 		b.addRow(ovRow{id: "notcompared"}, [][]ovSpan{{
 			styled("  Not compared: "+cleanText(m.ov.NotCompared), m.styles.needYellow),

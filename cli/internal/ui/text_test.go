@@ -30,20 +30,20 @@ func TestClean(t *testing.T) {
 func TestWrapLines(t *testing.T) {
 	t.Run("width 0 does not wrap", func(t *testing.T) {
 		text := "one verylongwordthatwouldwrap and another line"
-		assert.Equal(t, text, wrapLines(text, 0))
+		assert.Equal(t, text, WrapLines(text, 0))
 	})
 
 	t.Run("long word wraps", func(t *testing.T) {
-		got := wrapLines("abcdefghijkl", 10)
+		got := WrapLines("abcdefghijkl", 10)
 		assert.Equal(t, "abcdefghij\nkl", got)
 	})
 
 	t.Run("width 1 wraps each character", func(t *testing.T) {
-		assert.Equal(t, "a\nb\nc", wrapLines("abc", 1))
+		assert.Equal(t, "a\nb\nc", WrapLines("abc", 1))
 	})
 
 	t.Run("wide characters stay inside the width", func(t *testing.T) {
-		got := wrapLines("你好世界", 4)
+		got := WrapLines("你好世界", 4)
 		assert.Equal(t, "你好\n世界", got)
 		for line := range strings.SplitSeq(got, "\n") {
 			assert.LessOrEqual(t, ansi.StringWidth(line), 4)
@@ -51,7 +51,7 @@ func TestWrapLines(t *testing.T) {
 	})
 
 	t.Run("words fit within the width", func(t *testing.T) {
-		got := wrapLines("alpha beta gamma delta", 10)
+		got := WrapLines("alpha beta gamma delta", 10)
 		for line := range strings.SplitSeq(got, "\n") {
 			assert.LessOrEqual(t, ansi.StringWidth(line), 10)
 		}

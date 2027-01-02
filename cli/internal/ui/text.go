@@ -21,8 +21,9 @@ func Clean(s string) string {
 	}, ansi.Strip(s))
 }
 
-// wrapLines wraps text at width cells. Width 0 means no wrap.
-func wrapLines(text string, width int) string {
+// WrapLines wraps text at width cells. Width 0 means no wrap.
+// It keeps the spaces at the start of a line.
+func WrapLines(text string, width int) string {
 	if width == 0 {
 		return text
 	}

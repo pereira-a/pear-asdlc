@@ -101,15 +101,17 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.move(-1)
 	case keyDown, "j":
 		m.move(1)
-	case "pgup":
+	case keyPgUp:
 		m.move(-m.bodyHeight())
-	case "pgdown":
+	case keyPgDown:
 		m.move(m.bodyHeight())
-	case keyEnter, "right", "l":
+	case keyEnter, keyRight, "l":
 		row := m.currentRow()
 		switch row.enter {
 		case actionLink:
 			return openLink(m.ctx, m.ov.Link)
+		case actionSpec:
+			return m.openSpec()
 		default:
 			return noticeCmd("There is nothing to open here yet.")
 		}
@@ -118,10 +120,7 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		switch row.open {
 		case actionSpec:
 			if m.ov.Spec.Path == "" {
-				if m.ov.Spec.Problem != "" {
-					return noticeCmd(m.ov.Spec.Problem)
-				}
-				return noticeCmd("There is no file to open here.")
+				return m.openSpec()
 			}
 			return openFile(m.ctx, m.ov.Spec.Path)
 		case "broken":
@@ -139,6 +138,17 @@ func (m *overviewScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return noticeCmd("This key works only in the task list.")
 	}
 	return nil
+}
+
+// openSpec opens the spec screen, or says why there is no spec file.
+func (m *overviewScreen) openSpec() tea.Cmd {
+	if m.ov.Spec.Path == "" {
+		if m.ov.Spec.Problem != "" {
+			return noticeCmd(m.ov.Spec.Problem)
+		}
+		return noticeCmd("There is no file to open here.")
+	}
+	return openSpecCmd(m.id, m.ov)
 }
 
 // brokenPath returns the path of the file that pear cannot read.
@@ -243,7 +253,7 @@ func (m *overviewScreen) keys() []key.Binding {
 	}
 	row := m.currentRow()
 	if row.enter != "" {
-		bindings = append(bindings, key.NewBinding(key.WithKeys("enter", "right", "l"), key.WithHelp("enter", "open")))
+		bindings = append(bindings, key.NewBinding(key.WithKeys(keyEnter, keyRight, "l"), key.WithHelp("enter", "open")))
 	}
 	if row.open != "" {
 		bindings = append(bindings, key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "editor")))

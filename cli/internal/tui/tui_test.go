@@ -251,3 +251,57 @@ func TestProgramShowsNewCommit(t *testing.T) {
 		t.Fatal("program did not quit")
 	}
 }
+
+func TestProgramOpensEditor(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "specs"), 0o755))
+	specPath := filepath.Join(root, "specs", "task.md")
+	require.NoError(t, os.WriteFile(specPath, []byte("old spec\n"), 0o644))
+	dir := filepath.Join(root, ".agents", "work", "task-one")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ingest.md"), []byte(
+		"---\ntask_id: task-one\nphase: ingest\nversion: 1\nsource: file:specs/task.md\nstatus: complete\ngate: pass\nopen_questions: 0\nblocking_questions: 0\nassumptions: 0\ntask_title: \"Task task-one\"\n---\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "spec.md"), []byte("old spec\n"), 0o644))
+
+	bin := t.TempDir()
+	nvim := filepath.Join(bin, "nvim")
+	require.NoError(t, os.WriteFile(nvim, []byte("#!/bin/sh\nprintf 'new spec text\\n' > \"$1\"\n"), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+
+	inReader, inWriter, err := os.Pipe()
+	require.NoError(t, err)
+	defer func() { _ = inReader.Close() }()
+	defer func() { _ = inWriter.Close() }()
+	var out lockedBuffer
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(context.Background(), root, inReader, &out, tea.WithWindowSize(80, 24))
+	}()
+	waitFor := func(text string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			return strings.Contains(out.String(), text)
+		}, 3*time.Second, 10*time.Millisecond)
+	}
+	waitFor("Task task-one")
+	_, err = io.WriteString(inWriter, "\r")
+	require.NoError(t, err)
+	waitFor("Ready. research is next.")
+	_, err = io.WriteString(inWriter, strings.Repeat("j", 9)+"\r")
+	require.NoError(t, err)
+	waitFor("old spec")
+	_, err = io.WriteString(inWriter, "o")
+	require.NoError(t, err)
+	waitFor("new spec text")
+
+	_, err = io.WriteString(inWriter, "\x03")
+	require.NoError(t, err)
+	select {
+	case runErr := <-done:
+		require.NoError(t, runErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("program did not quit")
+	}
+}

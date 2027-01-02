@@ -165,7 +165,7 @@ func (p *Printer) Agent(text string) {
 	if p.terminal {
 		width, _ := p.dimensions()
 		width = max(width-5, 1)
-		text = wrapLines(text, width)
+		text = WrapLines(text, width)
 	}
 	p.writeLines(p.out, p.styled(p.styles.magenta, agentMarker), text)
 }

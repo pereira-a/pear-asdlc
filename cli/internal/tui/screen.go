@@ -13,6 +13,9 @@ import (
 const (
 	keyDown      = "down"
 	keyEnter     = "enter"
+	keyPgUp      = "pgup"
+	keyPgDown    = "pgdown"
+	keyRight     = "right"
 	actionLink   = "link"
 	actionSpec   = "spec"
 	noticeNoTask = "No task needs you."

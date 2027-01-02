@@ -105,9 +105,9 @@ func (m *listScreen) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.move(-1)
 	case keyDown, "j":
 		m.move(1)
-	case "pgup":
+	case keyPgUp:
 		m.move(-m.bodyHeight())
-	case "pgdown":
+	case keyPgDown:
 		m.move(m.bodyHeight())
 	case keyEnter:
 		if m.onDoneHeading() && m.filterText == "" {
@@ -263,10 +263,10 @@ func (m *listScreen) keys() []key.Binding {
 			action = "close"
 		}
 		bindings = append(bindings, key.NewBinding(
-			key.WithKeys("enter", "right", "l"), key.WithHelp("enter", action)))
+			key.WithKeys(keyEnter, keyRight, "l"), key.WithHelp("enter", action)))
 	} else if _, ok := m.cursorTask(); ok {
 		bindings = append(bindings, key.NewBinding(
-			key.WithKeys("enter", "right", "l"), key.WithHelp("enter", "open")))
+			key.WithKeys(keyEnter, keyRight, "l"), key.WithHelp("enter", "open")))
 	}
 	bindings = append(bindings, key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")))
 	if m.filterText != "" {

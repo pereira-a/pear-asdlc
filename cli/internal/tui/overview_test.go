@@ -337,6 +337,11 @@ func TestOverviewKeys(t *testing.T) {
 
 		selectOverviewRow(t, s, "spec")
 		assert.NotNil(t, s.handleKey(keyText('o')))
+		cmd := s.handleKey(keyCode(tea.KeyEnter))
+		require.NotNil(t, cmd)
+		opened, ok := cmd().(openSpecMsg)
+		require.True(t, ok)
+		assert.Equal(t, "M11", opened.id)
 		assert.Equal(t, "This key works only in the task list.", noticeText(t, s.handleKey(keyText('q'))))
 		assert.Equal(t, "This key works only in the task list.", noticeText(t, s.handleKey(keyText('/'))))
 	})
@@ -512,4 +517,14 @@ func TestNextTask(t *testing.T) {
 			assert.Equal(t, tc.wantNote, note)
 		})
 	}
+}
+
+func TestOverviewNoSpecFile(t *testing.T) {
+	ov := overviewPR()
+	ov.Spec = app.Spec{Problem: "read /project/pear-asdlc/.agents/work/M9/spec.md: no such file or directory"}
+	s := newTestOverviewScreen(80, 24, ov, false)
+	selectOverviewRow(t, s, "spec")
+
+	assert.Equal(t, ov.Spec.Problem, noticeText(t, s.handleKey(keyCode(tea.KeyEnter))))
+	assert.Equal(t, ov.Spec.Problem, noticeText(t, s.handleKey(keyText('o'))))
 }

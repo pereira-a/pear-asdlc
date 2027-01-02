@@ -13,6 +13,12 @@ import (
 // openTaskMsg asks the root to open the overview of a task.
 type openTaskMsg struct{ id string }
 
+// openSpecMsg asks the root to open the spec screen of a task.
+type openSpecMsg struct {
+	id string
+	ov app.Overview
+}
+
 // overviewMsg carries the result of one overview read.
 type overviewMsg struct {
 	owner *overviewScreen
@@ -26,6 +32,11 @@ type editorMsg struct{ err error }
 // openTaskCmd returns a command that opens the overview of a task.
 func openTaskCmd(id string) tea.Cmd {
 	return func() tea.Msg { return openTaskMsg{id: id} }
+}
+
+// openSpecCmd returns a command that opens the spec screen of a task.
+func openSpecCmd(id string, ov app.Overview) tea.Cmd {
+	return func() tea.Msg { return openSpecMsg{id: id, ov: ov} }
 }
 
 // openFile opens path in the editor of the user.
