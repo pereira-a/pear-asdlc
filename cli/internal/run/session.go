@@ -3,7 +3,9 @@ package run
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,7 +54,7 @@ func (r *Runner) resolveWhy(phase artifact.Phase, hasArtifact, retry bool) (sess
 	}
 	sessions, err := runstate.Sessions(r.Dir)
 	if err != nil {
-		return "", err
+		sessions = nil
 	}
 	return automaticWhy(phase, hasArtifact, false, sessions), nil
 }
@@ -211,10 +213,10 @@ func sessionCommits(ctx context.Context, folder, dir string, started, ended time
 // folder where the agent worked.
 func CompleteInterrupted(ctx context.Context, folder, dir string) error {
 	logDir := filepath.Join(dir, "logs")
-	if err := os.MkdirAll(logDir, 0o755); err != nil {
-		return fmt.Errorf("create log folder %s: %w", logDir, err)
-	}
 	entries, err := os.ReadDir(logDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("read log folder %s: %w", logDir, err)
 	}
