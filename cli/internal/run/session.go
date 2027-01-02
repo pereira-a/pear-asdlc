@@ -130,7 +130,9 @@ func (r *Runner) finishSession(active *activeSession, phase artifact.Phase, ctx 
 	if data, err := readArtifact(r.Dir, phase); err == nil && data != nil {
 		record.FingerprintAfter = artifact.Fingerprint(phase, data)
 	}
-	if commits, err := sessionCommits(ctx, r.Root, r.Dir, record.StartedAt, ended); err == nil {
+	gitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if commits, err := sessionCommits(gitCtx, r.Root, r.Dir, record.StartedAt, ended); err == nil {
 		record.Commits = commits
 	}
 	active.recordSaveError(runstate.WriteSession(active.path, record))
