@@ -31,8 +31,8 @@ func TestTwoTasksRunAtTheSameTime(t *testing.T) {
 		dir := filepath.Join(root, ".agents", "work", id)
 		dirs[id] = dir
 		writeArtifact(t, filepath.Join(dir, "spec.md"), specContent)
-		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestFor(id, 1))
-		writeArtifact(t, filepath.Join(dir, "research.md"), researchFor(id, 1))
+		writeArtifact(t, filepath.Join(dir, "ingest.md"), ingestFor(id))
+		writeArtifact(t, filepath.Join(dir, "research.md"), researchFor(id))
 		writeArtifact(t, filepath.Join(dir, "plan.md"), planApprovedFor(id, 1))
 		writeArtifact(t, filepath.Join(dir, "verify.md"), verifySkippedFor(id, 1))
 		specs[id] = writeSpec(t)
@@ -248,8 +248,8 @@ func TestTaskBranchWorktreeAndErrors(t *testing.T) {
 	missingDir := filepath.Join(root, ".agents", "work", "missing-branch")
 	missingSpec := writeSpec(t)
 	writeArtifact(t, filepath.Join(missingDir, "spec.md"), specContent)
-	writeArtifact(t, filepath.Join(missingDir, "ingest.md"), ingestFor("missing-branch", 1))
-	writeArtifact(t, filepath.Join(missingDir, "research.md"), researchFor("missing-branch", 1))
+	writeArtifact(t, filepath.Join(missingDir, "ingest.md"), ingestFor("missing-branch"))
+	writeArtifact(t, filepath.Join(missingDir, "research.md"), researchFor("missing-branch"))
 	writeArtifact(t, filepath.Join(missingDir, "plan.md"), planApprovedFor("missing-branch", 1))
 	writeArtifact(t, filepath.Join(missingDir, "implement.md"), implementForBranch("missing-branch", "feat/missing"))
 
@@ -312,8 +312,8 @@ func TestPearInsideItsWorktree(t *testing.T) {
 	manualDir := filepath.Join(manual, ".agents", "work", manualID)
 	manualSpec := writeSpec(t)
 	writeArtifact(t, filepath.Join(manualDir, "spec.md"), specContent)
-	writeArtifact(t, filepath.Join(manualDir, "ingest.md"), ingestFor(manualID, 1))
-	writeArtifact(t, filepath.Join(manualDir, "research.md"), researchFor(manualID, 1))
+	writeArtifact(t, filepath.Join(manualDir, "ingest.md"), ingestFor(manualID))
+	writeArtifact(t, filepath.Join(manualDir, "research.md"), researchFor(manualID))
 	newFakePi(t, settledEvents+writeScript(filepath.Join(manualDir, "plan.md"),
 		strings.ReplaceAll(planPending(runTaskID, 1, 1), runTaskID, manualID)))
 
@@ -433,12 +433,12 @@ func writeExecutable(t *testing.T, path, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o755))
 }
 
-func ingestFor(id string, version int) string {
-	return strings.ReplaceAll(ingestDone(id, version), runTaskID, id)
+func ingestFor(id string) string {
+	return strings.ReplaceAll(ingestDone(id, 1), runTaskID, id)
 }
 
-func researchFor(id string, version int) string {
-	return strings.ReplaceAll(researchDone(id, version), runTaskID, id)
+func researchFor(id string) string {
+	return strings.ReplaceAll(researchDone(id, 1), runTaskID, id)
 }
 
 func planApprovedFor(id string, version int) string {
