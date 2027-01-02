@@ -238,8 +238,8 @@ type wordCollector struct {
 func (c *wordCollector) add(text string) {
 	text = markdown.Plain(text)
 	for word := range strings.FieldsSeq(text) {
-		word = strings.Trim(word, "|*_`#>[]()")
-		if word == "" || c.seen[word] {
+		word = strings.Trim(word, "|*_`#>[]():.,;")
+		if word == "" || word == "None" || word == "None." || c.seen[word] {
 			continue
 		}
 		c.seen[word] = true
@@ -247,60 +247,29 @@ func (c *wordCollector) add(text string) {
 	}
 }
 
-func (c *wordCollector) addItem(item outline.Item) {
-	c.add(item.ID)
-	c.add(item.Title)
-	c.add(item.Side)
-	c.add(item.Remark)
-	c.add(item.Text)
-	for _, field := range item.Fields {
-		c.add(field.Value)
-	}
-	for _, child := range item.Items {
-		if !child.None {
-			c.addItem(child)
-		}
-	}
-}
-
-func (c *wordCollector) addSection(section outline.Section) {
-	if section.Empty {
-		return
-	}
-	if section.Title != "" && section.Title != "Summary" {
-		c.add(section.Title)
-	}
-	c.add(section.Text)
-	c.add(section.Raw)
-	for _, item := range section.Items {
-		if !item.None {
-			c.addItem(item)
-		}
-	}
-}
-
-func outlineWords(out outline.Outline) []string {
+func fileWords(body string) []string {
 	c := &wordCollector{seen: map[string]bool{}}
-	for _, section := range out.Top {
-		if section.Heading != "Summary" {
-			c.add(section.Heading)
-		}
-		c.add(section.Text)
-	}
-	for _, section := range out.Sections {
-		c.addSection(section)
-	}
-	for _, section := range out.Else.Sections {
-		c.addSection(section)
-	}
-	for _, field := range append(append([]artifact.Field{}, out.Fields...), out.Else.Fields...) {
-		if strings.TrimSpace(field.Value) == "" {
+	for _, block := range markdown.Blocks(body) {
+		if block.Kind == markdown.KindTable {
+			for _, row := range block.Rows {
+				for _, cell := range row {
+					c.add(cell)
+				}
+			}
 			continue
 		}
-		c.add(field.Name)
-		c.add(field.Value)
+		c.add(block.Text)
 	}
 	return c.words
+}
+
+func bodyFromContent(t *testing.T, phase artifact.Phase, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, phase.File()), []byte(content), 0o644))
+	docs, err := artifact.ReadDocuments(dir)
+	require.NoError(t, err)
+	return docs[phase].Body()
 }
 
 func TestPhaseAllText(t *testing.T) {
@@ -316,6 +285,41 @@ func TestPhaseAllText(t *testing.T) {
 		require.NoError(t, err)
 		sources = append(sources, source{"template/" + phase.File(), phase, string(data)})
 	}
+	sources = append(sources, source{"summary-variants/plan.md", artifact.PhasePlan, `---
+task_id: PROJ-123
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+phases: 0
+steps: 0
+decisions_for_review: 0
+---
+
+# Plan: summary variants
+
+## Summary
+
+Summary text before the table.
+
+| Key | Value |
+|-----|-------|
+| speedrow | second value |
+
+### Inner heading
+
+Inner text under the heading.
+
+# Second top heading
+
+Second top text.
+
+## Approach
+
+Approach text.
+`})
 	for _, task := range []string{"finished-task", "ran-task", "failed-task"} {
 		dir := filepath.Join("..", "artifact", "testdata", task)
 		for _, phase := range artifact.Phases() {
@@ -334,7 +338,7 @@ func TestPhaseAllText(t *testing.T) {
 			s.handleKey(keyText('z'))
 			seen := collectAllPhaseLines(s, 120)
 			var missing []string
-			for _, word := range outlineWords(page.Outline) {
+			for _, word := range fileWords(bodyFromContent(t, tc.phase, tc.content)) {
 				if !strings.Contains(seen, word) {
 					missing = append(missing, word)
 				}
@@ -1533,4 +1537,83 @@ func TestPhaseBrokenTaskOtherPhasesOpenWithDigits(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, artifact.PhaseIngest, ingestScreen.phase)
 	assert.Contains(t, phaseBody(ingestScreen, 120, ingestScreen.bodyHeight()), "Ingest summary")
+}
+
+func TestPhaseTopSectionsAndSummary(t *testing.T) {
+	content := `---
+task_id: PROJ-123
+phase: plan
+version: 1
+based_on_ingest_version: 1
+based_on_research_version: 1
+status: complete
+review: pending
+phases: 0
+steps: 0
+decisions_for_review: 0
+---
+
+# Plan: summary variants
+
+## Summary
+
+Summary text.
+
+| Key | Value |
+|-----|-------|
+| speedrow | second value |
+
+### Inner heading
+
+Inner text.
+
+# Second top heading
+
+Second top text.
+
+## Approach
+
+Approach text.
+`
+	page := pageFromContent(t, artifact.PhasePlan, content, "plan done", pipeline.StateDone)
+	tree := buildPhaseTree(page, "")
+	var summary *phaseNode
+	var elseNode *phaseNode
+	var approachIndex, summaryIndex, elseIndex int
+	for i, node := range tree.sections {
+		if node.section && node.title == "Summary" {
+			summary = node
+			summaryIndex = i
+		}
+		if strings.HasPrefix(node.title, "Everything else") {
+			elseNode = node
+			elseIndex = i
+		}
+		if node.section && node.title == "Approach" {
+			approachIndex = i
+		}
+	}
+	require.NotNil(t, summary)
+	require.NotNil(t, elseNode)
+	assert.Greater(t, summaryIndex, approachIndex)
+	assert.Less(t, summaryIndex, elseIndex)
+	var titles []string
+	var walk func(*phaseNode)
+	walk = func(node *phaseNode) {
+		titles = append(titles, node.title)
+		for _, child := range node.children {
+			walk(child)
+		}
+	}
+	for _, child := range summary.children {
+		walk(child)
+	}
+	assert.Contains(t, titles, "speedrow")
+	assert.Contains(t, titles, "Inner heading")
+	var headings []string
+	for _, child := range elseNode.children {
+		headings = append(headings, child.title)
+	}
+	assert.Contains(t, headings, "Plan: summary variants")
+	assert.Contains(t, headings, "Second top heading")
 }

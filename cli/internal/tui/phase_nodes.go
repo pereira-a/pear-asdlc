@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,43 +48,113 @@ type phaseNode struct {
 type phaseTree struct {
 	page     app.PhasePage
 	topTexts []string
+	topNodes []*phaseNode
 	summary  string
 	sections []*phaseNode
+	headings []string
 }
 
 // buildPhaseTree turns one phase page into a tree of rows. It has no width and
 // no colors.
 func buildPhaseTree(page app.PhasePage, gate pipeline.GateKind) *phaseTree {
 	tree := &phaseTree{page: page}
-	for _, section := range page.Outline.Top {
-		if section.Heading == "Summary" {
-			if text := strings.TrimSpace(section.Text); text != "" {
-				tree.summary = joinTexts(tree.summary, text)
-			}
-			continue
-		}
-		if text := strings.TrimSpace(section.Text); text != "" {
-			tree.topTexts = append(tree.topTexts, text)
-		}
-	}
 	state := displayState(gate, page.Phase, page.Symbol)
 	needsState := state == pipeline.StateBlocked ||
 		state == pipeline.StateNeedsReview || state == pipeline.StateFailed
 	seen := map[string]int{}
-	for i := range page.Outline.Sections {
-		section := &page.Outline.Sections[i]
-		if section.Empty {
+	var summaryNode *phaseNode
+	hasSummary := false
+	for i := range page.Outline.Top {
+		section := &page.Outline.Top[i]
+		if isSummarySection(section) {
+			hasSummary = true
+			tree.addSummary(section, needsState, seen, &summaryNode)
 			continue
 		}
-		node := sectionNode(section, needsState, seen)
-		if node != nil {
-			tree.sections = append(tree.sections, node)
-		}
+		tree.addTopSection(section, needsState, seen)
 	}
-	if elseNode := everythingElseNode(page.Outline, seen); elseNode != nil {
+	tree.sections = append(tree.sections, tree.topNodes...)
+	tree.addOutlineSections(page, needsState, seen)
+	if summaryNode != nil {
+		tree.sections = append(tree.sections, summaryNode)
+	} else if hasSummary {
+		tree.headings = appendUnique(tree.headings, summaryHeading)
+	}
+	if elseNode := everythingElseNode(page.Outline, tree.headings, seen); elseNode != nil {
 		tree.sections = append(tree.sections, elseNode)
 	}
 	return tree
+}
+
+// summaryHeading is the heading of the summary section.
+const summaryHeading = "Summary"
+
+// isSummarySection reports whether a Top section is the summary.
+func isSummarySection(section *outline.Section) bool {
+	return section.Heading == summaryHeading || section.Title == summaryHeading
+}
+
+// addSummary adds the text and items of a summary section to the tree.
+func (tree *phaseTree) addSummary(section *outline.Section, needsState bool, seen map[string]int, summaryNode **phaseNode) {
+	if text := strings.TrimSpace(section.Text); text != "" {
+		tree.summary = joinTexts(tree.summary, text)
+	}
+	if section.Problem == nil && len(visibleItems(section.Items)) == 0 {
+		return
+	}
+	copy := *section
+	copy.Heading, copy.Title, copy.Text = summaryHeading, summaryHeading, ""
+	node := sectionNode(&copy, needsState, seen)
+	if *summaryNode == nil {
+		*summaryNode = node
+		return
+	}
+	(*summaryNode).children = append((*summaryNode).children, node.children...)
+	if node.problem != "" {
+		(*summaryNode).problem, (*summaryNode).raw = node.problem, node.raw
+	}
+}
+
+// addTopSection adds the heading, text and rows of a non-summary Top section.
+func (tree *phaseTree) addTopSection(section *outline.Section, needsState bool, seen map[string]int) {
+	if section.Heading != "" {
+		tree.headings = appendUnique(tree.headings, section.Heading)
+	}
+	if text := strings.TrimSpace(section.Text); text != "" {
+		tree.topTexts = append(tree.topTexts, text)
+	}
+	if section.Problem == nil && len(visibleItems(section.Items)) == 0 {
+		return
+	}
+	copy := *section
+	copy.Text = ""
+	if node := sectionNode(&copy, needsState, seen); node != nil {
+		tree.topNodes = append(tree.topNodes, node)
+	}
+}
+
+// addOutlineSections adds the outline sections and their headings.
+func (tree *phaseTree) addOutlineSections(page app.PhasePage, needsState bool, seen map[string]int) {
+	for i := range page.Outline.Sections {
+		section := &page.Outline.Sections[i]
+		if section.Heading != "" && (section.Empty || section.Heading != section.Title) {
+			tree.headings = appendUnique(tree.headings, section.Heading)
+		}
+		if section.Empty {
+			continue
+		}
+		if node := sectionNode(section, needsState, seen); node != nil {
+			tree.sections = append(tree.sections, node)
+		}
+	}
+}
+
+// appendUnique appends text when it is not in values.
+func appendUnique(values []string, text string) []string {
+	if text == "" || slices.Contains(values, text) {
+		return values
+	}
+	return append(values, text)
 }
 
 // joinTexts joins two texts with an empty line.
@@ -404,7 +475,7 @@ func fieldPlain(item outline.Item, column string) string {
 }
 
 // everythingElseNode returns the last section of a phase page.
-func everythingElseNode(out outline.Outline, seen map[string]int) *phaseNode {
+func everythingElseNode(out outline.Outline, headings []string, seen map[string]int) *phaseNode {
 	var fields []phasePart
 	var refs []string
 	for _, field := range append(append([]artifact.Field{}, out.Fields...), out.Else.Fields...) {
@@ -422,10 +493,10 @@ func everythingElseNode(out outline.Outline, seen map[string]int) *phaseNode {
 			refs: distinctStrings(refs), fields: true,
 		})
 	}
-	heading := firstTopHeading(out)
-	if heading != "" {
+	for _, heading := range headings {
 		children = append(children, &phaseNode{
-			key: "else|heading", title: heading, refs: outline.Refs(heading),
+			key: uniqueKey(seen, "elseheading", heading), title: heading,
+			refs: outline.Refs(heading),
 		})
 	}
 	for i := range out.Else.Sections {
@@ -454,17 +525,6 @@ func everythingElseNode(out outline.Outline, seen map[string]int) *phaseNode {
 		child.parent = node
 	}
 	return node
-}
-
-// firstTopHeading returns the first heading of the file that is not Summary.
-func firstTopHeading(out outline.Outline) string {
-	for i := range out.Top {
-		heading := strings.TrimSpace(out.Top[i].Heading)
-		if heading != "" && heading != "Summary" {
-			return heading
-		}
-	}
-	return ""
 }
 
 // distinctStrings returns the unique texts in their order.
