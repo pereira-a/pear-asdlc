@@ -287,13 +287,21 @@ func Ensure(ctx context.Context, opts Options) (string, error) {
 		return "", fmt.Errorf("copy the ignored files: %w", err)
 	}
 	if err := RunSetup(ctx, opts, target); err != nil {
-		return "", fmt.Errorf("setup command: %w", err)
+		return "", wrapSetupError(err)
 	}
 	info.ReadyAt = time.Now().UTC()
 	if err := Write(opts.Dir, info); err != nil {
 		return "", fmt.Errorf("make the worktree: %w", err)
 	}
 	return target, nil
+}
+
+// wrapSetupError adds the setup step name to an error of RunSetup.
+func wrapSetupError(err error) error {
+	if setupErr, ok := errors.AsType[*SetupError](err); ok {
+		return setupErr.withPrefix("setup command: ")
+	}
+	return fmt.Errorf("setup command: %w", err)
 }
 
 // resolveExisting checks the worktree record and folder before making anything.

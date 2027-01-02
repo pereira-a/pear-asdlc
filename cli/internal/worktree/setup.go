@@ -14,6 +14,25 @@ import (
 	"time"
 )
 
+// SetupError is the error of a failed setup command. The log path is always
+// the last line of its text.
+type SetupError struct {
+	head    string
+	logPath string
+}
+
+func (e *SetupError) Error() string { return e.head + "\nLog: " + e.logPath }
+
+// withPrefix adds a step name at the start of the error text.
+func (e *SetupError) withPrefix(prefix string) *SetupError {
+	return &SetupError{head: prefix + e.head, logPath: e.logPath}
+}
+
+// WithHint adds a line before the log path.
+func (e *SetupError) WithHint(hint string) *SetupError {
+	return &SetupError{head: e.head + "\n" + hint, logPath: e.logPath}
+}
+
 // RunSetup runs the setup command of the project in target. Its output goes to
 // a setup log in the logs folder of the task.
 func RunSetup(ctx context.Context, opts Options, target string) error {
@@ -71,8 +90,7 @@ func setupFailure(args []string, logPath string, runErr error) error {
 	if lines := lastLines(logPath, 10); lines != "" {
 		b.WriteString("\n" + lines)
 	}
-	b.WriteString("\nLog: " + logPath)
-	return messageError(b.String())
+	return &SetupError{head: b.String(), logPath: logPath}
 }
 
 // lastLines returns the last n lines of the file at path.

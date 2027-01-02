@@ -416,6 +416,10 @@ func (r *Runner) prepareError(ctx context.Context, err error) error {
 	if _, ok := errors.AsType[*worktree.RunHintError](err); ok {
 		return err
 	}
+	retry := "Run pear run " + r.TaskID + " <spec> to try again."
+	if setupErr, ok := errors.AsType[*worktree.SetupError](err); ok {
+		return setupErr.WithHint(retry)
+	}
 	return &retryError{err: err, taskID: r.TaskID}
 }
 
