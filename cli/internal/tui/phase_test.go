@@ -2237,3 +2237,83 @@ func TestPhaseBreakAndRepairKeepsPlace(t *testing.T) {
 		assert.Equal(t, open[node.key], s.isOpen(node), node.key)
 	}
 }
+
+func TestPhaseLongIDColumn(t *testing.T) {
+	longID := "Integration tests with the database and brokerword"
+	content := `---
+task_id: M11
+phase: implement
+version: 1
+based_on_plan_version: 1
+status: failed
+gate: fail
+branch: feat/m11
+base_commit: a1b2c3d
+commits: []
+steps_total: 1
+steps_done: 1
+deviations: 0
+---
+
+## Summary
+
+Summary.
+
+## Gate
+
+| Check | Command | Exit code | Result |
+|-------|---------|-----------|--------|
+| ` + longID + ` | ` + "`go test ./...`" + ` | 1 | fail |
+`
+	page := pageFromContent(t, artifact.PhaseImplement, content, "implement failed, needs you", pipeline.StateFailed)
+	page.Choices = nil
+	ov := overviewForPages("Markdown with goldmark", page)
+	for _, width := range []int{80, 120} {
+		t.Run(strconv.Itoa(width)+" closed and open", func(t *testing.T) {
+			s := newTestPhaseScreen(width, 40, ov, artifact.PhaseImplement, false)
+			layout := s.buildLines(bodyWidth(width))
+			closed, _ := findLayoutLine(layout, func(text string) bool {
+				return strings.Contains(text, "go test ./...")
+			})
+			require.NotEmpty(t, closed)
+			assert.Contains(t, closed, "…  go test ./...")
+			assert.NotContains(t, closed, "…go test")
+
+			selectPhaseNode(t, s, func(n *phaseNode) bool { return n.firstCell == longID })
+			s.handleKey(keyCode(tea.KeyEnter))
+			layout = s.buildLines(bodyWidth(width))
+			idLine, idIndex := findLayoutLine(layout, func(text string) bool {
+				return strings.Contains(text, longID)
+			})
+			require.NotEmpty(t, idLine, "the complete ID is shown in the open item")
+			assert.NotContains(t, idLine, "go test")
+			titleLine, _ := findLayoutLineFrom(layout, idIndex+1, func(text string) bool {
+				return strings.HasPrefix(strings.TrimSpace(text), "go test")
+			})
+			require.NotEmpty(t, titleLine)
+			assert.True(t, strings.HasPrefix(titleLine, strings.Repeat(" ", 30)+"go test"), "%q", titleLine)
+		})
+	}
+}
+
+func spansText(spans []ovSpan) string {
+	var b strings.Builder
+	for _, span := range spans {
+		b.WriteString(span.text)
+	}
+	return b.String()
+}
+
+func findLayoutLine(layout phaseLayout, match func(string) bool) (string, int) {
+	return findLayoutLineFrom(layout, 0, match)
+}
+
+func findLayoutLineFrom(layout phaseLayout, start int, match func(string) bool) (string, int) {
+	for i := max(start, 0); i < len(layout.lines); i++ {
+		text := spansText(layout.lines[i].spans)
+		if match(text) {
+			return text, i
+		}
+	}
+	return "", -1
+}

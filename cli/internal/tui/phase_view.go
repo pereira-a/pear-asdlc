@@ -336,8 +336,14 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 		styled(arrow, b.styles.needFaint),
 		plain(" "),
 	}
+	colWidth := max(idWidth-2, 0)
 	if node.id != "" {
-		prefix = append(prefix, styled(padCell(cleanText(node.id), idWidth), b.styles.id))
+		if op && ansiWidth(cleanText(node.id)) > colWidth {
+			b.addLongIDOpen(node, row, titleCol, prefix)
+			return
+		}
+		id := padCell(truncateCell(cleanText(node.id), colWidth), colWidth)
+		prefix = append(prefix, styled(id, b.styles.id), plain("  "))
 	}
 	if !op {
 		b.addClosedItem(node, row, prefix, titleCol)
@@ -366,6 +372,25 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 	}
 	width := max(b.limit-titleCol, 1)
 	b.addParts(node, row, titleCol-1, width)
+}
+
+// addLongIDOpen shows an open item whose ID is wider than the ID column. The
+// complete ID is on its first lines alone, then the title starts at the normal
+// title column.
+func (b *layoutBuilder) addLongIDOpen(node *phaseNode, row, titleCol int, prefix []ovSpan) {
+	idStart := 1 + spansWidth(prefix)
+	availableID := max(b.limit-idStart, 1)
+	idLines := wrapPlain(node.id, availableID)
+	first := append(append([]ovSpan{}, prefix...), plain(idLines[0]))
+	b.addLine(row, true, first...)
+	for _, line := range idLines[1:] {
+		b.addLine(row, false, plain(spaces(idStart-1)), plain(line))
+	}
+	titleWidth := max(b.limit-titleCol, 1)
+	for _, line := range b.prose.cell(node.title, titleWidth) {
+		b.addLine(row, false, plain(spaces(titleCol-1)), plain(line))
+	}
+	b.addParts(node, row, titleCol-1, titleWidth)
 }
 
 // addClosedItem adds the one line of a closed item with its right remark.
