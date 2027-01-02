@@ -720,6 +720,37 @@ assumptions: 2
 		assert.Equal(t, "2 criteria · 1 open question · 2 assumptions", ovPhase(t, ov, artifact.PhaseIngest).Result)
 	})
 
+	t.Run("resolved questions are not open", func(t *testing.T) {
+		root := listRepo(t)
+		ingest := `---
+task_id: task-one
+phase: ingest
+version: 1
+status: complete
+gate: pass
+open_questions: 0
+blocking_questions: 0
+assumptions: 1
+---
+
+## Open questions
+
+| ID | Question | Blocking | Who can answer |
+|----|----------|----------|----------------|
+| Q-1 | First? | no, resolved | PO |
+| Q-2 | Second? | yes, resolved | PO |
+
+## Assumptions
+
+| ID | Assumption | Why | Risk if wrong |
+|----|------------|-----|---------------|
+| A-1 | One | why | low |
+`
+		listWrite(t, root, id, map[string]string{"ingest.md": ingest})
+		ov := ovRead(t, root)
+		assert.Equal(t, "1 assumption", ovPhase(t, ov, artifact.PhaseIngest).Result)
+	})
+
 	t.Run("research counts", func(t *testing.T) {
 		root := listRepo(t)
 		research := `---
@@ -764,6 +795,38 @@ contradicted_assumptions: 1
 		})
 		ov := ovRead(t, root)
 		assert.Equal(t, "1 blocking question · 1 contradicted assumption · 2 constraints · 1 risk", ovPhase(t, ov, artifact.PhaseResearch).Result)
+	})
+
+	t.Run("research resolved question is not blocking", func(t *testing.T) {
+		root := listRepo(t)
+		ingest := strings.Replace(ovIngest(), "assumptions: 0", "assumptions: 1", 1)
+		ingest = strings.Replace(ingest, "## Assumptions\n\nNone.", "## Assumptions\n\n| ID | Assumption | Why | Risk if wrong |\n|----|------------|-----|---------------|\n| A-1 | One | why | low |", 1)
+		research := `---
+task_id: task-one
+phase: research
+version: 1
+based_on_ingest_version: 1
+status: complete
+gate: pass
+blocking_questions: 0
+contradicted_assumptions: 0
+---
+
+## Open questions
+
+| ID | Question | Blocking | Who can answer |
+|----|----------|----------|----------------|
+| RQ-1 | Resolved? | yes, resolved | PO |
+
+## Constraints
+
+| ID | Constraint | Source | Applies to |
+|----|------------|--------|------------|
+| C-1 | One | ADR | AC-1 |
+`
+		listWrite(t, root, id, map[string]string{"ingest.md": ingest, "research.md": research})
+		ov := ovRead(t, root)
+		assert.Equal(t, "1 constraint", ovPhase(t, ov, artifact.PhaseResearch).Result)
 	})
 
 	t.Run("plan pending and approved", func(t *testing.T) {
@@ -907,7 +970,7 @@ contradicted_assumptions: 1
 		content := strings.Replace(ovIngest(), "open_questions: 0", "open_questions: many", 1)
 		listWrite(t, root, id, map[string]string{"ingest.md": content})
 		ov := ovRead(t, root)
-		assert.Equal(t, "done", ovPhase(t, ov, artifact.PhaseIngest).Result)
+		assert.Equal(t, "cannot read open_questions", ovPhase(t, ov, artifact.PhaseIngest).Result)
 		assert.NotNil(t, findPage(t, ov, artifact.PhaseIngest).Outline.Sections[0].Problem)
 	})
 }
