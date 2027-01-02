@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -97,6 +98,64 @@ func TestLiveWriterCloseStopsTimerAndNoWriteAfter(t *testing.T) {
 	assert.Equal(t, 1, got, "no write runs after close")
 	_, err := os.Stat(path)
 	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestLiveWriterLimitIsForTheFileAcrossTools(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.live.json")
+	var mu sync.Mutex
+	writes := 0
+	lw := newLiveWriter(path, 80*time.Millisecond, func(path string, data []byte) error {
+		mu.Lock()
+		writes++
+		mu.Unlock()
+		return os.WriteFile(path, data, 0o644)
+	})
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return writes
+	}
+
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("t%d", i)
+		lw.update(id, []byte(id+"\n"))
+		lw.toolEnd(id)
+		time.Sleep(2 * time.Millisecond)
+	}
+	time.Sleep(120 * time.Millisecond)
+
+	assert.LessOrEqual(t, count(), 2, "the limit is for the file, not for each tool")
+	assert.GreaterOrEqual(t, count(), 1)
+	_, err := os.Stat(path)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, lw.close())
+}
+
+func TestLiveWriterDropsPendingUpdateWhenToolEnds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.live.json")
+	var mu sync.Mutex
+	writes := 0
+	lw := newLiveWriter(path, 100*time.Millisecond, func(path string, data []byte) error {
+		mu.Lock()
+		writes++
+		mu.Unlock()
+		return os.WriteFile(path, data, 0o644)
+	})
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return writes
+	}
+
+	lw.update("t1", []byte("one\n"))
+	lw.update("t1", []byte("two\n"))
+	lw.toolEnd("t1")
+	time.Sleep(150 * time.Millisecond)
+
+	assert.Equal(t, 1, count())
+	_, err := os.Stat(path)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, lw.close())
 }
 
 func TestLiveWriterRemembersFirstError(t *testing.T) {

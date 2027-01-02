@@ -12,9 +12,10 @@ import (
 )
 
 // liveWriter keeps the latest running tool output in its file. It writes the
-// first update at once, then at most one write for each interval, and a last
-// write after the updates stop. All writes happen under mu, so Close waits for
-// a write that runs and no write can happen after it.
+// first update at once, then at most one write for each interval for the whole
+// file, also across tools, and a last write after the updates stop. A waiting
+// update is dropped when its tool ends. All writes happen under mu, so Close
+// waits for a write that runs and no write can happen after it.
 type liveWriter struct {
 	mu sync.Mutex
 
@@ -120,7 +121,6 @@ func (l *liveWriter) toolEnd(toolCallID string) {
 	l.pending = nil
 	l.hasPending = false
 	l.stopTimerLocked()
-	l.lastWrite = time.Time{}
 	if err := os.Remove(l.path); err != nil && !errors.Is(err, fs.ErrNotExist) && l.err == nil {
 		l.err = err
 	}
