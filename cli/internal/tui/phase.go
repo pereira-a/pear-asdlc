@@ -30,6 +30,7 @@ type phaseScreen struct {
 	seen             app.PhasePage
 	hasSeen          bool
 	rememberedCursor string
+	rememberedOffset int
 	changed          map[string]int
 	change           string
 	hasBar           bool
@@ -89,29 +90,44 @@ func newPhaseScreen(ov *overviewScreen, phase artifact.Phase) *phaseScreen {
 // always shows the newest page; seen is the last readable page and the base of
 // the next comparison.
 func (m *phaseScreen) syncPage() {
-	newPage := app.PhasePage{Phase: m.phase, State: string(m.phase)}
-	for _, p := range m.overview.ov.Pages {
-		if p.Phase == m.phase {
-			newPage = p
-			break
-		}
-	}
+	newPage := phasePageFromOverview(m.overview.ov, m.phase)
 	newTree := buildPhaseTree(newPage, m.overview.ov.Gate)
 	m.gate = m.overview.ov.Gate
-	readable := newPage.Exists && newPage.Problem == ""
-	if !readable {
+	if !newPage.Exists || newPage.Problem != "" {
+		m.setUnreadable(newPage, newTree)
+		return
+	}
+	m.setReadable(newPage, newTree)
+}
+
+// setUnreadable shows a new page that is missing or cannot be read.
+func (m *phaseScreen) setUnreadable(newPage app.PhasePage, newTree *phaseTree) {
+	oldReadable := m.page.Exists && m.page.Problem == ""
+	if oldReadable {
 		if m.cursorKey != "" && m.cursorKey != rawRowKey {
 			m.rememberedCursor = m.cursorKey
 		}
-		m.page = newPage
-		m.tree = newTree
+		m.rememberedOffset = m.offset
+		m.offset = 0
 		m.cursorKey = ""
 		m.cursorPos = 0
-		return
 	}
+	m.page = newPage
+	m.tree = newTree
+}
+
+// setReadable shows a new readable page and compares it with the last readable
+// page.
+func (m *phaseScreen) setReadable(newPage app.PhasePage, newTree *phaseTree) {
+	oldReadable := m.page.Exists && m.page.Problem == ""
 	oldCursor := m.cursorKey
 	if m.rememberedCursor != "" {
 		oldCursor = m.rememberedCursor
+	}
+	if !oldReadable {
+		m.offset = m.rememberedOffset
+		m.rememberedCursor = ""
+		m.rememberedOffset = 0
 	}
 	var oldTree *phaseTree
 	higher := m.hasSeen && newPage.Version > m.seen.Version
@@ -126,7 +142,6 @@ func (m *phaseScreen) syncPage() {
 	m.hasSeen = true
 	m.page = newPage
 	m.tree = newTree
-	m.rememberedCursor = ""
 	if oldCursor != "" {
 		m.cursorKey = oldCursor
 	}
@@ -365,9 +380,16 @@ func (m *phaseScreen) update(msg tea.Msg) tea.Cmd {
 		if reflect.DeepEqual(newPage, m.page) && msg.ov.Gate == m.gate {
 			return nil
 		}
-		before := m.takeAnchor(m.cursorKey)
+		wasReadable := m.page.Exists && m.page.Problem == ""
+		var before phaseAnchor
+		if wasReadable {
+			before = m.takeAnchor(m.cursorKey)
+		}
 		m.syncPage()
-		m.restoreAnchor(before)
+		nowReadable := m.page.Exists && m.page.Problem == ""
+		if wasReadable && nowReadable {
+			m.restoreAnchor(before)
+		}
 		m.redoSearch()
 		return nil
 	case tasksMsg:

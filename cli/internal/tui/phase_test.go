@@ -2176,3 +2176,64 @@ func TestPhaseRedoSearchKeepsOccurrenceAndPlace(t *testing.T) {
 	assert.Equal(t, "section:Decisions for review|Open decisions", s.cursorKey)
 	assert.Equal(t, 0, s.offset)
 }
+
+func TestPhaseBreakAndRepairKeepsPlace(t *testing.T) {
+	page := pageFromContent(t, artifact.PhasePlan,
+		planWithDecisions(1, "Proposal one.", "Proposal two.", false, false, "| 1 | Initial plan |\n"),
+		"plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(80, 24, ov, artifact.PhasePlan, false)
+	s.handleKey(keyText('z'))
+	s.handleKey(keyCode(tea.KeyPgDown))
+	s.handleKey(keyCode(tea.KeyPgDown))
+	require.Greater(t, s.offset, 0)
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-2" })
+	cursorKey := s.cursorKey
+	offset := s.offset
+	open := map[string]bool{}
+	for _, node := range allPhaseNodes(s.tree) {
+		if s.isOpen(node) {
+			open[node.key] = true
+		}
+	}
+
+	var raw strings.Builder
+	for i := 1; i <= 60; i++ {
+		fmt.Fprintf(&raw, "raw %02d\n", i)
+	}
+	broken := app.PhasePage{
+		Phase: artifact.PhasePlan, Exists: true, Path: page.Path,
+		State: "plan", Problem: `no frontmatter between two "---" lines`, Raw: raw.String(),
+	}
+	brokenOv := overviewForPages("Markdown with goldmark", broken)
+	s.overview.ov = brokenOv
+	s.update(overviewMsg{owner: s.overview, ov: brokenOv})
+	assert.Equal(t, 0, s.offset)
+	body := phaseBody(s, 80, s.bodyHeight())
+	assert.Contains(t, body, "plan")
+	assert.Contains(t, body, "no frontmatter between two")
+
+	// The reason and raw text change while the file stays broken.
+	s.handleKey(keyCode(tea.KeyPgDown))
+	brokenOffset := s.offset
+	require.Greater(t, brokenOffset, 0)
+	broken2 := broken
+	broken2.Problem = `bad field "version"`
+	broken2.Raw = raw.String() + "another raw line\n"
+	brokenOv2 := overviewForPages("Markdown with goldmark", broken2)
+	s.overview.ov = brokenOv2
+	s.update(overviewMsg{owner: s.overview, ov: brokenOv2})
+	assert.Equal(t, brokenOffset, s.offset)
+	assert.Contains(t, s.page.Problem, "bad field")
+	assert.Contains(t, s.page.Raw, "another raw line")
+
+	// Repair it: the same place and open rows come back.
+	repaired := overviewForPages("Markdown with goldmark", page)
+	s.overview.ov = repaired
+	s.update(overviewMsg{owner: s.overview, ov: repaired})
+	assert.Equal(t, offset, s.offset)
+	assert.Equal(t, cursorKey, s.cursorKey)
+	for _, node := range allPhaseNodes(s.tree) {
+		assert.Equal(t, open[node.key], s.isOpen(node), node.key)
+	}
+}
