@@ -159,9 +159,13 @@ func (l *repoLock) Release() {
 	l.file = nil
 }
 
+// lockRetry is how often pear tries the repository folder lock again.
+const lockRetry = 50 * time.Millisecond
+
 // lockRepo takes the lock of the repository folder of worktrees. It serializes
-// git worktree changes and the one line in info/exclude between tasks.
-func lockRepo(target string) (*repoLock, error) {
+// git worktree changes and the one line in info/exclude between tasks. It waits
+// until the lock is free or ctx ends.
+func lockRepo(ctx context.Context, target string) (*repoLock, error) {
 	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create worktree folder %s: %w", dir, err)
@@ -170,18 +174,26 @@ func lockRepo(target string) (*repoLock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open worktree folder %s: %w", dir, err)
 	}
+	ticker := time.NewTicker(lockRetry)
+	defer ticker.Stop()
 	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
-		if errors.Is(err, syscall.EINTR) {
-			continue
-		}
-		if err != nil {
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		switch {
+		case err == nil:
+			return &repoLock{file: file}, nil
+		case errors.Is(err, syscall.EINTR):
+		case errors.Is(err, syscall.EWOULDBLOCK):
+			select {
+			case <-ctx.Done():
+				_ = file.Close()
+				return nil, ctx.Err()
+			case <-ticker.C:
+			}
+		default:
 			_ = file.Close()
 			return nil, fmt.Errorf("lock worktree folder %s: %w", dir, err)
 		}
-		break
 	}
-	return &repoLock{file: file}, nil
 }
 
 // Options holds what Ensure needs to make a worktree.
@@ -207,7 +219,7 @@ func Ensure(ctx context.Context, opts Options) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("make the worktree: %w", err)
 	}
-	lock, err := lockRepo(target)
+	lock, err := lockRepo(ctx, target)
 	if err != nil {
 		return "", fmt.Errorf("make the worktree: %w", err)
 	}
