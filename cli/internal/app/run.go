@@ -56,6 +56,9 @@ func (a *App) RunLine() (string, bool, error) {
 // joinRun joins the lock, the record in run.json and the file stamps of a task
 // into the run state that the screens show.
 func joinRun(dir string, held bool, state runstate.State, exists bool, files map[string]fileStamp) RunStatus {
+	if !held && exists && state.EndedAt.IsZero() {
+		held, state, exists = rereadRun(dir, state, exists)
+	}
 	info := RunStatus{}
 	if exists {
 		info.Spec = state.Spec
@@ -92,6 +95,20 @@ func joinRun(dir string, held bool, state runstate.State, exists bool, files map
 		}
 	}
 	return info
+}
+
+// rereadRun tests the lock and reads run.json again when the first reads
+// looked like an interrupted run. A run can start or end between them.
+func rereadRun(dir string, state runstate.State, exists bool) (bool, runstate.State, bool) {
+	held, err := runstate.Held(dir)
+	if err != nil {
+		held = false
+	}
+	fresh, freshExists, err := runstate.Read(dir)
+	if err == nil {
+		state, exists = fresh, freshExists
+	}
+	return held, state, exists
 }
 
 // parseRunPhase returns the phase of a run record, or false when it is empty

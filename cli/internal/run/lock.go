@@ -105,7 +105,7 @@ func (r *Runner) work(ctx context.Context, fn func(context.Context) error) error
 	return r.WithLock(ctx, func() error {
 		previous, hadPrevious, err := runstate.Read(r.Dir)
 		if err != nil {
-			return err
+			previous, hadPrevious = runstate.State{}, false
 		}
 		spec := r.Spec
 		if spec == "" && hadPrevious {
