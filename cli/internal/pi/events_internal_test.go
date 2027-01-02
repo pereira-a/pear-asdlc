@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,9 @@ func TestStreamWriterWritesCompleteLinesAndPearTime(t *testing.T) {
 		"{\"type\":\"tool_execution_update\",\"toolCallId\":\"t1\",\"partialResult\":\"running\"}\n",
 		"{\"type\":\"tool_execution_start\",\"toolCallId\":\"t1\",\"toolName\":\"bash\"}\n",
 		"{\"type\":\"auto_retry_start\",\"attempt\":1,\"maxAttempts\":2,\"delayMs\":5}\n",
+		"{\"type\":\"auto_retry_end\",\"attempt\":1,\"success\":true}\n",
 		"{\"type\":\"compaction_start\",\"reason\":\"threshold\"}\n",
+		"{\"type\":\"compaction_end\",\"reason\":\"threshold\",\"aborted\":false}\n",
 		"{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"done\"}],\"stopReason\":\"stop\"}}\r\n",
 		"{\"type\":\"tool_execution_end\",\"toolCallId\":\"t1\",\"result\":\"final\"}\n",
 		"{\"type\":\"agent_settled\",\"aborted\":false}",
@@ -59,7 +62,7 @@ func TestStreamWriterWritesCompleteLinesAndPearTime(t *testing.T) {
 	}
 	wantWithoutPearTime := strings.Join([]string{
 		lines[0], lines[1], lines[2],
-		lines[4], lines[5], lines[6], lines[7], lines[8], lines[9],
+		lines[4], lines[5], lines[6], lines[7], lines[8], lines[9], lines[10], lines[11],
 	}, "")
 	assert.Equal(t, wantWithoutPearTime, strings.Join(eventLines, ""))
 
@@ -74,15 +77,17 @@ func TestStreamWriterWritesCompleteLinesAndPearTime(t *testing.T) {
 		pearLines++
 		require.Less(t, i+1, len(split))
 		next := split[i+1]
-		for _, kind := range []string{"tool_execution_start", "auto_retry_start", "compaction_start", "tool_execution_end"} {
-			if strings.Contains(next, `"type":"`+kind+`"`) {
-				goto matched
-			}
+		needs := []string{
+			"tool_execution_start", "auto_retry_start", "auto_retry_end",
+			"compaction_start", "compaction_end", "tool_execution_end",
 		}
-		t.Fatalf("pear_time not before an event that needs it: %q", next)
-	matched:
+		if !slices.ContainsFunc(needs, func(kind string) bool {
+			return strings.Contains(next, `"type":"`+kind+`"`)
+		}) {
+			t.Fatalf("pear_time not before an event that needs it: %q", next)
+		}
 	}
-	assert.Equal(t, 4, pearLines)
+	assert.Equal(t, 6, pearLines)
 	assert.NotContains(t, log.String(), "tool_execution_update")
 }
 
