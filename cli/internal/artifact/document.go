@@ -41,6 +41,17 @@ func (d *Document) Exists() bool {
 	return d.exists
 }
 
+// Phase returns the phase of the document.
+func (d *Document) Phase() Phase {
+	return d.phase
+}
+
+// Body returns the text after the frontmatter block, or the whole text when
+// the frontmatter is absent or unfinished.
+func (d *Document) Body() string {
+	return bodyText(d.data)
+}
+
 // Fields returns the frontmatter fields in file order.
 func (d *Document) Fields() []Field {
 	if d.fields == nil {

@@ -229,3 +229,71 @@ func TestIntro(t *testing.T) {
 		assert.Equal(t, []string{"Real"}, headings)
 	})
 }
+
+func TestSplitTables(t *testing.T) {
+	table := markdown.Block{
+		Kind: markdown.KindTable, Columns: []string{"A", "B"},
+		Rows: [][]string{{"1", "2"}},
+	}
+	cases := []struct {
+		name   string
+		in     string
+		rest   string
+		tables []markdown.Block
+	}{
+		{
+			name:   "text before and after a table",
+			in:     "Before.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nAfter.\n",
+			rest:   "Before.\n\nAfter.",
+			tables: []markdown.Block{table},
+		},
+		{
+			name: "two tables",
+			in: "| A | B |\n|---|---|\n| 1 | 2 |\n\nMiddle.\n\n" +
+				"| C | D |\n|---|---|\n| 3 | 4 |\n",
+			rest: "Middle.",
+			tables: []markdown.Block{
+				table,
+				{Kind: markdown.KindTable, Columns: []string{"C", "D"}, Rows: [][]string{{"3", "4"}}},
+			},
+		},
+		{
+			name:   "table directly below a paragraph line",
+			in:     "Text line\n| A | B |\n|---|---|\n| 1 | 2 |\n",
+			rest:   "Text line",
+			tables: []markdown.Block{table},
+		},
+		{
+			name: "table in a code fence stays text",
+			in:   "```\n| A | B |\n|---|---|\n| 1 | 2 |\n```\n",
+			rest: "```\n| A | B |\n|---|---|\n| 1 | 2 |\n```",
+		},
+		{
+			name: "table without rows stays text",
+			in:   "| A | B |\n|---|---|\n",
+			rest: "| A | B |\n|---|---|",
+		},
+		{
+			name: "row with too many cells",
+			in:   "| A | B |\n|---|---|\n| 1 | 2 | 3 |\n",
+			rest: "",
+			tables: []markdown.Block{{
+				Kind: markdown.KindTable, Columns: []string{"A", "B"},
+				Rows: [][]string{{"1", "2", "3"}},
+			}},
+		},
+		{
+			name:   "CRLF line ends",
+			in:     "Before.\r\n\r\n| A | B |\r\n|---|---|\r\n| 1 | 2 |\r\n\r\nAfter.\r\n",
+			rest:   "Before.\n\nAfter.",
+			tables: []markdown.Block{table},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rest, tables := markdown.SplitTables(tc.in)
+			assert.Equal(t, tc.rest, rest)
+			assert.Equal(t, tc.tables, tables)
+		})
+	}
+}
