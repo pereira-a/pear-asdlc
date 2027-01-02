@@ -109,3 +109,28 @@ func TestNextTaskSkipsRunningTask(t *testing.T) {
 	require.NotNil(t, cmd)
 	assert.Equal(t, noticeNoTask, cmd().(noticeMsg).text)
 }
+
+func TestListWithoutTimeHasEmptyAge(t *testing.T) {
+	tasks := []app.TaskSummary{{
+		ID: "no-time", Title: "No time", Group: app.GroupReady,
+		Phase: artifact.PhaseIngest, Need: "ingest is next",
+		Phases: phaseStatuses(
+			pipeline.StateNotStarted, pipeline.StateNotStarted, pipeline.StateNotStarted,
+			pipeline.StateNotStarted, pipeline.StateNotStarted, pipeline.StateNotStarted,
+		),
+	}}
+	for _, width := range []int{80, 120} {
+		l := newListScreen(newStyles(false))
+		l.update(tea.WindowSizeMsg{Width: width, Height: 24})
+		l.update(tasksMsg{tasks: tasks, now: testNow})
+		plain := ansi.Strip(l.view(width, 19))
+		assert.NotContains(t, plain, "106")
+		assert.NotContains(t, plain, "now")
+		for line := range strings.SplitSeq(plain, "\n") {
+			if strings.Contains(line, "no-time") {
+				assert.Equal(t, strings.TrimRight(line, " "), strings.TrimSuffix(strings.TrimRight(line, " "), "    "))
+				assert.NotContains(t, line, "106")
+			}
+		}
+	}
+}

@@ -137,3 +137,58 @@ exec @GIT@ "$@"
 	require.NoError(t, err)
 	assert.True(t, info.ModTime().Equal(listOnly(t, got, taskID).Changed))
 }
+
+func TestTaskListChangeTimeFromRecord(t *testing.T) {
+	started := time.Date(2027, 1, 2, 9, 12, 0, 0, time.UTC)
+	ended := started.Add(time.Minute)
+
+	t.Run("missing skill on a new task", func(t *testing.T) {
+		root := listRepo(t)
+		dir := filepath.Join(root, ".agents", "work", "missing-skill")
+		writeRunState(t, dir, runstate.State{
+			PID: 42, StartedAt: started, EndedAt: ended,
+			Result: runstate.ResultFailed, Reason: "pi does not list the skill pear-verify",
+		})
+
+		got := listTask(t, root, "missing-skill")
+
+		assert.Equal(t, ended, got.Changed)
+		assert.Equal(t, app.GroupFailed, got.Group)
+	})
+
+	t.Run("failure without phase changes an old task", func(t *testing.T) {
+		root, dir := setupFailedTask(t)
+		writeRunState(t, dir, runstate.State{
+			PID: 42, StartedAt: started, EndedAt: ended,
+			Result: runstate.ResultFailed, Reason: "pi does not list the skill pear-verify",
+		})
+
+		got := listTask(t, root, "task-one")
+
+		assert.Equal(t, ended, got.Changed)
+	})
+
+	t.Run("starting on a new task", func(t *testing.T) {
+		root := listRepo(t)
+		dir := filepath.Join(root, ".agents", "work", "new-task")
+		writeRunState(t, dir, runstate.State{PID: 42, StartedAt: started})
+		lock := lockTask(t, dir)
+
+		got := listTask(t, root, "new-task")
+
+		assert.Equal(t, started, got.Changed)
+		assert.Equal(t, app.GroupRunning, got.Group)
+		require.NoError(t, lock.Release())
+	})
+
+	t.Run("start and end with a phase", func(t *testing.T) {
+		root, dir := setupFailedTask(t)
+		writeRunState(t, dir, runstate.State{
+			Phase: "plan", StartedAt: started, EndedAt: ended, Result: runstate.ResultEnded,
+		})
+
+		got := listTask(t, root, "task-one")
+
+		assert.Equal(t, ended, got.Changed)
+	})
+}

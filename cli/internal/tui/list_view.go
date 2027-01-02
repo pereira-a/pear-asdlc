@@ -104,7 +104,10 @@ func (m *listScreen) renderTask(task app.TaskSummary, selected bool, width int) 
 	}
 	b.WriteString(m.seg(m.needStyle(task), padCell(cleanText(need), needWidth), selected))
 	b.WriteString(m.seg(plain, " ", selected))
-	age := formatAge(m.now.Sub(task.Changed))
+	age := ""
+	if !task.Changed.IsZero() {
+		age = formatAge(m.now.Sub(task.Changed))
+	}
 	b.WriteString(m.seg(m.styles.time, padLeftCell(age, 4), selected))
 	return b.String()
 }

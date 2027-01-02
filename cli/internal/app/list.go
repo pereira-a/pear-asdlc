@@ -477,20 +477,38 @@ func setPhaseState(phases []pipeline.PhaseStatus, phase artifact.Phase, state pi
 // start and end of its last session.
 func newestChange(dir string, files map[string]fileStamp, state runstate.State, exists bool) time.Time {
 	var newest time.Time
+	hasFiles := false
 	for _, path := range taskPaths(dir) {
-		if stamp, ok := files[path]; ok && stamp.modTime.After(newest) {
-			newest = stamp.modTime
+		if stamp, ok := files[path]; ok {
+			hasFiles = true
+			if stamp.modTime.After(newest) {
+				newest = stamp.modTime
+			}
 		}
 	}
-	if exists && state.Phase != "" {
-		if state.StartedAt.After(newest) {
-			newest = state.StartedAt
-		}
-		if state.EndedAt.After(newest) {
-			newest = state.EndedAt
-		}
+	if !exists {
+		return newest
+	}
+	if !hasFiles {
+		newest = later(newest, state.StartedAt)
+		return later(newest, state.EndedAt)
+	}
+	if state.Phase != "" {
+		newest = later(newest, state.StartedAt)
+		return later(newest, state.EndedAt)
+	}
+	if state.Result == runstate.ResultFailed {
+		return later(newest, state.EndedAt)
 	}
 	return newest
+}
+
+// later returns the later of two times.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // compareSummaries sorts by group, newest change first, then by ID.
