@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/app"
 	"github.com/pereira-a/pear-asdlc/cli/internal/artifact"
+	"github.com/pereira-a/pear-asdlc/cli/internal/pipeline"
 )
 
 // rawRowKey is the key of the original text row of a broken file.
@@ -24,6 +26,7 @@ type phaseScreen struct {
 
 	page             app.PhasePage
 	tree             *phaseTree
+	gate             pipeline.GateKind
 	seen             app.PhasePage
 	hasSeen          bool
 	rememberedCursor string
@@ -94,6 +97,7 @@ func (m *phaseScreen) syncPage() {
 		}
 	}
 	newTree := buildPhaseTree(newPage, m.overview.ov.Gate)
+	m.gate = m.overview.ov.Gate
 	readable := newPage.Exists && newPage.Problem == ""
 	if !readable {
 		if m.cursorKey != "" && m.cursorKey != rawRowKey {
@@ -331,6 +335,16 @@ func (m *phaseScreen) revealCursor() {
 	m.offset = clampOffset(m.offset, maxOffset)
 }
 
+// phasePageFromOverview returns the page of this phase in an overview.
+func phasePageFromOverview(ov app.Overview, phase artifact.Phase) app.PhasePage {
+	for _, page := range ov.Pages {
+		if page.Phase == phase {
+			return page
+		}
+	}
+	return app.PhasePage{Phase: phase, State: string(phase)}
+}
+
 // update handles one message of the phase screen.
 func (m *phaseScreen) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
@@ -345,6 +359,10 @@ func (m *phaseScreen) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case overviewMsg:
 		if msg.owner != m.overview {
+			return nil
+		}
+		newPage := phasePageFromOverview(msg.ov, m.phase)
+		if reflect.DeepEqual(newPage, m.page) && msg.ov.Gate == m.gate {
 			return nil
 		}
 		before := m.takeAnchor(m.cursorKey)

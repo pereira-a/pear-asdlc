@@ -1995,3 +1995,184 @@ func TestPhaseStatePartColor(t *testing.T) {
 	out := s.view(120, s.bodyHeight())
 	assert.Contains(t, out, s.styles.needYellow.Render("needs your review"))
 }
+
+func planWithReason(reason string) string {
+	return strings.Replace(planFiveDecisions(), "Reason three explains why.", reason, 1)
+}
+
+func sendOverview(root *rootModel, ov app.Overview) {
+	root.Update(overviewMsg{owner: root.screens[1].(*overviewScreen), ov: ov})
+}
+
+func TestPhaseSameOverviewMessageChangesNothing(t *testing.T) {
+	t.Run("search with several matches in one node", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan, planWithReason("zeta one zeta two zeta three."), "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+		typeSearch(t, s, "zeta")
+		assert.Contains(t, s.prompt(), `"zeta" 1 of 3`)
+		s.handleKey(keyText('n'))
+		assert.Contains(t, s.prompt(), `"zeta" 2 of 3`)
+		s.update(overviewMsg{owner: s.overview, ov: ov})
+		assert.Contains(t, s.prompt(), `"zeta" 2 of 3`)
+		s.handleKey(keyText('n'))
+		assert.Contains(t, s.prompt(), `"zeta" 3 of 3`)
+
+		// scroll away and close the row
+		selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
+		s.handleKey(keyCode(tea.KeyEnter))
+		assert.False(t, s.isOpen(s.findNodeByID("DR-3")))
+		beforeOffset, beforeKey := s.offset, s.cursorKey
+		s.update(overviewMsg{owner: s.overview, ov: ov})
+		assert.Equal(t, beforeOffset, s.offset)
+		assert.Equal(t, beforeKey, s.cursorKey)
+		assert.False(t, s.isOpen(s.findNodeByID("DR-3")))
+
+		// the same message with other data in another phase
+		other := ov
+		pages := append([]app.PhasePage{}, ov.Pages...)
+		pages[0].State = "ingest changed elsewhere"
+		other.Pages = pages
+		s.overview.ov = other
+		s.update(overviewMsg{owner: s.overview, ov: other})
+		assert.Contains(t, s.prompt(), `"zeta" 3 of 3`)
+		assert.Equal(t, beforeOffset, s.offset)
+		assert.Equal(t, beforeKey, s.cursorKey)
+		assert.False(t, s.isOpen(s.findNodeByID("DR-3")))
+	})
+
+	t.Run("a new size keeps the current match", func(t *testing.T) {
+		page := pageFromContent(t, artifact.PhasePlan, planWithReason("zeta one zeta two zeta three."), "plan needs your review", pipeline.StateNeedsReview)
+		ov := overviewForPages("Markdown with goldmark", page)
+		root := newTestPhaseRoot(t, ov, newStyles(false))
+		phase := root.topScreen().(*phaseScreen)
+		typeSearch(t, phase, "zeta")
+		phase.handleKey(keyText('n'))
+		assert.Contains(t, phase.prompt(), `"zeta" 2 of 3`)
+		root.Update(tea.WindowSizeMsg{Width: 100, Height: 34})
+		assert.Contains(t, phase.prompt(), `"zeta" 2 of 3`)
+	})
+
+	t.Run("same message twice in other screen states", func(t *testing.T) {
+		tall := pageFromContent(t, artifact.PhasePlan, planWithReason("line-1<br>line-2<br>line-3<br>line-4<br>line-5<br>line-6<br>line-7<br>line-8<br>line-9<br>line-10<br>line-11<br>line-12<br>line-13<br>line-14<br>line-15<br>line-16<br>line-17<br>line-18<br>line-19<br>line-20"), "plan needs your review", pipeline.StateNeedsReview)
+		tallOv := overviewForPages("Markdown with goldmark", tall)
+
+		t.Run("tall open item scrolled to middle", func(t *testing.T) {
+			root := newTestPhaseRoot(t, tallOv, newStyles(false))
+			phase := root.topScreen().(*phaseScreen)
+			selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-3" })
+			phase.handleKey(keyCode(tea.KeyEnter))
+			phase.offset = 5
+			before := root.View().Content
+			sendOverview(root, tallOv)
+			assert.Equal(t, before, root.View().Content)
+		})
+
+		t.Run("list of IDs open", func(t *testing.T) {
+			plan := pageFromContent(t, artifact.PhasePlan,
+				strings.Replace(planFiveDecisions(), "Reason one.", "Reason one refers to AC-2.", 1),
+				"plan needs your review", pipeline.StateNeedsReview)
+			ingest := pageFromContent(t, artifact.PhaseIngest, ingestWithAC2(), "ingest done", pipeline.StateDone)
+			verify := pageFromContent(t, artifact.PhaseVerify, verifyWithAC2(), "verify GO, needs your review", pipeline.StateNeedsReview)
+			ov := overviewForPages("Markdown with goldmark", plan, ingest, verify)
+			root := newTestPhaseRoot(t, ov, newStyles(false))
+			phase := root.topScreen().(*phaseScreen)
+			selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-1" })
+			_, cmd := root.Update(keyText('g'))
+			require.NotNil(t, cmd)
+			root.Update(cmd())
+			require.NotNil(t, root.dlg)
+			before := root.View().Content
+			sendOverview(root, ov)
+			assert.Equal(t, before, root.View().Content)
+		})
+
+		t.Run("after g into another phase", func(t *testing.T) {
+			plan := pageFromContent(t, artifact.PhasePlan,
+				strings.Replace(planFiveDecisions(), "Reason one.", "Reason one refers to AC-2.", 1),
+				"plan needs your review", pipeline.StateNeedsReview)
+			ingest := pageFromContent(t, artifact.PhaseIngest, ingestWithAC2(), "ingest done", pipeline.StateDone)
+			verify := pageFromContent(t, artifact.PhaseVerify, verifyWithAC2(), "verify GO, needs your review", pipeline.StateNeedsReview)
+			ov := overviewForPages("Markdown with goldmark", plan, ingest, verify)
+			root := newTestPhaseRoot(t, ov, newStyles(false))
+			phase := root.topScreen().(*phaseScreen)
+			selectPhaseNode(t, phase, func(n *phaseNode) bool { return n.id == "DR-1" })
+			_, cmd := root.Update(keyText('g'))
+			require.NotNil(t, cmd)
+			root.Update(cmd())
+			root.Update(keyCode(tea.KeyDown))
+			_, cmd = root.Update(keyCode(tea.KeyEnter))
+			require.NotNil(t, cmd)
+			_, cmd = root.Update(cmd())
+			executeCmd(cmd)
+			require.Equal(t, artifact.PhaseVerify, root.topScreen().(*phaseScreen).phase)
+			before := root.View().Content
+			sendOverview(root, ov)
+			assert.Equal(t, before, root.View().Content)
+		})
+
+		t.Run("broken page scrolled down", func(t *testing.T) {
+			var raw strings.Builder
+			for i := 1; i <= 60; i++ {
+				fmt.Fprintf(&raw, "raw %02d\n", i)
+			}
+			page := app.PhasePage{
+				Phase: artifact.PhasePlan, Exists: true, Path: "/project/plan.md",
+				State: "plan", Problem: `no frontmatter between two "---" lines`, Raw: raw.String(),
+			}
+			ov := overviewForPages("Markdown with goldmark", page)
+			root := newTestPhaseRoot(t, ov, newStyles(false))
+			phase := root.topScreen().(*phaseScreen)
+			phase.handleKey(keyCode(tea.KeyPgDown))
+			require.Greater(t, phase.offset, 0)
+			before := root.View().Content
+			sendOverview(root, ov)
+			assert.Equal(t, before, root.View().Content)
+		})
+
+		t.Run("line of a new version", func(t *testing.T) {
+			v1 := pageFromContent(t, artifact.PhasePlan,
+				planWithDecisions(1, "Proposal one.", "Proposal two.", false, false, "| 1 | Initial plan |\n"),
+				"plan needs your review", pipeline.StateNeedsReview)
+			v2 := pageFromContent(t, artifact.PhasePlan,
+				planWithDecisions(2, "Proposal one v2.", "Proposal two.", false, false, "| 1 | Initial plan |\n| 2 | I changed DR-1. |\n"),
+				"plan needs your review", pipeline.StateNeedsReview)
+			ov := overviewForPages("Markdown with goldmark", v1)
+			root := newTestPhaseRoot(t, ov, newStyles(false))
+			phase := root.topScreen().(*phaseScreen)
+			next := overviewForPages("Markdown with goldmark", v2)
+			phase.overview.ov = next
+			phase.update(overviewMsg{owner: phase.overview, ov: next})
+			before := root.View().Content
+			sendOverview(root, next)
+			assert.Equal(t, before, root.View().Content)
+		})
+	})
+}
+
+func TestPhaseRedoSearchKeepsOccurrenceAndPlace(t *testing.T) {
+	v1 := pageFromContent(t, artifact.PhasePlan,
+		planWithDecisions(1, "alpha one alpha two alpha three", "beta", false, false, "| 1 | Initial plan |\n"),
+		"plan needs your review", pipeline.StateNeedsReview)
+	v2 := pageFromContent(t, artifact.PhasePlan,
+		planWithDecisions(2, "alpha one alpha two", "beta", false, false, "| 1 | Initial plan |\n| 2 | Changed. |\n"),
+		"plan needs your review", pipeline.StateNeedsReview)
+	ov := overviewForPages("Markdown with goldmark", v1)
+	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
+	typeSearch(t, s, "alpha")
+	s.handleKey(keyText('n'))
+	require.Contains(t, s.prompt(), `"alpha" 2 of 3`)
+	// close the row and scroll away
+	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
+	s.handleKey(keyText('h'))
+	assert.False(t, s.isOpen(s.findNodeByID("DR-1")))
+	s.cursorKey = "section:Decisions for review|Open decisions"
+	s.offset = 0
+	next := overviewForPages("Markdown with goldmark", v2)
+	s.overview.ov = next
+	s.update(overviewMsg{owner: s.overview, ov: next})
+	assert.Contains(t, s.prompt(), `"alpha" 2 of 2`)
+	assert.False(t, s.isOpen(s.findNodeByID("DR-1")))
+	assert.Equal(t, "section:Decisions for review|Open decisions", s.cursorKey)
+	assert.Equal(t, 0, s.offset)
+}

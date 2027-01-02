@@ -59,7 +59,7 @@ func (m *phaseScreen) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.searching = false
 		m.searchQuery = m.searchInput.Value()
 		m.searchActive = true
-		m.runSearch("")
+		m.runSearch()
 		return nil
 	case keyEsc:
 		m.endSearch()
@@ -80,23 +80,14 @@ func (m *phaseScreen) endSearch() {
 	m.matchIndex = -1
 }
 
-// runSearch finds the matches of the query and goes to the first or the kept one.
-func (m *phaseScreen) runSearch(keepNode string) {
+// runSearch finds the matches of the query and goes to the first one.
+func (m *phaseScreen) runSearch() {
 	m.matches = m.findMatches(m.bodyWidth(), m.searchQuery)
 	if len(m.matches) == 0 {
 		m.matchIndex = -1
 		return
 	}
-	index := 0
-	if keepNode != "" {
-		for i, match := range m.matches {
-			if match.nodeKey == keepNode {
-				index = i
-				break
-			}
-		}
-	}
-	m.gotoMatch(index)
+	m.gotoMatch(0)
 }
 
 // bodyWidth returns the content width of the phase body.
@@ -470,29 +461,42 @@ func (m *phaseScreen) handleBack() (bool, screen) {
 	return false, nil
 }
 
-// redoSearch runs the active search again after new data and keeps the place.
+// redoSearch runs the active search again after new data and keeps the same
+// occurrence in the same node. It never moves the cursor, opens rows, or
+// changes the offset.
 func (m *phaseScreen) redoSearch() {
 	if !m.searchActive || m.searchQuery == "" {
 		return
 	}
-	oldNode := ""
 	oldIndex := m.matchIndex
+	oldNode := ""
+	oldAbsolute := false
+	occurrence := 0
 	if oldIndex >= 0 && oldIndex < len(m.matches) {
-		oldNode = m.matches[oldIndex].nodeKey
+		oldMatch := m.matches[oldIndex]
+		oldNode, oldAbsolute = oldMatch.nodeKey, oldMatch.absolute
+		for i := range oldIndex {
+			if m.matches[i].nodeKey == oldNode && m.matches[i].absolute == oldAbsolute {
+				occurrence++
+			}
+		}
 	}
 	m.matches = m.findMatches(m.bodyWidth(), m.searchQuery)
 	if len(m.matches) == 0 {
 		m.matchIndex = -1
 		return
 	}
-	index := min(max(oldIndex, 0), len(m.matches)-1)
-	if oldNode != "" {
+	var same []int
+	if oldIndex >= 0 {
 		for i, match := range m.matches {
-			if match.nodeKey == oldNode {
-				index = i
-				break
+			if match.nodeKey == oldNode && match.absolute == oldAbsolute {
+				same = append(same, i)
 			}
 		}
 	}
-	m.gotoMatch(index)
+	if len(same) > 0 {
+		m.matchIndex = same[min(occurrence, len(same)-1)]
+		return
+	}
+	m.matchIndex = min(max(oldIndex, 0), len(m.matches)-1)
 }
