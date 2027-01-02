@@ -91,7 +91,7 @@ func (b *layoutBuilder) changedRemark(key string) string {
 // nodeSide returns the side remark of a node with its changed remark.
 func (b *layoutBuilder) nodeSide(node *phaseNode) string {
 	var parts []string
-	if node.side != "" && (node.problem == "" || node.side != "cannot read") {
+	if node.side != "" && (node.problem == "" || node.side != cannotReadRemark) {
 		parts = append(parts, node.side)
 	}
 	if remark := b.changedRemark(node.key); remark != "" {

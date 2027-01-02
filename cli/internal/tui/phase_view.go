@@ -75,8 +75,8 @@ func (m *phaseScreen) buildLinesForce(contentWidth int, forceOpen bool) phaseLay
 
 // addStateLines adds the state line and the lines under it.
 func (m *phaseScreen) addStateLines(b *layoutBuilder) {
-	b.addLine(-1, false, b.stateSpans()...)
-	if m.hasChange && m.page.Exists && m.page.Problem == "" {
+	m.addStateLine(b)
+	if m.hasChange {
 		if m.hasBar {
 			width := max(b.limit-5, 1)
 			for _, line := range b.prose.block(m.change, width) {
@@ -96,8 +96,7 @@ func (m *phaseScreen) addStateLines(b *layoutBuilder) {
 		}
 	}
 	for _, fact := range m.page.Facts {
-		b.addLine(-1, false, plain(threeSpaces), styled(cleanText(fact), m.styles.needFaint))
-		b.markLastSearch()
+		b.addFact(fact)
 	}
 	if m.page.GateLine != "" {
 		for _, line := range wrapPlain(m.page.GateLine, max(b.limit-3, 1)) {
@@ -106,7 +105,82 @@ func (m *phaseScreen) addStateLines(b *layoutBuilder) {
 	}
 }
 
-// stateSpans returns the left and right parts of the state line.
+// addStateLine adds the state line, wrapping it when its parts do not fit.
+func (m *phaseScreen) addStateLine(b *layoutBuilder) {
+	symbol, symbolStyle := b.styles.symbolFor(b.page.Symbol)
+	if symbol == "" {
+		symbol = " "
+	}
+	prefix, rest := splitStateText(string(b.page.Phase), b.page.State)
+	_, restStyle := b.styles.symbolFor(b.page.Symbol)
+	left := []ovSpan{
+		plain(" "),
+		styled(symbol, symbolStyle),
+		plain(" "),
+		styled(prefix, b.styles.id),
+	}
+	if rest != "" {
+		left = append(left, plain(" "), styled(rest, restStyle))
+	}
+	right := stateRightText(b.page)
+	leftWidth := spansWidth(left)
+	if right == "" && leftWidth <= b.contentW {
+		b.addLine(-1, false, left...)
+		return
+	}
+	if right != "" && leftWidth+1+ansiWidth(right) <= b.contentW {
+		b.addLine(-1, false, b.stateSpans()...)
+		return
+	}
+	stateText := prefix
+	if rest != "" {
+		stateText += " " + rest
+	}
+	stateLines := wrapPlain(stateText, max(b.limit-3, 1))
+	if len(stateLines) == 0 {
+		stateLines = []string{""}
+	}
+	b.addLine(-1, false, plain(" "), styled(symbol, symbolStyle), plain(" "+stateLines[0]))
+	for _, line := range stateLines[1:] {
+		b.addLine(-1, false, plain(threeSpaces+line))
+	}
+	if right != "" {
+		for _, line := range wrapPlain(right, max(b.limit-3, 1)) {
+			b.addLine(-1, false, plain(threeSpaces), styled(line, b.styles.needFaint))
+		}
+	}
+}
+
+// addFact adds one fact, with the next lines below its value.
+func (b *layoutBuilder) addFact(fact string) {
+	fact = cleanText(fact)
+	if fact == "" {
+		return
+	}
+	label, value, ok := strings.Cut(fact, "  ")
+	label, value = strings.TrimSpace(label), strings.TrimSpace(value)
+	if !ok || value == "" || 3+ansiWidth(label)+2 >= b.limit {
+		for _, line := range wrapPlain(fact, max(b.limit-3, 1)) {
+			b.addLine(-1, false, plain(threeSpaces+line), styled("", b.styles.needFaint))
+			b.markLastSearch()
+		}
+		return
+	}
+	width := max(b.limit-3-ansiWidth(label)-2, 1)
+	lines := wrapPlain(value, width)
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	b.addLine(-1, false, plain(threeSpaces), styled(label, b.styles.needFaint),
+		plain("  "+lines[0]))
+	b.markLastSearch()
+	for _, line := range lines[1:] {
+		b.addLine(-1, false, plain(threeSpaces+spaces(ansiWidth(label)+2)+line))
+		b.markLastSearch()
+	}
+}
+
+// stateSpans returns the left and right parts of a short state line.
 func (b *layoutBuilder) stateSpans() []ovSpan {
 	symbol, symbolStyle := b.styles.symbolFor(b.page.Symbol)
 	if symbol == "" {
@@ -265,7 +339,36 @@ func (b *layoutBuilder) isOpen(node *phaseNode) bool {
 	return node.startsOpen
 }
 
-// addSectionHeader adds the first line of a section.
+// sectionRemark is one remark after a section title.
+type sectionRemark struct {
+	text  string
+	style lipgloss.Style
+}
+
+// sectionRemarks returns the count, side and problem remarks of a section.
+func (b *layoutBuilder) sectionRemarks(node *phaseNode) []sectionRemark {
+	var parts []sectionRemark
+	if node.count != "" {
+		parts = append(parts, sectionRemark{cleanText(node.count), b.styles.count})
+	}
+	if node.problem != "" {
+		if node.side != "" && node.side != cannotReadRemark {
+			parts = append(parts, sectionRemark{cleanText(node.side), b.styles.needFaint})
+		}
+		parts = append(parts, sectionRemark{cannotReadRemark, b.styles.errorStyle})
+		if remark := b.changedRemark(node.key); remark != "" {
+			parts = append(parts, sectionRemark{remark, b.styles.needFaint})
+		}
+		return parts
+	}
+	if side := b.nodeSide(node); side != "" {
+		parts = append(parts, sectionRemark{side, b.styles.needFaint})
+	}
+	return parts
+}
+
+// addSectionHeader adds the first line or lines of a section. A closed title is
+// cut with an ellipsis and keeps its remarks; an open title wraps completely.
 func (b *layoutBuilder) addSectionHeader(node *phaseNode, row, indent int, op bool) {
 	arrow := "▸"
 	if op {
@@ -275,25 +378,77 @@ func (b *layoutBuilder) addSectionHeader(node *phaseNode, row, indent int, op bo
 	if node.needs {
 		titleStyle = b.styles.needYellow.Bold(true)
 	}
-	spans := []ovSpan{
+	prefix := []ovSpan{
 		plain(spaces(indent)),
 		styled(arrow, b.styles.needFaint),
 		plain(" "),
-		styled(cleanText(node.title), titleStyle),
 	}
-	if node.count != "" {
-		spans = append(spans, plain("  "), styled(cleanText(node.count), b.styles.count))
+	prefixWidth := spansWidth(prefix)
+	remarks := b.sectionRemarks(node)
+	if !op {
+		spans, suffixWidth := sectionRemarkSpans(remarks)
+		if suffixWidth > max(b.limit-(1+prefixWidth)-1, 0) {
+			text := truncateCell(remarkPlain(remarks), max(b.limit-(1+prefixWidth)-1, 1))
+			spans = []ovSpan{plain("  "), styled(text, b.styles.needFaint)}
+			suffixWidth = ansiWidth(spans[0].text) + ansiWidth(text)
+		}
+		available := max(b.limit-(1+prefixWidth)-suffixWidth, 1)
+		title := truncateCell(cleanText(node.title), available)
+		all := append(append([]ovSpan{}, prefix...), styled(title, titleStyle))
+		all = append(all, spans...)
+		b.addLine(row, true, all...)
+		return
 	}
-	if side := b.nodeSide(node); side != "" {
-		spans = append(spans, plain("  "), styled(side, b.styles.needFaint))
+	titleWidth := max(b.limit-(1+prefixWidth), 1)
+	titleLines := wrapPlain(node.title, titleWidth)
+	if len(titleLines) == 0 {
+		titleLines = []string{""}
 	}
-	if node.problem != "" {
-		spans = append(spans, plain("  "), styled("cannot read", b.styles.errorStyle))
-		if remark := b.changedRemark(node.key); remark != "" {
-			spans = append(spans, plain("  "), styled(remark, b.styles.needFaint))
+	suffix, suffixWidth := sectionRemarkSpans(remarks)
+	lastWidth := 1 + prefixWidth + ansiWidth(titleLines[len(titleLines)-1])
+	fitLast := suffixWidth > 0 && lastWidth+suffixWidth <= b.limit
+	for i, line := range titleLines {
+		spans := []ovSpan{}
+		if i == 0 {
+			spans = append(spans, prefix...)
+		} else {
+			spans = append(spans, plain(spaces(prefixWidth)))
+		}
+		spans = append(spans, styled(line, titleStyle))
+		if fitLast && i == len(titleLines)-1 {
+			spans = append(spans, suffix...)
+		}
+		b.addLine(row, i == 0, spans...)
+	}
+	if len(remarks) == 0 || fitLast {
+		return
+	}
+	width := max(b.limit-(1+prefixWidth), 1)
+	for _, remark := range remarks {
+		for _, line := range wrapPlain(remark.text, width) {
+			b.addLine(row, false, plain(spaces(prefixWidth)), styled(line, remark.style))
 		}
 	}
-	b.addLine(row, true, spans...)
+}
+
+// sectionRemarkSpans returns the spans and width of section remarks.
+func sectionRemarkSpans(remarks []sectionRemark) ([]ovSpan, int) {
+	var spans []ovSpan
+	width := 0
+	for _, remark := range remarks {
+		spans = append(spans, plain("  "), styled(remark.text, remark.style))
+		width += 2 + ansiWidth(remark.text)
+	}
+	return spans, width
+}
+
+// remarkPlain returns the section remarks as one text.
+func remarkPlain(remarks []sectionRemark) string {
+	parts := make([]string, 0, len(remarks))
+	for _, remark := range remarks {
+		parts = append(parts, remark.text)
+	}
+	return strings.Join(parts, "  ")
 }
 
 // addSectionBody adds the text, problem and items of an open section.
@@ -352,8 +507,9 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 	right := joinSide(node.count, b.nodeSide(node))
 	rightText := b.cellLine(right, b.limit)
 	rightWidth := ansiWidth(rightText)
+	inlineRight := rightText != "" && rightWidth <= max(b.limit-titleCol-10, 1)
 	titleWidth := max(b.limit-titleCol, 1)
-	if rightWidth > 0 {
+	if inlineRight {
 		titleWidth = max(b.limit-titleCol-rightWidth-1, 1)
 	}
 	titleLines := b.prose.cell(node.title, titleWidth)
@@ -361,7 +517,7 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 		titleLines = []string{""}
 	}
 	firstLine := append(append([]ovSpan{}, prefix...), plain(titleLines[0]))
-	if rightText != "" {
+	if inlineRight {
 		rightStartSpan := b.contentW - 3 - rightWidth
 		gap := max(rightStartSpan-spansWidth(firstLine), 1)
 		firstLine = append(firstLine, plain(strings.Repeat(" ", gap)), styled(rightText, b.styles.needFaint))
@@ -371,6 +527,11 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 		b.addLine(row, false, plain(spaces(titleCol-1)), plain(line))
 	}
 	width := max(b.limit-titleCol, 1)
+	if rightText != "" && !inlineRight {
+		for _, line := range b.prose.cell(right, width) {
+			b.addLine(row, false, plain(spaces(titleCol-1)), styled(line, b.styles.needFaint))
+		}
+	}
 	b.addParts(node, row, titleCol-1, width)
 }
 
@@ -390,6 +551,13 @@ func (b *layoutBuilder) addLongIDOpen(node *phaseNode, row, titleCol int, prefix
 	for _, line := range b.prose.cell(node.title, titleWidth) {
 		b.addLine(row, false, plain(spaces(titleCol-1)), plain(line))
 	}
+	right := joinSide(node.count, b.nodeSide(node))
+	if right != "" {
+		rightText := b.cellLine(right, b.limit)
+		for _, line := range b.prose.cell(rightText, titleWidth) {
+			b.addLine(row, false, plain(spaces(titleCol-1)), styled(line, b.styles.needFaint))
+		}
+	}
 	b.addParts(node, row, titleCol-1, titleWidth)
 }
 
@@ -398,6 +566,12 @@ func (b *layoutBuilder) addClosedItem(node *phaseNode, row int, prefix []ovSpan,
 	right := joinSide(node.count, b.nodeSide(node))
 	rightText := b.cellLine(right, b.limit)
 	rightWidth := ansiWidth(rightText)
+	prefixWidth := spansWidth(prefix)
+	maxRight := max(b.contentW-3-prefixWidth-2, 1)
+	if rightWidth > maxRight {
+		rightText = truncateCell(rightText, maxRight)
+		rightWidth = ansiWidth(rightText)
+	}
 	available := b.contentW - 2 - titleCol
 	if rightWidth > 0 {
 		available -= rightWidth + 1
@@ -465,7 +639,9 @@ func (b *layoutBuilder) addParts(node *phaseNode, row, indent, width int) {
 				styled(cleanText(part.Label), b.styles.needFaint), plain("  "+values[0]))
 			continue
 		}
-		b.addLine(row, false, plain(spaces(indent)), styled(cleanText(part.Label), b.styles.needFaint))
+		for _, line := range wrapPlain(part.Label, max(width, 1)) {
+			b.addLine(row, false, plain(spaces(indent)), styled(line, b.styles.needFaint))
+		}
 		for _, line := range values {
 			b.addLine(row, false, plain(spaces(indent)+line))
 		}

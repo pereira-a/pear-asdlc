@@ -492,11 +492,11 @@ Ingest summary.
 	ov := overviewForPages("Markdown with goldmark", page, ingest)
 	s := newTestPhaseScreen(120, 34, ov, artifact.PhasePlan, false)
 	s.handleKey(keyText('z'))
-	for _, node := range allPhaseNodes(s.tree) {
+	for _, node := range s.expandableNodes() {
 		assert.True(t, s.isOpen(node), node.key)
 	}
 	s.handleKey(keyText('z'))
-	for _, node := range allPhaseNodes(s.tree) {
+	for _, node := range s.expandableNodes() {
 		assert.False(t, s.isOpen(node), node.key)
 	}
 
@@ -1601,18 +1601,18 @@ func TestPhaseZMixesOpenRows(t *testing.T) {
 	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-3" })
 	s.handleKey(keyCode(tea.KeyEnter))
 	s.handleKey(keyText('z'))
-	for _, node := range allPhaseNodes(s.tree) {
+	for _, node := range s.expandableNodes() {
 		assert.True(t, s.isOpen(node), node.key)
 	}
 	selectPhaseNode(t, s, func(n *phaseNode) bool { return n.id == "DR-1" })
 	s.handleKey(keyCode(tea.KeyEnter))
 	assert.False(t, s.isOpen(s.findNodeByID("DR-1")))
 	s.handleKey(keyText('z'))
-	for _, node := range allPhaseNodes(s.tree) {
+	for _, node := range s.expandableNodes() {
 		assert.True(t, s.isOpen(node), node.key)
 	}
 	s.handleKey(keyText('z'))
-	for _, node := range allPhaseNodes(s.tree) {
+	for _, node := range s.expandableNodes() {
 		assert.False(t, s.isOpen(node), node.key)
 	}
 }
@@ -2316,4 +2316,160 @@ func findLayoutLineFrom(layout phaseLayout, start int, match func(string) bool) 
 		}
 	}
 	return "", -1
+}
+
+func long300(c byte) string { return strings.Repeat(string(c), 300) }
+
+func onlyLetters(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return -1
+	}, ansi.Strip(text))
+}
+
+func TestPhaseEveryLineFitsAndKeepsText(t *testing.T) {
+	title := long300('t')
+	id := long300('i')
+	sectionTitle := long300('S')
+	countName := long300('c')
+	label := long300('l')
+	value := long300('v')
+	side := long300('x')
+	fact := long300('f')
+	failure := long300('r')
+	warning := long300('w')
+	state := "plan " + strings.Repeat("z", 295)
+	model := long300('m')
+	change := long300('n')
+	reason := long300('q')
+	choice := long300('o')
+	raw := long300('y')
+
+	page := app.PhasePage{
+		Phase: artifact.PhasePlan, Exists: true, Version: 1, Model: model,
+		Path: "/project/plan.md", State: state, Symbol: pipeline.StateNeedsReview,
+		Warning: warning, Choices: []string{choice},
+		Facts:   []string{"Fact  " + fact, "Failure  " + failure},
+		Problem: reason, Raw: raw,
+		Outline: outline.Outline{
+			Phase: artifact.PhasePlan,
+			Sections: []outline.Section{{
+				Heading: sectionTitle, Level: 2, Title: sectionTitle,
+				Items: []outline.Item{
+					{
+						ID: id, Title: title,
+						Key:    artifact.Field{Name: "ID", Value: id},
+						Fields: []artifact.Field{{Name: label, Value: value}},
+						Side:   side,
+					},
+					{
+						ID: "P-1", Title: "Group",
+						Key: artifact.Field{Name: "Phase", Value: "P-1"},
+						Items: []outline.Item{{
+							Key: artifact.Field{Name: countName, Value: "child"}, Title: "child",
+						}},
+					},
+				},
+			}},
+		},
+	}
+	texts := []string{title, id, sectionTitle, countName, label, value, side,
+		fact, failure, warning, state, model, change, reason, choice, raw}
+	ov := overviewForPages("Markdown with goldmark", page)
+	for _, width := range []int{80, 120} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			s := newTestPhaseScreen(width, 60, ov, artifact.PhasePlan, false)
+			s.change, s.hasBar, s.hasChange = change, true, true
+			s.handleKey(keyText('z'))
+			layout := s.buildLines(bodyWidth(width))
+			contentWidth := bodyWidth(width)
+			var all strings.Builder
+			for _, line := range layout.lines {
+				lineWidth := spansWidth(line.spans)
+				if line.row >= 0 {
+					lineWidth++
+				}
+				assert.LessOrEqual(t, lineWidth, contentWidth, "%q", spansText(line.spans))
+				all.WriteString(spansText(line.spans))
+				all.WriteByte('\n')
+			}
+			letters := onlyLetters(all.String())
+			for _, text := range texts {
+				assert.Contains(t, letters, onlyLetters(text))
+			}
+		})
+	}
+}
+
+func TestPhaseClosedSectionTitleCutKeepsRemarks(t *testing.T) {
+	longTitle := long300('S')
+	page := app.PhasePage{
+		Phase: artifact.PhasePlan, Exists: true, Version: 1,
+		State: "plan done", Symbol: pipeline.StateDone,
+		Outline: outline.Outline{Phase: artifact.PhasePlan, Sections: []outline.Section{{
+			Heading: longTitle, Level: 2, Title: longTitle,
+			Items: []outline.Item{{
+				ID: "P-1", Title: "Group",
+				Key:   artifact.Field{Name: "Phase", Value: "P-1"},
+				Items: []outline.Item{{Key: artifact.Field{Name: "Step", Value: "S-1"}, Title: "child"}},
+			}},
+		}}},
+	}
+	ov := overviewForPages("Markdown with goldmark", page)
+	s := newTestPhaseScreen(80, 30, ov, artifact.PhasePlan, false)
+	layout := s.buildLines(bodyWidth(80))
+	var header string
+	for _, line := range layout.lines {
+		if strings.Contains(spansText(line.spans), "▸") {
+			header = spansText(line.spans)
+			break
+		}
+	}
+	require.NotEmpty(t, header)
+	assert.Contains(t, header, "…")
+	assert.Contains(t, header, "1 step")
+}
+
+func TestPhaseKeysOnlyForExpandableRows(t *testing.T) {
+	t.Run("wrong task_id with sections and original text", func(t *testing.T) {
+		content := planFiveDecisions()
+		page := pageFromContent(t, artifact.PhasePlan, content, "plan", pipeline.StateFailed)
+		page.Problem = `field "task_id": value "other", want "M11"`
+		page.Raw = content
+		page.Warning = "pear cannot tell the state, because it cannot read plan.md."
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(120, 40, ov, artifact.PhasePlan, false)
+		s.tree = buildPhaseTree(page, "")
+		s.cursorKey = rawRowKey
+		s.cursorPos = 0
+		keys := keysText(s.keys())
+		assert.NotContains(t, keys, "enter expand")
+		assert.NotContains(t, keys, "enter collapse")
+		assert.Contains(t, keys, "z ")
+		s.handleKey(keyCode(tea.KeyEnter))
+		assert.False(t, s.open[rawRowKey])
+		s.handleKey(keyText('l'))
+		assert.False(t, s.open[rawRowKey])
+
+		selectPhaseNode(t, s, func(n *phaseNode) bool {
+			return n.section && n.title == "Plan phases"
+		})
+		assert.Contains(t, keysText(s.keys()), "enter expand")
+	})
+
+	t.Run("file without frontmatter has no expandable row", func(t *testing.T) {
+		page := app.PhasePage{
+			Phase: artifact.PhasePlan, Exists: true, Path: "/project/plan.md",
+			State: "plan", Problem: `no frontmatter between two "---" lines`, Raw: "---\ntask_id: M11\n",
+		}
+		ov := overviewForPages("Markdown with goldmark", page)
+		s := newTestPhaseScreen(80, 24, ov, artifact.PhasePlan, false)
+		keys := keysText(s.keys())
+		assert.NotContains(t, keys, "enter")
+		assert.NotContains(t, keys, "z expand all")
+		assert.NotContains(t, keys, "z collapse all")
+		assert.Contains(t, keys, "o editor")
+	})
 }

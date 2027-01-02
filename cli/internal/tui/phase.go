@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -472,6 +473,18 @@ func (m *phaseScreen) missingNotice() string {
 	return string(m.phase) + " has no artifact now."
 }
 
+// phaseNodeExpandable reports whether a node has something to open.
+func phaseNodeExpandable(node *phaseNode) bool {
+	return node != nil && (len(node.parts) > 0 || len(node.children) > 0 || node.problem != "")
+}
+
+// expandableNodes returns the nodes of the tree that have something to open.
+func (m *phaseScreen) expandableNodes() []*phaseNode {
+	return slices.DeleteFunc(allPhaseNodes(m.tree), func(node *phaseNode) bool {
+		return !phaseNodeExpandable(node)
+	})
+}
+
 // isOpen reports whether a node is open.
 func (m *phaseScreen) isOpen(node *phaseNode) bool {
 	if value, ok := m.open[node.key]; ok {
@@ -674,7 +687,7 @@ func (m *phaseScreen) pageBy(delta int) {
 // toggleCurrent opens or closes the row of the cursor.
 func (m *phaseScreen) toggleCurrent() {
 	row, pos := m.currentRow()
-	if pos < 0 || row.node == nil {
+	if pos < 0 || !phaseNodeExpandable(row.node) {
 		return
 	}
 	anchor := m.takeAnchor(row.key)
@@ -685,7 +698,7 @@ func (m *phaseScreen) toggleCurrent() {
 // openCurrent opens the row of the cursor.
 func (m *phaseScreen) openCurrent() {
 	row, pos := m.currentRow()
-	if pos < 0 || row.node == nil || m.isOpen(row.node) {
+	if pos < 0 || !phaseNodeExpandable(row.node) || m.isOpen(row.node) {
 		return
 	}
 	anchor := m.takeAnchor(row.key)
@@ -696,7 +709,7 @@ func (m *phaseScreen) openCurrent() {
 // closeCurrent closes the row, or goes to the parent and closes it when closed.
 func (m *phaseScreen) closeCurrent() {
 	row, pos := m.currentRow()
-	if pos < 0 || row.node == nil {
+	if pos < 0 || !phaseNodeExpandable(row.node) {
 		return
 	}
 	node := row.node
@@ -718,7 +731,7 @@ func (m *phaseScreen) closeCurrent() {
 
 // toggleAll opens everything when something is closed, else closes everything.
 func (m *phaseScreen) toggleAll() {
-	nodes := allPhaseNodes(m.tree)
+	nodes := m.expandableNodes()
 	if len(nodes) == 0 {
 		return
 	}
@@ -801,29 +814,28 @@ func (m *phaseScreen) keys() []key.Binding {
 	if m.searching || m.searchActive {
 		return m.searchKeys()
 	}
-	if m.page.Problem != "" && len(m.tree.sections) == 0 {
-		return []key.Binding{
-			key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
-			key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "editor")),
-			key.NewBinding(key.WithKeys("1", "2", "3", "4", "5", "6"), key.WithHelp("1-6", "phase")),
-			key.NewBinding(key.WithKeys(keyEsc), key.WithHelp(keyEsc, "back")),
-			key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keys")),
+	row, pos := m.currentRow()
+	expandable := pos >= 0 && phaseNodeExpandable(row.node)
+	var bindings []key.Binding
+	if expandable {
+		enterHelp := "expand"
+		if m.isOpen(row.node) {
+			enterHelp = "collapse"
 		}
+		bindings = append(bindings, key.NewBinding(
+			key.WithKeys(keyEnter, keyRight, "l", "left", "h"),
+			key.WithHelp(keyEnter, enterHelp)))
 	}
-	enterHelp := "expand"
-	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && m.isOpen(row.node) {
-		enterHelp = "collapse"
+	nodes := m.expandableNodes()
+	if len(nodes) > 0 {
+		zHelp := "expand all"
+		if m.allOpen(nodes) {
+			zHelp = "collapse all"
+		}
+		bindings = append(bindings, key.NewBinding(key.WithKeys("z"), key.WithHelp("z", zHelp)))
 	}
-	zHelp := "expand all"
-	if m.allOpen(allPhaseNodes(m.tree)) {
-		zHelp = "collapse all"
-	}
-	bindings := []key.Binding{
-		key.NewBinding(key.WithKeys(keyEnter, keyRight, "l"), key.WithHelp(keyEnter, enterHelp)),
-		key.NewBinding(key.WithKeys("z"), key.WithHelp("z", zHelp)),
-		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
-	}
-	if row, pos := m.currentRow(); pos >= 0 && row.node != nil && len(row.node.refs) > 0 {
+	bindings = append(bindings, key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")))
+	if pos >= 0 && row.node != nil && len(row.node.refs) > 0 {
 		bindings = append(bindings, key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "IDs")))
 	}
 	bindings = append(bindings,

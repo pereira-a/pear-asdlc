@@ -316,22 +316,33 @@ func (m *overviewScreen) addChanges(b *ovBuilder, limit int) {
 }
 
 // wrapChoicesWithPrefix joins choices with three spaces and breaks only
-// between choices, with the prefix at the start of each line.
+// between choices, with the prefix at the start of each line. A choice wider
+// than the line is wrapped inside itself.
 func wrapChoicesWithPrefix(choices []string, prefix string, limit int) []string {
 	lines := make([]string, 0, len(choices))
 	current := prefix
+	choiceWidth := max(limit-ansiWidth(prefix), 1)
 	for _, raw := range choices {
-		choice := cleanText(raw)
-		candidate := current + threeSpaces + choice
-		if current != prefix && ansiWidth(candidate) > limit {
-			lines = append(lines, current)
-			current = prefix + choice
-			continue
+		parts := wrapPlain(cleanText(raw), choiceWidth)
+		if len(parts) == 0 {
+			parts = []string{""}
 		}
-		if current == prefix {
-			current += choice
-		} else {
-			current = candidate
+		for i, part := range parts {
+			if i == 0 {
+				if current != prefix && ansiWidth(current+threeSpaces+part) > limit {
+					lines = append(lines, current)
+					current = prefix + part
+					continue
+				}
+				if current == prefix {
+					current += part
+				} else {
+					current += threeSpaces + part
+				}
+				continue
+			}
+			lines = append(lines, current)
+			current = prefix + part
 		}
 	}
 	lines = append(lines, current)

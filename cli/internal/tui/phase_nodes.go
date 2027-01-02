@@ -16,6 +16,9 @@ import (
 // itemNoun is the default name of one child item.
 const itemNoun = "item"
 
+// cannotReadRemark is the side remark of a section with a problem.
+const cannotReadRemark = "cannot read"
+
 // phasePart is one labelled value or one block of text of a node.
 type phasePart struct {
 	Label string
@@ -182,7 +185,7 @@ func sectionNode(section *outline.Section, needsState bool, seen map[string]int)
 	if section.Problem != nil {
 		node.problem = section.Problem.Error()
 		node.raw = section.Raw
-		node.side = "cannot read"
+		node.side = cannotReadRemark
 		node.refs = outline.Refs(section.Text + "\n" + section.Raw)
 	} else if text := strings.TrimSpace(section.Text); text != "" {
 		node.parts = append(node.parts, phasePart{Text: text})
