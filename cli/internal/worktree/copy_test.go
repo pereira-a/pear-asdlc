@@ -332,3 +332,25 @@ func writeExecutable(t *testing.T, root, rel, content string) {
 	t.Helper()
 	writeFileMode(t, filepath.Join(root, filepath.FromSlash(rel)), content, 0o755)
 }
+
+func TestEnsureDoesNotOpenExcludedFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read a folder with mode 000")
+	}
+	root := newCopyProject(t, ".agents/work/\ndata/\n", "#!/bin/sh\n")
+	secretDir := filepath.Join(root, "data", "pg")
+	writeFileMode(t, filepath.Join(secretDir, "secret"), "secret", 0o644)
+	require.NoError(t, os.Chmod(secretDir, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(secretDir, 0o755) })
+	taskDir := makeTask(t, root, "M9")
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	folder, err := Ensure(context.Background(), Options{
+		Root: root, Dir: taskDir, TaskID: "M9",
+		Worktree: config.Worktree{Exclude: []string{"data"}},
+	})
+
+	require.NoError(t, err)
+	_, err = os.Stat(filepath.Join(folder, "data"))
+	require.Error(t, err)
+}

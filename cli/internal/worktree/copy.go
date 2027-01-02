@@ -133,6 +133,20 @@ func normaliseEntries(raw []string) []ignoreEntry {
 	return kept
 }
 
+// excludedPaths returns the excluded paths plus .agents/work, cleaned and sorted.
+func excludedPaths(excluded []string) []string {
+	ex := make([]string, 0, len(excluded)+1)
+	for _, item := range excluded {
+		clean := path.Clean(filepath.ToSlash(item))
+		if clean != "." && clean != "" {
+			ex = append(ex, clean)
+		}
+	}
+	ex = append(ex, ".agents/work")
+	slices.Sort(ex)
+	return slices.Compact(ex)
+}
+
 // copyPlan is what pear copies from the checkout to the worktree.
 type copyPlan struct {
 	items  []string
@@ -143,16 +157,7 @@ type copyPlan struct {
 // is a pure function of the ignored entries, the source and destination trees
 // and the excluded paths.
 func planCopy(entries []string, source, dest *treeNode, excluded []string) copyPlan {
-	ex := make([]string, 0, len(excluded)+1)
-	for _, item := range excluded {
-		clean := path.Clean(filepath.ToSlash(item))
-		if clean != "." && clean != "" {
-			ex = append(ex, clean)
-		}
-	}
-	ex = append(ex, ".agents/work")
-	slices.Sort(ex)
-	ex = slices.Compact(ex)
+	ex := excludedPaths(excluded)
 	var result copyPlan
 	for _, entry := range normaliseEntries(entries) {
 		node, ok := source.lookup(entry.path)
@@ -251,10 +256,15 @@ func containsLeftOut(rel string, node *treeNode, excluded []string) bool {
 	return false
 }
 
-// buildSourceTree builds the tree of the ignored entries in root.
-func buildSourceTree(root string, entries []ignoreEntry) (*treeNode, error) {
+// buildSourceTree builds the tree of the ignored entries in root. It never
+// opens an excluded path.
+func buildSourceTree(root string, entries []ignoreEntry, excluded []string) (*treeNode, error) {
 	tree := newTree()
+	ex := excludedPaths(excluded)
 	for _, entry := range entries {
+		if isExcludedPath(entry.path, ex) {
+			continue
+		}
 		full := filepath.Join(root, filepath.FromSlash(entry.path))
 		info, err := os.Lstat(full)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -265,7 +275,7 @@ func buildSourceTree(root string, entries []ignoreEntry) (*treeNode, error) {
 		}
 		if info.IsDir() {
 			node := tree.add(entry.path, kindDir)
-			if err := walkSourceDir(root, entry.path, node); err != nil {
+			if err := walkSourceDir(root, entry.path, node, ex); err != nil {
 				return nil, err
 			}
 			continue
@@ -306,8 +316,8 @@ func markPythonEnvs(root, rel string, node *treeNode) {
 }
 
 // walkSourceDir adds the contents of a folder of root to node without
-// following links.
-func walkSourceDir(root, rel string, node *treeNode) error {
+// following links or opening excluded paths.
+func walkSourceDir(root, rel string, node *treeNode, excluded []string) error {
 	full := filepath.Join(root, filepath.FromSlash(rel))
 	entries, err := os.ReadDir(full)
 	if err != nil {
@@ -315,6 +325,9 @@ func walkSourceDir(root, rel string, node *treeNode) error {
 	}
 	for _, entry := range entries {
 		childRel := rel + "/" + entry.Name()
+		if isExcludedPath(childRel, excluded) {
+			continue
+		}
 		childFull := filepath.Join(root, filepath.FromSlash(childRel))
 		info, err := os.Lstat(childFull)
 		if err != nil {
@@ -322,7 +335,7 @@ func walkSourceDir(root, rel string, node *treeNode) error {
 		}
 		if info.IsDir() {
 			child := node.add(entry.Name(), kindDir)
-			if err := walkSourceDir(root, childRel, child); err != nil {
+			if err := walkSourceDir(root, childRel, child, excluded); err != nil {
 				return err
 			}
 			continue
@@ -385,7 +398,7 @@ func CopyIgnored(ctx context.Context, opts Options, target string) error {
 		return err
 	}
 	entries := normaliseEntries(raw)
-	source, err := buildSourceTree(opts.Root, entries)
+	source, err := buildSourceTree(opts.Root, entries, opts.Worktree.Exclude)
 	if err != nil {
 		return err
 	}
