@@ -29,7 +29,6 @@ type PhasePage struct {
 	Outline  outline.Outline
 	Problem  string
 	Raw      string
-	Failure  string
 	Facts    []string
 }
 
@@ -85,9 +84,6 @@ func phasePage(in pageInput, ps pipeline.PhaseStatus) PhasePage {
 		}
 	}
 	page.Facts = pageFacts(in.task, phase, len(in.commits))
-	if phase == artifact.PhasePR && in.task.PR != nil {
-		page.Failure = in.task.PR.Failure
-	}
 	return page
 }
 

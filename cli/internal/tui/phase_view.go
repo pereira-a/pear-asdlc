@@ -167,32 +167,11 @@ func (b *layoutBuilder) addChoices(choices []string) {
 	if len(choices) == 0 {
 		return
 	}
-	for _, line := range wrapChoiceLabels(choices, b.limit) {
+	for _, line := range wrapChoicesWithPrefix(choices, threeSpaces, b.limit) {
 		b.addLine(-1, false, plain(line))
 	}
 	b.addLine(-1, false, plain(threeSpaces), styled("You decide with pear run for now.", b.styles.needFaint))
 	b.addBlank()
-}
-
-// wrapChoiceLabels joins choices with three spaces and breaks between them.
-func wrapChoiceLabels(choices []string, limit int) []string {
-	lines := make([]string, 0, len(choices))
-	current := threeSpaces
-	for _, raw := range choices {
-		choice := cleanText(raw)
-		if current != threeSpaces && ansiWidth(current+threeSpaces+choice) > limit {
-			lines = append(lines, current)
-			current = threeSpaces + choice
-			continue
-		}
-		if current != threeSpaces {
-			current += threeSpaces + choice
-		} else {
-			current += choice
-		}
-	}
-	lines = append(lines, current)
-	return lines
 }
 
 // addTextLines adds the text above the summary and the summary.
@@ -584,7 +563,7 @@ func (m *phaseScreen) renderLine(line ovLine, selected bool, contentWidth int, b
 	}
 	if selected || bar {
 		text = truncateANSI(text, target)
-		if width := lipglossWidth(text); width < target {
+		if width := ansiWidth(text); width < target {
 			pad := strings.Repeat(" ", target-width)
 			if selected {
 				pad = m.styles.cursorRow.Render(pad)
@@ -597,6 +576,3 @@ func (m *phaseScreen) renderLine(line ovLine, selected bool, contentWidth int, b
 	}
 	return text
 }
-
-// lipglossWidth returns the cell width of rendered text.
-func lipglossWidth(text string) int { return ansiWidth(text) }

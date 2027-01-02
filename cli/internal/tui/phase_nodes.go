@@ -39,7 +39,6 @@ type phaseNode struct {
 	heading    string
 	firstCell  string
 	section    bool
-	fields     bool
 	column     string
 	parent     *phaseNode
 }
@@ -320,20 +319,11 @@ func itemSide(item *outline.Item) string {
 	if value := strings.TrimSpace(item.Remark); value != "" && value != title {
 		parts = append(parts, value)
 	}
-	if value := strings.TrimSpace(item.Side); value != "" && value != title && !containsFold(parts, value) {
+	if value := strings.TrimSpace(item.Side); value != "" && value != title &&
+		!slices.ContainsFunc(parts, func(v string) bool { return strings.EqualFold(v, value) }) {
 		parts = append(parts, value)
 	}
 	return strings.Join(parts, ", ")
-}
-
-// containsFold reports whether values has text, without case.
-func containsFold(values []string, text string) bool {
-	for _, value := range values {
-		if strings.EqualFold(value, text) {
-			return true
-		}
-	}
-	return false
 }
 
 // itemParts returns the fields and text of an open item. The field that holds
@@ -410,7 +400,7 @@ func childrenCount(children []*phaseNode) string {
 	if len(children) == 0 {
 		return ""
 	}
-	name := children[0].KeyName()
+	name := children[0].column
 	if strings.TrimSpace(name) == "" {
 		name = itemNoun
 	}
@@ -429,9 +419,6 @@ func countColumn(n int, name string) string {
 	plural := pluralName(name)
 	return fmt.Sprintf("%d %s", n, plural)
 }
-
-// KeyName returns the name of the first column of a node.
-func (n *phaseNode) KeyName() string { return n.column }
 
 // pluralName returns the plural of a lower column name.
 func pluralName(name string) string {
@@ -521,7 +508,7 @@ func everythingElseNode(out outline.Outline, headings []string, seen map[string]
 	if len(fields) > 0 {
 		children = append(children, &phaseNode{
 			key: "else|fields", title: "Fields", parts: fields,
-			refs: distinctStrings(refs), fields: true,
+			refs: distinctStrings(refs),
 		})
 	}
 	for _, heading := range headings {

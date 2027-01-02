@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -226,7 +227,7 @@ func matchText(nodeKey string, lines []string, query string) []phaseMatch {
 	}
 	var matches []phaseMatch
 	for i := 0; i+len(needle) <= len(lower); i++ {
-		if !runesEqual(lower[i:i+len(needle)], needle) {
+		if !slices.Equal(lower[i:i+len(needle)], needle) {
 			continue
 		}
 		segments := matchSegments(meta[i : i+len(needle)])
@@ -259,19 +260,6 @@ func lowerRunes(runes []rune) []rune {
 		out = append(out, r)
 	}
 	return out
-}
-
-// runesEqual reports whether two rune slices are equal.
-func runesEqual(a, b []rune) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // matchSegments turns matched runes into cell ranges per line.

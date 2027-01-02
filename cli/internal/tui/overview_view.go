@@ -15,12 +15,11 @@ import (
 
 // ovRow is one cursorable row of the overview.
 type ovRow struct {
-	id       string
-	enter    string
-	open     string
-	phase    artifact.Phase
-	item     string
-	allNeeds bool
+	id    string
+	enter string
+	open  string
+	phase artifact.Phase
+	item  string
 }
 
 // ovSpan is one styled text part of a line.
@@ -126,7 +125,7 @@ func (m *overviewScreen) addTopRows(b *ovBuilder, limit int) {
 		return
 	}
 	b.addNonRow()
-	choiceLines := wrapChoices(m.ov.Choices, limit-1)
+	choiceLines := wrapChoicesWithPrefix(m.ov.Choices, "  ", limit-1)
 	spans := make([][]ovSpan, 0, len(choiceLines))
 	for _, line := range choiceLines {
 		spans = append(spans, []ovSpan{plain(line)})
@@ -218,7 +217,7 @@ func (m *overviewScreen) addNeeds(b *ovBuilder, limit int) {
 		}
 		lookup := item.Lookup
 		if lookup == "" {
-			lookup = stripRemarkID(item.ID)
+			lookup = app.EntryLookup(item.ID)
 		}
 		b.addRow(ovRow{
 			id: "item:" + item.ID, enter: actionItem, phase: phase, item: lookup,
@@ -230,7 +229,7 @@ func (m *overviewScreen) addNeeds(b *ovBuilder, limit int) {
 			phase = m.ov.Needs[0].Phase
 		}
 		b.addRow(ovRow{
-			id: "more", enter: actionMore, phase: phase, allNeeds: true,
+			id: "more", enter: actionMore, phase: phase,
 		}, [][]ovSpan{{
 			styled("  "+strconv.Itoa(m.ov.More)+" more", m.styles.needFaint),
 		}})
@@ -316,33 +315,27 @@ func (m *overviewScreen) addChanges(b *ovBuilder, limit int) {
 	}
 }
 
-// wrapChoices joins choices with three spaces and breaks only between choices.
-func wrapChoices(choices []string, limit int) []string {
+// wrapChoicesWithPrefix joins choices with three spaces and breaks only
+// between choices, with the prefix at the start of each line.
+func wrapChoicesWithPrefix(choices []string, prefix string, limit int) []string {
 	lines := make([]string, 0, len(choices))
-	current := "  "
+	current := prefix
 	for _, raw := range choices {
 		choice := cleanText(raw)
-		candidate := current + choice
-		if current != "  " {
-			candidate = current + threeSpaces + choice
-		}
-		if current != "  " && ansiWidth(candidate) > limit {
+		candidate := current + threeSpaces + choice
+		if current != prefix && ansiWidth(candidate) > limit {
 			lines = append(lines, current)
-			current = "  " + choice
+			current = prefix + choice
 			continue
 		}
-		current = candidate
+		if current == prefix {
+			current += choice
+		} else {
+			current = candidate
+		}
 	}
 	lines = append(lines, current)
 	return lines
-}
-
-// stripRemarkID returns an ID without a text in parentheses.
-func stripRemarkID(id string) string {
-	if before, _, ok := strings.Cut(id, " ("); ok && strings.TrimSpace(before) != "" {
-		return strings.TrimSpace(before)
-	}
-	return strings.TrimSpace(id)
 }
 
 // countNoun returns a count with a singular or plural noun.

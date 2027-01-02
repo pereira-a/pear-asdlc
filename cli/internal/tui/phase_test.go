@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -1919,4 +1920,18 @@ Summary.
 	target := root.topScreen().(*phaseScreen)
 	require.NotNil(t, target.currentRowNode())
 	assert.Equal(t, "Second duplicate", markdown.Plain(target.currentRowNode().title))
+}
+
+func TestPhaseTypesDoNotKeepUnusedFields(t *testing.T) {
+	for _, tc := range []struct {
+		typ   reflect.Type
+		field string
+	}{
+		{reflect.TypeFor[phaseNode](), "fields"},
+		{reflect.TypeFor[ovRow](), "allNeeds"},
+		{reflect.TypeFor[app.PhasePage](), "Failure"},
+	} {
+		_, ok := tc.typ.FieldByName(tc.field)
+		assert.False(t, ok, "%s.%s is not read", tc.typ.Name(), tc.field)
+	}
 }

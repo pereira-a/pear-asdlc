@@ -64,7 +64,7 @@ func (a *needAccumulator) addGroup(group gateview.Group) {
 		a.total++
 		item.Phase = a.phase
 		if item.Lookup == "" {
-			item.Lookup = entryLookup(item.ID)
+			item.Lookup = EntryLookup(item.ID)
 		}
 		if a.shown < 5 {
 			a.needs = append(a.needs, item)
@@ -108,7 +108,7 @@ func groupNeedItems(group gateview.Group) []NeedItem {
 		items := make([]NeedItem, 0, len(group.Entries))
 		for _, entry := range group.Entries {
 			items = append(items, NeedItem{
-				ID: entry.ID, Text: text(entry.Text), Lookup: entryLookup(entry.ID),
+				ID: entry.ID, Text: text(entry.Text), Lookup: EntryLookup(entry.ID),
 			})
 		}
 		return items
@@ -119,8 +119,8 @@ func groupNeedItems(group gateview.Group) []NeedItem {
 	return []NeedItem{{ID: group.Title, Text: text(group.Text), Lookup: group.Title}}
 }
 
-// entryLookup returns the ID of a gate entry without its remark.
-func entryLookup(id string) string {
+// EntryLookup returns the ID of a gate entry without its remark.
+func EntryLookup(id string) string {
 	if before, _, ok := strings.Cut(id, " ("); ok && strings.TrimSpace(before) != "" {
 		return strings.TrimSpace(before)
 	}
