@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/command"
+	"github.com/pereira-a/pear-asdlc/cli/internal/runstate"
 )
 
 const (
@@ -1128,6 +1129,22 @@ func TestRunFeedbackStartsNewSession(t *testing.T) {
 		promptText := last[len(last)-1]
 		assert.True(t, strings.HasPrefix(promptText, "/skill:pear-plan Task ID: task-one\n"), "prompt:\n%s", promptText)
 		assert.Contains(t, promptText, "feedback text")
+
+		sessions, err := runstate.Sessions(dir)
+		require.NoError(t, err)
+		require.Len(t, sessions, 2)
+		firstSession := sessions[0]
+		assert.Equal(t, "plan", firstSession.Phase)
+		assert.Equal(t, "feedback", firstSession.Why)
+		assert.Equal(t, "feedback text", firstSession.Feedback)
+		assert.Equal(t, runstate.SessionFailed, firstSession.Result)
+		assert.Equal(t, "pi session not found: No session found matching 's-plan'", firstSession.Reason)
+		secondSession := sessions[1]
+		assert.Equal(t, "plan", secondSession.Phase)
+		assert.Equal(t, "feedback", secondSession.Why)
+		assert.Equal(t, "feedback text", secondSession.Feedback)
+		assert.Equal(t, runstate.SessionFinished, secondSession.Result)
+		assert.Empty(t, secondSession.Reason)
 	})
 }
 
