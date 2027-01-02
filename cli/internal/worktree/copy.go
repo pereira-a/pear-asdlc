@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/pereira-a/pear-asdlc/cli/internal/git"
@@ -543,10 +542,7 @@ func runCopy(ctx context.Context, items []string, destParent string) error {
 	cmd := exec.CommandContext(ctx, "cp", args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	cmd.Cancel = func() error {
-		return cmd.Process.Signal(syscall.SIGTERM)
-	}
-	cmd.WaitDelay = 10 * time.Second
+	configureCancel(cmd)
 	if err := cmd.Run(); err != nil {
 		return proc.CommandError("cp", err, stderr.String())
 	}

@@ -116,6 +116,7 @@ type Options struct {
 	Branch   string // task branch from implement.md, empty for a new task
 	Worktree config.Worktree
 	Notice   func(lines ...string)
+	LockFile *os.File
 }
 
 // Ensure makes and prepares the worktree of a task and returns its folder.
@@ -168,6 +169,9 @@ func Ensure(ctx context.Context, opts Options) (string, error) {
 	}
 	if err := CopyIgnored(ctx, opts, target); err != nil {
 		return "", fmt.Errorf("copy the ignored files: %w", err)
+	}
+	if err := RunSetup(ctx, opts, target); err != nil {
+		return "", fmt.Errorf("setup command: %w", err)
 	}
 	info.ReadyAt = time.Now().UTC()
 	if err := Write(opts.Dir, info); err != nil {
