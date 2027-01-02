@@ -389,3 +389,48 @@ func TestPlanCopyStopsWithContext(t *testing.T) {
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+func TestCopyItemsKeepsFileAndParentTimes(t *testing.T) {
+	source := t.TempDir()
+	target := t.TempDir()
+	fileTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	sourceDirTime := fileTime.Add(-time.Hour)
+	targetDirTime := fileTime.Add(2 * time.Hour)
+	secret := filepath.Join(source, "dir", "secret")
+	writeFileMode(t, secret, "secret", 0o644)
+	require.NoError(t, os.Chtimes(secret, fileTime, fileTime))
+	require.NoError(t, os.Chtimes(filepath.Join(source, "dir"), sourceDirTime, sourceDirTime))
+	require.NoError(t, os.MkdirAll(filepath.Join(target, "dir"), 0o755))
+	keep := filepath.Join(target, "dir", "tracked")
+	require.NoError(t, os.WriteFile(keep, []byte("tracked"), 0o644))
+	require.NoError(t, os.Chtimes(filepath.Join(target, "dir"), targetDirTime, targetDirTime))
+
+	require.NoError(t, copyItems(context.Background(), source, target, []string{"dir/secret"}))
+
+	info, err := os.Stat(filepath.Join(target, "dir", "secret"))
+	require.NoError(t, err)
+	assert.True(t, fileTime.Equal(info.ModTime()), info.ModTime())
+	info, err = os.Stat(filepath.Join(target, "dir"))
+	require.NoError(t, err)
+	assert.True(t, targetDirTime.Equal(info.ModTime()), info.ModTime())
+}
+
+func TestCopyItemsKeepsCreatedParentTimes(t *testing.T) {
+	source := t.TempDir()
+	target := t.TempDir()
+	fileTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	parentTime := fileTime.Add(-time.Hour)
+	file := filepath.Join(source, "tree", "file")
+	writeFileMode(t, file, "data", 0o644)
+	require.NoError(t, os.Chtimes(file, fileTime, fileTime))
+	require.NoError(t, os.Chtimes(filepath.Join(source, "tree"), parentTime, parentTime))
+
+	require.NoError(t, copyItems(context.Background(), source, target, []string{"tree/file"}))
+
+	info, err := os.Stat(filepath.Join(target, "tree", "file"))
+	require.NoError(t, err)
+	assert.True(t, fileTime.Equal(info.ModTime()), info.ModTime())
+	info, err = os.Stat(filepath.Join(target, "tree"))
+	require.NoError(t, err)
+	assert.True(t, parentTime.Equal(info.ModTime()), info.ModTime())
+}
