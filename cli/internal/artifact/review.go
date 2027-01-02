@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/pereira-a/pear-asdlc/cli/internal/atomicfile"
 )
 
 // RejectApproval sets the review field of plan.md in dir back to pending when
@@ -46,13 +48,13 @@ func RejectApproval(dir string, before []byte) (bool, error) {
 // order, and writes the file with a temporary file and a rename.
 func SetReview(dir string, review Review) error {
 	path := filepath.Join(dir, "plan.md")
-	return updateFields(dir, path, []Field{{Name: fieldReview, Value: string(review)}}, false)
+	return updateFields(path, []Field{{Name: fieldReview, Value: string(review)}}, false)
 }
 
 // updateFields writes the fields in the file at path and checks the result.
 // It changes only the lines of the fields that it writes. A missing field is
 // added before the closing delimiter when insertMissing is true.
-func updateFields(dir, path string, updates []Field, insertMissing bool) error {
+func updateFields(path string, updates []Field, insertMissing bool) error {
 	file := filepath.Base(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -69,7 +71,7 @@ func updateFields(dir, path string, updates []Field, insertMissing bool) error {
 	if err := verifyFields(updated, updates); err != nil {
 		return fmt.Errorf("%s: %w", file, err)
 	}
-	return writeFile(dir, path, updated)
+	return writeFile(path, updated)
 }
 
 // verifyFields parses updated data again and checks that each update took effect.
@@ -87,20 +89,10 @@ func verifyFields(data []byte, updates []Field) error {
 	return nil
 }
 
-// writeFile writes data to a temporary file in dir, then renames it to path.
-func writeFile(dir, path string, data []byte) error {
-	base := filepath.Base(path)
-	tmp, err := os.CreateTemp(dir, base+"-*.tmp")
-	if err != nil {
-		return fmt.Errorf("write %s: %w", base, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // after the rename there is nothing to remove
-	_, writeErr := tmp.Write(data)
-	if err := errors.Join(writeErr, tmp.Close(), os.Chmod(tmp.Name(), 0o644)); err != nil {
-		return fmt.Errorf("write %s: %w", base, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("write %s: %w", base, err)
+// writeFile writes data to path through a temporary file and a rename.
+func writeFile(path string, data []byte) error {
+	if err := atomicfile.Write(path, data); err != nil {
+		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
 	}
 	return nil
 }
