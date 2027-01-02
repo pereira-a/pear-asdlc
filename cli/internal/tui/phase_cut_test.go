@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -143,4 +144,14 @@ func TestPhaseTitleOnlyRowsShowTheirCompleteText(t *testing.T) {
 		openRowWithEnter(t, s, "endshort")
 		assert.Contains(t, layoutText(s), "endshort")
 	})
+}
+
+func TestProseKeepsATableRowWithAPipeInCode(t *testing.T) {
+	text := "| Criterion | Proven by |\n" +
+		"|-----------|-----------|\n" +
+		"| `pear | cat` prints help, a \\| b stays | `TestRoot` |\n"
+	lines := ansi.Strip(strings.Join(newProse(false).block(text, 80), "\n"))
+	assert.Contains(t, lines, "pear | cat prints help, a | b stays")
+	assert.Contains(t, lines, "TestRoot")
+	assert.NotContains(t, lines, `\|`)
 }

@@ -74,3 +74,9 @@ func TestEscapeLinkDefinitions(t *testing.T) {
 		})
 	}
 }
+
+func TestEscapeCellPipes(t *testing.T) {
+	text := "Intro `a | b`.\n\n| A | B |\n|---|---|\n| `x | y` | one \\| two |\n| plain | row |\n\nAfter."
+	want := "Intro `a | b`.\n\n| A | B |\n|---|---|\n| `x \\| y` | one \\| two |\n| plain | row |\n\nAfter."
+	assert.Equal(t, want, markdown.EscapeCellPipes(text))
+}

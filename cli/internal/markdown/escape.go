@@ -9,6 +9,7 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	east "github.com/yuin/goldmark/extension/ast"
 	gtext "github.com/yuin/goldmark/text"
 )
 
@@ -190,4 +191,34 @@ func escapeIndex(m []int) int {
 		}
 	}
 	return -1
+}
+
+// EscapeCellPipes puts a backslash before each pipe that is part of the text of
+// a table cell, such as one in a code span. pear reads it as text, but Glamour
+// would start a new cell there and drop the last cells of the row.
+func EscapeCellPipes(text string) string {
+	root, source := parse(text)
+	var b strings.Builder
+	cursor := 0
+	for node := range children(root) {
+		table, ok := node.(*east.Table)
+		if !ok {
+			continue
+		}
+		for row := range children(table) {
+			if row.Kind() == east.KindTableHeader {
+				continue
+			}
+			start, end := lineStart(source, row.Pos()), lineEnd(source, row.Pos())
+			cells := rowCells(source[start:end])
+			for i, cell := range cells {
+				cells[i] = strings.ReplaceAll(cell, "|", `\|`)
+			}
+			b.Write(source[cursor:start])
+			b.WriteString("| " + strings.Join(cells, " | ") + " |")
+			cursor = end
+		}
+	}
+	b.Write(source[cursor:])
+	return b.String()
 }
