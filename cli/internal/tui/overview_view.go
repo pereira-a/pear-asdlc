@@ -35,6 +35,9 @@ type ovLine struct {
 	row    int
 	first  bool
 	search bool
+	// head marks a line of the header of a row. The phase screen highlights
+	// only these lines of the cursor row, not the content of an open row.
+	head bool
 }
 
 // ovBuilder collects the lines and rows of the overview.

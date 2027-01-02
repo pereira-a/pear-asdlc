@@ -245,7 +245,11 @@ func (b *layoutBuilder) addProblemPage(problem, raw string) {
 		key: rawRowKey, node: &phaseNode{key: rawRowKey, title: strings.TrimSpace(problem)},
 	})
 	for i, line := range literalLines(raw, max(b.limit-3, 1)) {
-		b.addLine(row, i == 0, plain(spaces(2)+line))
+		add := b.addLine
+		if i == 0 {
+			add = b.addHead
+		}
+		add(row, i == 0, plain(spaces(2)+line))
 	}
 }
 
@@ -289,6 +293,12 @@ func (m *phaseScreen) addTextLines(b *layoutBuilder, tree *phaseTree, withSummar
 // addLine adds one line that belongs to row.
 func (b *layoutBuilder) addLine(row int, first bool, spans ...ovSpan) {
 	b.layout.lines = append(b.layout.lines, ovLine{spans: spans, row: row, first: first})
+}
+
+// addHead adds one line of the header of a row: its ID, title and remarks.
+func (b *layoutBuilder) addHead(row int, first bool, spans ...ovSpan) {
+	b.addLine(row, first, spans...)
+	b.layout.lines[len(b.layout.lines)-1].head = true
 }
 
 // markLastSearch marks the last added line as searchable text above sections.
@@ -395,7 +405,7 @@ func (b *layoutBuilder) addSectionHeader(node *phaseNode, row, indent int, op bo
 		title := truncateCell(cleanText(node.title), available)
 		all := append(append([]ovSpan{}, prefix...), styled(title, titleStyle))
 		all = append(all, spans...)
-		b.addLine(row, true, all...)
+		b.addHead(row, true, all...)
 		return
 	}
 	titleWidth := max(b.limit-(1+prefixWidth), 1)
@@ -417,7 +427,7 @@ func (b *layoutBuilder) addSectionHeader(node *phaseNode, row, indent int, op bo
 		if fitLast && i == len(titleLines)-1 {
 			spans = append(spans, suffix...)
 		}
-		b.addLine(row, i == 0, spans...)
+		b.addHead(row, i == 0, spans...)
 	}
 	if len(remarks) == 0 || fitLast {
 		return
@@ -425,7 +435,7 @@ func (b *layoutBuilder) addSectionHeader(node *phaseNode, row, indent int, op bo
 	width := max(b.limit-(1+prefixWidth), 1)
 	for _, remark := range remarks {
 		for _, line := range wrapPlain(remark.text, width) {
-			b.addLine(row, false, plain(spaces(prefixWidth)), styled(line, remark.style))
+			b.addHead(row, false, plain(spaces(prefixWidth)), styled(line, remark.style))
 		}
 	}
 }
@@ -521,14 +531,14 @@ func (b *layoutBuilder) addItem(node *phaseNode, row, indent, idWidth int, op bo
 		gap := max(rightStartSpan-spansWidth(firstLine), 1)
 		firstLine = append(firstLine, plain(strings.Repeat(" ", gap)), styled(rightText, b.styles.needFaint))
 	}
-	b.addLine(row, true, firstLine...)
+	b.addHead(row, true, firstLine...)
 	for _, line := range titleLines[1:] {
-		b.addLine(row, false, plain(spaces(titleCol-1)), plain(line))
+		b.addHead(row, false, plain(spaces(titleCol-1)), plain(line))
 	}
 	width := max(b.limit-titleCol, 1)
 	if rightText != "" && !inlineRight {
 		for _, line := range b.prose.cell(right, width) {
-			b.addLine(row, false, plain(spaces(titleCol-1)), styled(line, b.styles.needFaint))
+			b.addHead(row, false, plain(spaces(titleCol-1)), styled(line, b.styles.needFaint))
 		}
 	}
 	b.addParts(node, row, titleCol-1, width)
@@ -542,19 +552,19 @@ func (b *layoutBuilder) addLongIDOpen(node *phaseNode, row, titleCol int, prefix
 	availableID := max(b.limit-idStart, 1)
 	idLines := wrapPlain(node.id, availableID)
 	first := append(append([]ovSpan{}, prefix...), plain(idLines[0]))
-	b.addLine(row, true, first...)
+	b.addHead(row, true, first...)
 	for _, line := range idLines[1:] {
-		b.addLine(row, false, plain(spaces(idStart-1)), plain(line))
+		b.addHead(row, false, plain(spaces(idStart-1)), plain(line))
 	}
 	titleWidth := max(b.limit-titleCol, 1)
 	for _, line := range b.prose.cell(node.title, titleWidth) {
-		b.addLine(row, false, plain(spaces(titleCol-1)), plain(line))
+		b.addHead(row, false, plain(spaces(titleCol-1)), plain(line))
 	}
 	right := joinSide(node.count, b.nodeSide(node))
 	if right != "" {
 		rightText := b.cellLine(right, b.limit)
 		for _, line := range b.prose.cell(rightText, titleWidth) {
-			b.addLine(row, false, plain(spaces(titleCol-1)), styled(line, b.styles.needFaint))
+			b.addHead(row, false, plain(spaces(titleCol-1)), styled(line, b.styles.needFaint))
 		}
 	}
 	b.addParts(node, row, titleCol-1, titleWidth)
@@ -582,7 +592,7 @@ func (b *layoutBuilder) addClosedItem(node *phaseNode, row int, prefix []ovSpan,
 		gap := max(rightStartSpan-spansWidth(spans), 1)
 		spans = append(spans, plain(strings.Repeat(" ", gap)), styled(rightText, b.styles.needFaint))
 	}
-	b.addLine(row, true, spans...)
+	b.addHead(row, true, spans...)
 }
 
 // joinSide joins the count and side remark with a comma.
@@ -734,7 +744,7 @@ func (m *phaseScreen) bodyRow(lines []ovLine, sidebar []string, index, screenRow
 	if index >= 0 && index < len(lines) {
 		line = lines[index]
 	}
-	selected := line.row >= 0 && line.row == m.cursorPos
+	selected := line.head && line.row == m.cursorPos
 	content := m.renderLine(line, selected, contentWidth, bar, ranges)
 	if width < 110 {
 		return content
