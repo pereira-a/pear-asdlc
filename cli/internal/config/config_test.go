@@ -102,6 +102,11 @@ func TestLoad(t *testing.T) {
 			wantErr: []string{`pear.yaml: field "worktree.exclude"`},
 		},
 		{
+			name:    "exclude root folder",
+			content: "worktree:\n  exclude: [\".\"]\n",
+			wantErr: []string{`pear.yaml: field "worktree.exclude"`},
+		},
+		{
 			name:    "setup open quote",
 			content: "worktree:\n  setup: echo \"uv sync\n",
 			wantErr: []string{`pear.yaml: field "worktree.setup"`},

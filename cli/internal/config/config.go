@@ -92,10 +92,11 @@ func normaliseExclude(paths []string) ([]string, error) {
 		if path == "" {
 			return nil, fmt.Errorf("pear.yaml: field %q: path must not be empty", "worktree.exclude")
 		}
-		if filepath.IsAbs(path) || !filepath.IsLocal(path) {
+		clean := filepath.Clean(path)
+		if filepath.IsAbs(path) || !filepath.IsLocal(path) || clean == "." {
 			return nil, fmt.Errorf("pear.yaml: field %q: path %q must be inside the project", "worktree.exclude", path)
 		}
-		out = append(out, filepath.ToSlash(filepath.Clean(path)))
+		out = append(out, filepath.ToSlash(clean))
 	}
 	return out, nil
 }
